@@ -133,6 +133,7 @@ impl Holds {
     fn start(&mut self, playing: bool) {
         self.lose();
         self.expected.clear();
+        self.expected_until = None;
         self.reported = None;
         self.playing = playing;
     }
@@ -1228,12 +1229,6 @@ fn poll_engine_events(
     let Some((generation, engine)) = active else {
         return;
     };
-    if let Some(paused) = holds.settle(Instant::now()) {
-        updates.try_send(PlaybackUpdate {
-            generation: *generation,
-            event: PlaybackEvent::Paused(paused),
-        });
-    }
     for _ in 0..MAX_EVENTS_PER_TICK {
         match engine.poll_event() {
             Ok(Some(mut event)) => {
@@ -1286,6 +1281,13 @@ fn poll_engine_events(
                 break;
             }
         }
+    }
+    // Judged by the newest events, so after them.
+    if let Some(paused) = holds.settle(Instant::now()) {
+        updates.try_send(PlaybackUpdate {
+            generation: *generation,
+            event: PlaybackEvent::Paused(paused),
+        });
     }
 }
 

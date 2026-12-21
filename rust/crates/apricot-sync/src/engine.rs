@@ -1159,7 +1159,8 @@ mod tests {
         let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (a_root, b_root) = (a_root.path(), b_root.path());
         let link = |id: &str, title: &str| {
-            json!({"kind": "youtube", "title": title,
+            // Saved in the order of the ids.
+            json!({"kind": "youtube", "title": title, "apricot_saved_ms": id.as_bytes()[0],
                    "url": format!("https://www.youtube.com/watch?v={id}")})
         };
         let name = "listen-later.json";
@@ -1171,31 +1172,36 @@ mod tests {
                 .collect()
         };
         let cue = json!({"kind": "local_file", "title": "Track 2", "local_path": "C:/a.flac",
-                         "apricot_segment_start": 60.0});
-        write_json(a_root, name, &json!([link("a", "First"), cue]));
-        write_json(b_root, name, &json!([link("b", "Mine")]));
+                         "apricot_segment_start": 60.0, "apricot_saved_ms": 98});
+        let later = ["d", "e", "f"].map(|id| link(id, id));
+        write_json(
+            a_root,
+            name,
+            &json!([link("a", "First"), cue, later[0], later[1], later[2]]),
+        );
+        write_json(b_root, name, &json!([link("c", "Mine")]));
         let drive = Fake::default();
         let (a, b) = pair(a_root, b_root, &drive, |state| {
             state.prefs.enabled = BTreeSet::from([Category::ListenLater]);
         });
-        assert_eq!(titles(a_root), ["First", "Track 2", "Mine"]);
-        assert_eq!(titles(b_root), ["Mine", "First"]);
+        assert_eq!(titles(a_root), ["First", "Track 2", "Mine", "d", "e", "f"]);
+        assert_eq!(titles(b_root), ["First", "Mine", "d", "e", "f"]);
         // Both devices looked up the name of the same link: no question.
         write_json(
             a_root,
             name,
-            &json!([link("a", "Name"), cue, link("b", "Mine")]),
+            &json!([link("a", "Name"), cue, link("c", "Mine")]),
         );
         write_json(
             b_root,
             name,
-            &json!([link("b", "Mine"), link("a", "The name")]),
+            &json!([link("c", "Mine"), link("a", "The name")]),
         );
         let (a, _) = run(a, a_root, &drive, &Job::Sync);
         let (b, _) = run(b, b_root, &drive, &Job::Sync);
         assert!(b.conflicts.is_empty());
         // Finished here, gone there too.
-        write_json(b_root, name, &json!([link("b", "Mine")]));
+        write_json(b_root, name, &json!([link("c", "Mine")]));
         let (_, message) = run(b, b_root, &drive, &Job::Sync);
         assert_eq!(message, "drive_done");
         let _ = run(a, a_root, &drive, &Job::Sync);

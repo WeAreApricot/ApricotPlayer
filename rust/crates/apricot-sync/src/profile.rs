@@ -18,6 +18,8 @@ use url::Url;
 const SETTINGS: &str = "language results_limit audio_format video_format max_video_height autoplay_next autoplay_related player_fullscreen player_start_paused announce_play_pause announce_playback_finished enable_background_playback player_speed player_pitch speed_audio_mode show_video_details_by_default direct_link_enter_action stream_format_preference gapless_playback replaygain_mode enable_online_lyrics resume_playback show_resume_in_menu speed_step pitch_step speed_pitch_hold_delay_ms speed_pitch_hold_interval_ms pitch_mode ask_download_location_each_time quiet_downloads keep_playlist_order audio_quality seek_seconds custom_seek_seconds open_file_mode sponsorblock_remove embed_chapters video_playlist_link_choice announcement_verbosity quick_preview_seconds volume_step default_volume volume_boost_by_default write_thumbnail write_description write_info_json write_subtitles auto_subtitles subtitle_languages embed_metadata embed_thumbnail restrict_filenames open_folder_after_download popup_when_download_complete popup_when_conversion_complete confirm_before_download subscription_check_enabled subscription_check_interval_hours subscription_notifications spotify_subscription_check_enabled spotify_follow_playlists spotify_subscription_notifications enable_trending enable_history enable_podcasts_rss show_shortcuts_in_labels podcast_search_provider podcast_search_country podcast_search_limit rss_max_items rss_refresh_on_startup rss_auto_refresh_enabled rss_refresh_interval_hours history_limit";
 const EQ: &str = "global_equalizer_enabled global_equalizer_preset global_equalizer_gains equalizer_preset_gains equalizer_custom_names equalizer_db_range equalizer_clipping_protection bass_boost_intensity equalizer_advanced_v1 audio_processing_v1";
 const MEDIA: &str = "kind title channel duration duration_seconds url webpage_url video_id spotify_uri episode_id channel_id";
+/// When an item was saved for later, in milliseconds.
+const SAVED: &str = "apricot_saved_ms";
 const MAX: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -160,7 +162,7 @@ pub struct Mappings {
 }
 impl Mappings {
     fn reference(&self, path: &Path) -> Option<String> {
-        if let Some((id, _)) = self.files.iter().find(|(_, p)| p.as_path() == path) {
+        if let Some((id, _)) = self.files.iter().find(|(_, p)| plain(p) == plain(path)) {
             return Some(id.clone());
         }
         let (alias, relative) = self
@@ -247,10 +249,15 @@ impl Mappings {
         match part.category {
             C::Favorites | C::Queue => self.media(value),
             // A track of a CUE sheet is a part of a file only this device has.
-            C::ListenLater => value
-                .get("apricot_segment_start")
-                .is_none()
-                .then(|| self.media(value))?,
+            C::ListenLater => {
+                if value.get("apricot_segment_start").is_some() {
+                    return None;
+                }
+                let mut v = self.media(value)?;
+                let fields = pick(value, SAVED)?;
+                v.as_object_mut()?.extend(fields.as_object()?.clone());
+                Some(v)
+            }
             C::History => {
                 let mut event = self.media(value)?;
                 let fields = pick(value, "timestamp action")?;
@@ -312,6 +319,18 @@ fn plain(path: &Path) -> &Path {
         .and_then(|text| text.strip_prefix(r"\\?\"))
         .filter(|text| text.as_bytes().get(1) == Some(&b':'))
         .map_or(path, Path::new)
+}
+/// A folder mapped later can turn a synced row into a file this device saved
+/// itself: its own row stays.
+fn drop_synced_copies(rows: &mut Vec<Value>) {
+    let file = |row: &Value| Some(plain(Path::new(row["local_path"].as_str()?)).to_owned());
+    let synced = |row: &Value| row.get("apricot_sync_file").is_some();
+    let own: BTreeSet<PathBuf> = rows
+        .iter()
+        .filter(|row| !synced(row) && row.get("apricot_segment_start").is_none())
+        .filter_map(file)
+        .collect();
+    rows.retain(|row| !synced(row) || file(row).is_none_or(|file| !own.contains(&file)));
 }
 fn file_title(reference: &str) -> &str {
     reference.rsplit('/').next().unwrap_or_default()
@@ -583,12 +602,11 @@ impl Profile {
                         .map(|r| r.changed_ms),
                 )
             });
-            if part.category == Category::ListenLater {
-                // The newest item is the last one.
-                added.reverse();
-                kept.append(&mut added);
-            }
             added.extend(kept);
+            if part.category == Category::ListenLater {
+                // The newest item is the last one, on every device.
+                added.sort_by_key(|row| row[SAVED].as_i64());
+            }
             if part.category == Category::History {
                 // Replaying an existing item moves it to the front, too.
                 let time = |row: &Value| row["timestamp"].as_f64().unwrap_or_default();
@@ -616,8 +634,11 @@ impl Profile {
                 && self.portable.contains_key(&part.category)
                 && let Some(rows) = docs.get_mut(part.file).and_then(Value::as_array_mut)
             {
-                for row in rows {
+                for row in rows.iter_mut() {
                     maps.materialize(row);
+                }
+                if part.category == Category::ListenLater {
+                    drop_synced_copies(rows);
                 }
             }
         }
@@ -809,6 +830,32 @@ mod tests {
         maps.folders.clear();
         after.prepare(base, &maps).unwrap().apply(root).unwrap();
         assert!(read_list(&path)[0].get("url").is_none());
+    }
+
+    #[test]
+    fn a_mapped_folder_leaves_one_row_for_a_file_saved_on_both_devices() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join("song.mp3");
+        fs::write(&file, b"").unwrap();
+        let file = file.canonicalize().unwrap();
+        let path = root.join("listen-later.json");
+        let own = json!({"kind":"local_file", "title":"Song", "local_path":file, "url":file});
+        let track = json!({"kind":"local_file", "title":"Track", "local_path":file, "url":file,
+                           "apricot_segment_start":5.0});
+        let synced = json!({"kind":"local_file", "title":"[Unavailable] song.mp3",
+                            "local_path":"apricot-unavailable-1",
+                            "apricot_sync_file":"music/song.mp3"});
+        fs::write(&path, json!([own, track, synced]).to_string()).unwrap();
+        let mut maps = Mappings::default();
+        maps.folders.insert("music".into(), root.to_owned());
+        let categories = BTreeSet::from([Category::ListenLater]);
+        let profile =
+            Profile::load(root, &categories, &Snapshot::new(), "here", 10, &maps).unwrap();
+        assert_eq!(profile.snapshot[&Category::ListenLater].len(), 1);
+        let changes = profile.prepare(&profile.snapshot, &maps).unwrap();
+        changes.apply(root).unwrap();
+        assert_eq!(read_list(&path), json!([own, track]));
     }
 
     #[test]

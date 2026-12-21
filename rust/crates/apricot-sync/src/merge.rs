@@ -146,10 +146,9 @@ pub fn reconcile(
                 (Some(a), Some(b)) => match (strategy, category) {
                     (Strategy::Smart, Category::History) => latest_event(a, b),
                     (Strategy::Latest, _)
-                    // A name looked up on both devices is nothing to ask about.
-                    | (Strategy::Smart, Category::Positions | Category::ListenLater) => {
-                        latest(a, b)
-                    }
+                    | (Strategy::Smart, Category::Positions)
+                    // The same item saved on two devices is nothing to ask about.
+                    | (_, Category::ListenLater) => latest(a, b),
                     _ => None,
                 },
                 (Some(a), None) | (None, Some(a)) => Some(a),

@@ -231,6 +231,11 @@ pub fn change_inbox(dir: &Path, item: &MediaItem, add: bool) -> Result<bool, Str
         for key in ["stream_url", "http_headers", "cookies", "apricot_plays"] {
             saved.metadata.remove(key);
         }
+        // Keeps the order of the list on every device it syncs to.
+        saved.metadata.insert(
+            "apricot_saved_ms".into(),
+            chrono::Utc::now().timestamp_millis().into(),
+        );
         items.push(saved);
     }
     inbox(dir).save(&items).map_err(|e| e.to_string())?;

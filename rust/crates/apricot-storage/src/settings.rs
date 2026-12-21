@@ -434,6 +434,7 @@ impl SettingsDocument {
         };
         self.seek_seconds = finite_or(self.seek_seconds, 5.0).clamp(0.1, 600.0);
         self.custom_seek_seconds = self.custom_seek_seconds.clamp(1, 600);
+        self.quick_preview_seconds = self.quick_preview_seconds.clamp(5, 60);
         self.normalize_2_1_choices();
         self.speed_step = finite_or(self.speed_step, 0.01).clamp(0.01, 0.25);
         self.pitch_step = finite_or(self.pitch_step, 0.01).clamp(0.01, 0.25);
