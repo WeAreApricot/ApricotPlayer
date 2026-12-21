@@ -76,6 +76,10 @@ struct Holds {
     /// undone at once.
     expected: VecDeque<bool>,
     expected_until: Option<Instant>,
+    /// What mpv reported last since the last command. mpv joins quick changes
+    /// into one event, so `expected` can hide a change someone else made;
+    /// `settle` then puts that right.
+    reported: Option<bool>,
 }
 
 impl Holds {
@@ -91,6 +95,7 @@ impl Holds {
     fn expect(&mut self, paused: bool) {
         self.drop_expired();
         self.expected.push_back(paused);
+        self.reported = None;
         self.expected_until = Some(Instant::now() + Duration::from_secs(3));
     }
 
@@ -101,9 +106,34 @@ impl Holds {
         }
     }
 
+    /// Once nothing more is expected, a player in another state than the
+    /// interface believes was changed by someone else. Returns the pause
+    /// state to tell the interface.
+    fn settle(&mut self, now: Instant) -> Option<bool> {
+        if self.expected_until.is_none_or(|at| now < at) {
+            return None;
+        }
+        self.expected.clear();
+        self.expected_until = None;
+        let paused = self.reported?;
+        if !self.active.is_empty() {
+            // Resumed during a preview: the preview ends.
+            if !paused {
+                self.lose();
+            }
+            return None;
+        }
+        if self.playing != paused {
+            return None;
+        }
+        self.playing = !paused;
+        Some(paused)
+    }
+
     fn start(&mut self, playing: bool) {
         self.lose();
         self.expected.clear();
+        self.reported = None;
         self.playing = playing;
     }
 
@@ -112,6 +142,7 @@ impl Holds {
     fn asked(&mut self, paused: bool) -> bool {
         self.drop_expired();
         self.playing = !paused;
+        self.reported = None;
         let held = self.lose();
         let tell = !self.expected.is_empty() || (held && paused);
         if tell || held {
@@ -125,6 +156,7 @@ impl Holds {
         match event {
             PlaybackEvent::Paused(paused) => {
                 self.drop_expired();
+                self.reported = Some(*paused);
                 if let Some(index) = self.expected.iter().position(|value| value == paused) {
                     self.expected.drain(..=index);
                     return false;
@@ -1196,6 +1228,12 @@ fn poll_engine_events(
     let Some((generation, engine)) = active else {
         return;
     };
+    if let Some(paused) = holds.settle(Instant::now()) {
+        updates.try_send(PlaybackUpdate {
+            generation: *generation,
+            event: PlaybackEvent::Paused(paused),
+        });
+    }
     for _ in 0..MAX_EVENTS_PER_TICK {
         match engine.poll_event() {
             Ok(Some(mut event)) => {
@@ -1553,6 +1591,48 @@ mod tests {
         assert!(holds.asked(true));
         assert!(holds.asked(false));
         assert!(!holds.shows(&playing));
+        // Nothing else happened: nothing more to tell.
+        let later = Instant::now() + Duration::from_secs(4);
+        assert_eq!(holds.settle(later), None);
+        assert!(holds.playing);
+    }
+
+    #[test]
+    fn a_pause_hidden_by_joined_events_is_told_soon() {
+        let paused = PlaybackEvent::Paused(true);
+        let playing = PlaybackEvent::Paused(false);
+        let later = Instant::now() + Duration::from_secs(10);
+        // Released, paused and resumed at once; mpv reports only the last.
+        let mut holds = super::Holds {
+            playing: true,
+            ..super::Holds::default()
+        };
+        holds.expect(false);
+        holds.expect(true);
+        holds.expect(false);
+        assert!(!holds.shows(&playing));
+        // A phone pauses Spotify right then: it looks like the left out one.
+        assert!(!holds.shows(&paused));
+        assert_eq!(holds.settle(Instant::now()), None);
+        assert_eq!(holds.settle(later), Some(true));
+        assert!(!holds.playing);
+        assert_eq!(holds.settle(later), None);
+        // The same with a resume during the next preview: it ends.
+        let hold = super::PlaybackHold::default();
+        hold.set(super::PlaybackHold::HOLDING);
+        let mut holds = super::Holds {
+            active: vec![hold.clone()],
+            playing: true,
+            ..super::Holds::default()
+        };
+        holds.expect(true);
+        holds.expect(false);
+        holds.expect(true);
+        assert!(!holds.shows(&paused));
+        assert!(!holds.shows(&playing));
+        assert!(!hold.is_lost());
+        assert_eq!(holds.settle(later), None);
+        assert!(hold.is_lost() && holds.playing);
     }
 
     #[test]

@@ -26,6 +26,8 @@ use std::{
 
 const SAMPLE: f64 = 15.0;
 const SETTLE: Duration = Duration::from_millis(260);
+/// How long a ready sample waits for a busy player to fall silent.
+const HOLD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Keeps the player silent while a preview sounds.
 struct Pause {
@@ -197,11 +199,20 @@ impl Preview {
                         };
                         // Two sounds never play at once: the player answers
                         // first.
+                        let since = Instant::now();
                         while asked && !hold.is_answered() && !stop.load(Ordering::Acquire) {
+                            if since.elapsed() > HOLD_TIMEOUT {
+                                // Letting go of `pause` lets the player go on.
+                                return None;
+                            }
                             std::thread::sleep(Duration::from_millis(5));
                         }
-                        pause
+                        Some(pause)
                     });
+                    let pause = match pause {
+                        Some(pause) => Some(pause?),
+                        None => None,
+                    };
                     if hold.is_lost() {
                         return None;
                     }
