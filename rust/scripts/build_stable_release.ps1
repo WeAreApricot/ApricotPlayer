@@ -18,7 +18,8 @@ $RepoRoot = Split-Path -Parent $RustRoot
 Push-Location $RustRoot
 try {
     if (-not $AllowDirty) {
-        $Status = @(git status --porcelain --untracked-files=no)
+        # CLAUDE.md holds agent rules and never reaches a package.
+        $Status = @(git status --porcelain --untracked-files=no -- ":/" ":(exclude,top)CLAUDE.md")
         if ($Status.Count -gt 0) { throw "Commit the changes first; a release is built from a clean tree" }
     }
     $Metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
@@ -26,6 +27,19 @@ try {
     if ($Version -notmatch '^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$') {
         # Python's parse_version ranks "dev" as a final release.
         throw "Release version $Version must be final or use alpha, beta or rc"
+    }
+    if (-not $SkipChecks -and -not $AllowDirty) {
+        # Rust CI runs the same tests and lints. When it already passed for
+        # exactly these files, running them again shows nothing new.
+        $Tree = (git rev-parse "HEAD^{tree}").Trim()
+        $Passed = @()
+        try {
+            $Passed = @(gh api "repos/WeAreApricot/ApricotPlayer/actions/workflows/rust-ci.yml/runs?status=success&per_page=50" --jq ".workflow_runs[].head_commit.tree_id")
+        } catch { }
+        if ($Passed -contains $Tree) {
+            Write-Host "Rust CI already passed for these files; skipping the repeated tests"
+            $SkipChecks = $true
+        }
     }
 }
 finally {
@@ -58,8 +72,6 @@ $Executable = Join-Path $PackageDir "ApricotPlayer.exe"
 $Smoke = Start-Process -FilePath $Executable -ArgumentList "--qualification-smoke" -Wait -PassThru -WindowStyle Hidden
 if ($Smoke.ExitCode -ne 0) { throw "The qualification smoke test failed" }
 
-Compress-Archive -LiteralPath $PackageDir -DestinationPath (Join-Path $ReleaseRoot "ApricotPlayer.zip") -CompressionLevel Optimal
-
 $Iscc = @(
     (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
     (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
@@ -67,8 +79,17 @@ $Iscc = @(
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $Iscc) { throw "Inno Setup 6 (ISCC.exe) was not found" }
 # Python's installer script unchanged: same AppId, folder, tasks and registry.
-& $Iscc "/DMyAppVersion=$Version" "/DSourceDir=$PackageDir" "/DOutputDir=$ReleaseRoot" (Join-Path $RepoRoot "installer\ApricotPlayer.iss") | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+# Both archives only read the package folder, so they are packed side by side.
+$IsccArguments = "/Q", "`"/DMyAppVersion=$Version`"", "`"/DSourceDir=$PackageDir`"", "`"/DOutputDir=$ReleaseRoot`"", "`"$(Join-Path $RepoRoot "installer\ApricotPlayer.iss")`""
+$Installer = Start-Process -FilePath $Iscc -ArgumentList $IsccArguments -PassThru -WindowStyle Hidden
+$null = $Installer.Handle # without it Windows PowerShell loses the exit code
+try {
+    Compress-Archive -LiteralPath $PackageDir -DestinationPath (Join-Path $ReleaseRoot "ApricotPlayer.zip") -CompressionLevel Optimal
+}
+finally {
+    $Installer.WaitForExit()
+}
+if ($Installer.ExitCode -ne 0) { throw "ISCC failed with exit code $($Installer.ExitCode)" }
 
 $Sums = foreach ($Name in "ApricotPlayer.zip", "ApricotPlayerSetup.exe") {
     $Hash = (Get-FileHash -LiteralPath (Join-Path $ReleaseRoot $Name) -Algorithm SHA256).Hash.ToLowerInvariant()
