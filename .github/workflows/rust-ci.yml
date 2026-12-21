@@ -22,9 +22,35 @@ jobs:
     uses: ./.github/workflows/runner-pool.yml
     permissions: {}
 
+  # A merge often leaves exactly the files a branch run has already tested.
+  # The same tree also has the same workflow, so that success counts. A run
+  # started by hand always tests, and so does any push this cannot decide.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      actions: read
+    outputs:
+      same: ${{ steps.check.outputs.same }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+        run: |
+          trees=$(gh api "repos/$REPOSITORY/actions/workflows/rust-ci.yml/runs?status=success&per_page=50" \
+            --jq '.workflow_runs[].head_commit.tree_id')
+          if [ -n "$TREE" ] && grep -qxF "$TREE" <<< "$trees"; then
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            echo "These files already passed Rust CI." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   test:
-    needs: pool
-    if: ${{ !cancelled() }}
+    needs: [pool, tested]
+    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
