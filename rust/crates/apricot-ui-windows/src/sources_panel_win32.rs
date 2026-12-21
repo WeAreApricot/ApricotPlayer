@@ -593,7 +593,10 @@ unsafe fn key(window: HWND, message: &MSG) -> bool {
             })
             .map(|action| action.id.to_owned())
     {
-        run_action(window, &action);
+        // A held F8 turns the preview on or off once (bit 30: was down).
+        if action != PREVIEW || message.lParam.0 & (1 << 30) == 0 {
+            run_action(window, &action);
+        }
         return true;
     }
     if let Some(chord) = crate::shortcut_win32::chord_from_message(message)

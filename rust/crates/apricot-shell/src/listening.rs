@@ -162,7 +162,7 @@ fn gone_files(keys: &[String]) -> HashSet<String> {
             }
         }
     });
-    let deadline = Instant::now() + Duration::from_millis(400);
+    let deadline = Instant::now() + Duration::from_millis(200);
     let mut gone = HashSet::new();
     while left > 0
         && let Ok((key, exists)) =
@@ -207,9 +207,7 @@ impl Search {
             .collect()
     }
 
-    /// Takes the answers that came and labels every group with how much it
-    /// found, so empty ones can be passed.
-    fn labels(&mut self) -> Vec<String> {
+    fn take_files(&mut self) {
         if let Some(reply) = self.scan.as_mut().and_then(Job::get) {
             match reply {
                 Ok(items) => {
@@ -221,6 +219,12 @@ impl Search {
             }
             self.scan = None;
         }
+    }
+
+    /// Takes the answers that came and labels every group with how much it
+    /// found, so empty ones can be passed.
+    fn labels(&mut self) -> Vec<String> {
+        self.take_files();
         let local = self.found.iter().enumerate().map(|(index, items)| {
             if index == FILES && self.scan.is_some() {
                 self.loading.clone()
@@ -244,6 +248,7 @@ impl Search {
 
     /// The rows of a group, or what to say instead of opening it.
     fn open(&mut self, group: usize) -> Result<Rows, (String, bool)> {
+        self.take_files();
         let Some(items) = self.found.get(group) else {
             let index = group - self.found.len();
             return match self.jobs.get_mut(index).and_then(Job::get) {
@@ -256,7 +261,7 @@ impl Search {
             if self.scan.is_some() {
                 return Err((self.loading.clone(), false));
             }
-            if let Some(error) = self.scan_error.take() {
+            if let Some(error) = &self.scan_error {
                 return Err((format!("{} {error}", self.failed), true));
             }
         }
@@ -284,7 +289,8 @@ fn link_item(text: &str) -> Option<MediaItem> {
     .then(|| {
         apricot_spotify::SpotifyTrack {
             uri: reference.to_uri(),
-            title: text.to_owned(),
+            // The plain address, without what else the link carried.
+            title: reference.to_url().unwrap_or_else(|| reference.to_uri()),
             artists: String::new(),
             artist_uri: String::new(),
             album: String::new(),
@@ -972,7 +978,12 @@ impl Listening {
         // The other lists use the files this search read, or wait for them.
         let mut search = search.borrow_mut();
         self.groups[FILES].1 = std::mem::take(&mut search.files);
-        self.local = search.scan.take();
+        let failed = search.scan_error.take().map(|error| {
+            let mut job = Job::new(mpsc::channel().1);
+            job.ready = Some(Err(error));
+            job
+        });
+        self.local = search.scan.take().or(failed);
         pick
     }
 
@@ -1034,6 +1045,8 @@ mod tests {
         let track = link_item(" https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x ")
             .expect("track");
         assert_eq!(track.source, MediaSource::Spotify);
+        let secret = link_item("https://me:secret@open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC");
+        assert!(secret.is_none_or(|item| !format!("{item:?}").contains("secret")));
         assert!(link_item("https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC").is_none());
         assert!(link_item("https://example.org/a.mp3").is_some());
         assert!(link_item("C:/music/a.mp3").is_none());

@@ -38,6 +38,14 @@ pub struct PlaybackHold(Arc<AtomicU8>);
 impl PlaybackHold {
     const HOLDING: u8 = 1;
     const LOST: u8 = 2;
+    const NOTHING: u8 = 3;
+
+    /// The worker answered: the player waits, had nothing to wait with, or
+    /// the hold was lost already.
+    #[must_use]
+    pub fn is_answered(&self) -> bool {
+        self.0.load(Ordering::Acquire) != 0
+    }
 
     /// The player was playing and waits for this hold.
     #[must_use]
@@ -63,14 +71,14 @@ struct Holds {
     active: Vec<PlaybackHold>,
     /// The player plays or loads, by the last command or event.
     playing: bool,
-    /// After a hold mpv still reports its own pause and resume; the interface
-    /// knows the player as playing all along.
-    settling: Option<Instant>,
+    /// Pauses and resumes the interface must not hear of, or was told of
+    /// already, until mpv reports them. mpv may leave out one that was
+    /// undone at once.
+    expected: VecDeque<bool>,
+    expected_until: Option<Instant>,
 }
 
 impl Holds {
-    const SETTLE: Duration = Duration::from_secs(3);
-
     /// A command that decides what the player does: the holds end.
     fn lose(&mut self) -> bool {
         let held = !self.active.is_empty();
@@ -80,29 +88,59 @@ impl Holds {
         held
     }
 
-    fn settle(&mut self) {
-        self.settling = Some(Instant::now() + Self::SETTLE);
+    fn expect(&mut self, paused: bool) {
+        self.drop_expired();
+        self.expected.push_back(paused);
+        self.expected_until = Some(Instant::now() + Duration::from_secs(3));
+    }
+
+    fn drop_expired(&mut self) {
+        if self.expected_until.is_some_and(|at| Instant::now() >= at) {
+            self.expected.clear();
+            self.expected_until = None;
+        }
+    }
+
+    fn start(&mut self, playing: bool) {
+        self.lose();
+        self.expected.clear();
+        self.playing = playing;
+    }
+
+    /// A pause or resume someone asked for. `true` when the interface must be
+    /// told now, because mpv's own report is not to be relied on.
+    fn asked(&mut self, paused: bool) -> bool {
+        self.drop_expired();
+        self.playing = !paused;
+        let held = self.lose();
+        let tell = !self.expected.is_empty() || (held && paused);
+        if tell || held {
+            self.expect(paused);
+        }
+        tell
     }
 
     /// `false` for a pause event the interface must not see.
     fn shows(&mut self, event: &PlaybackEvent) -> bool {
         match event {
             PlaybackEvent::Paused(paused) => {
-                if !self.active.is_empty() {
+                self.drop_expired();
+                if let Some(index) = self.expected.iter().position(|value| value == paused) {
+                    self.expected.drain(..=index);
                     return false;
                 }
-                if self.settling.is_some_and(|until| Instant::now() < until) {
+                if !self.active.is_empty() {
+                    // Another device resumed a Spotify player: the preview
+                    // ends, and for the interface it never was paused.
                     if !paused {
-                        self.settling = None;
+                        self.lose();
                     }
                     return false;
                 }
-                self.settling = None;
                 self.playing = !paused;
             }
             PlaybackEvent::Ended | PlaybackEvent::PreviewFinished | PlaybackEvent::Failed(_) => {
-                self.playing = false;
-                self.lose();
+                self.start(false);
             }
             _ => {}
         }
@@ -705,14 +743,23 @@ fn playback_worker(
             match request {
                 RuntimeRequest::Hold(hold) => {
                     // A paused player has nothing to hold.
-                    if holds.playing && active.is_some() {
-                        if holds.active.is_empty() {
-                            flush_pending_fade(&mut active, &mut fade, target_volume);
+                    let engine = active.as_mut().filter(|_| holds.playing);
+                    if engine.is_none() {
+                        hold.set(PlaybackHold::NOTHING);
+                    } else if holds.active.is_empty() {
+                        flush_pending_fade(&mut active, &mut fade, target_volume);
+                        let paused = active.as_mut().is_some_and(|(_, engine)| {
+                            engine.execute(PlaybackCommand::SetPaused(true)).is_ok()
+                        });
+                        if paused {
                             pause_outgoing(&mut outgoing, true);
-                            if let Some((_, engine)) = active.as_mut() {
-                                let _ = engine.execute(PlaybackCommand::SetPaused(true));
-                            }
+                            holds.expect(true);
+                            hold.set(PlaybackHold::HOLDING);
+                            holds.active.push(hold);
+                        } else {
+                            hold.set(PlaybackHold::LOST);
                         }
+                    } else {
                         hold.set(PlaybackHold::HOLDING);
                         holds.active.push(hold);
                     }
@@ -720,11 +767,27 @@ fn playback_worker(
                 RuntimeRequest::Release(hold) => {
                     let before = holds.active.len();
                     holds.active.retain(|held| !Arc::ptr_eq(&held.0, &hold.0));
-                    if before > 0 && holds.active.is_empty() {
-                        holds.settle();
+                    if before > 0
+                        && holds.active.is_empty()
+                        && let Some((generation, engine)) = active.as_mut()
+                    {
                         pause_outgoing(&mut outgoing, false);
-                        if let Some((_, engine)) = active.as_mut() {
-                            let _ = engine.execute(PlaybackCommand::SetPaused(false));
+                        match engine.execute(PlaybackCommand::SetPaused(false)) {
+                            Ok(()) => holds.expect(false),
+                            // The player stays silent: the interface has to
+                            // know, so Play works.
+                            Err(error) => {
+                                holds.playing = false;
+                                for event in [
+                                    PlaybackEvent::CommandFailed(error.to_string()),
+                                    PlaybackEvent::Paused(true),
+                                ] {
+                                    updates.try_send(PlaybackUpdate {
+                                        generation: *generation,
+                                        event,
+                                    });
+                                }
+                            }
                         }
                     }
                     hold.set(0);
@@ -747,8 +810,10 @@ fn playback_worker(
                         && *current == generation
                     {
                         preview = None;
-                        holds.lose();
-                        holds.settling = None;
+                        // The interface never saw a held player paused.
+                        if holds.lose() {
+                            holds.expect(false);
+                        }
                         holds.playing = true;
                         let result = engine
                             .execute(PlaybackCommand::SeekAbsolute {
@@ -773,10 +838,9 @@ fn playback_worker(
                     item,
                 } => {
                     preview = None;
-                    holds.lose();
-                    holds.settling = None;
-                    holds.playing =
-                        options.initial_playback_state != crate::InitialPlaybackState::Paused;
+                    holds.start(
+                        options.initial_playback_state != crate::InitialPlaybackState::Paused,
+                    );
                     position.publish(None);
                     outgoing = None;
                     fade = None;
@@ -891,8 +955,7 @@ fn playback_worker(
                             }
                             // Stop ends the outgoing item of a crossfade too.
                             PlaybackCommand::Stop => {
-                                holds.lose();
-                                holds.playing = false;
+                                holds.start(false);
                                 outgoing = None;
                                 fade = None;
                             }
@@ -929,20 +992,16 @@ fn playback_worker(
                                 }
                             }
                             PlaybackCommand::SetPaused(paused) => {
-                                holds.playing = !paused;
-                                holds.settling = None;
-                                if holds.lose() {
-                                    // The player is silent already: a pause
-                                    // only has to be told, not made.
-                                    if *paused {
-                                        updates.try_send(PlaybackUpdate {
-                                            generation,
-                                            event: PlaybackEvent::Paused(true),
-                                        });
-                                        continue;
-                                    }
-                                    // The interface never saw it paused.
-                                    holds.settle();
+                                let held = !holds.active.is_empty();
+                                if holds.asked(*paused) {
+                                    updates.try_send(PlaybackUpdate {
+                                        generation,
+                                        event: PlaybackEvent::Paused(*paused),
+                                    });
+                                }
+                                if held && *paused {
+                                    // The player is silent already.
+                                    continue;
                                 }
                                 // A pause never replaces a waiting seek, nor
                                 // a seek a waiting pause: the waiting command
@@ -988,8 +1047,7 @@ fn playback_worker(
                         active = None;
                         outgoing = None;
                         fade = None;
-                        holds.lose();
-                        holds.playing = false;
+                        holds.start(false);
                         filters = AudioFilterState::default();
                         preview = None;
                         position.publish(None);
@@ -1453,6 +1511,48 @@ mod tests {
         sender.release(&idle);
         settle();
         assert!(*paused.lock().unwrap());
+    }
+
+    #[test]
+    fn hidden_pauses_never_hide_someone_elses() {
+        let paused = PlaybackEvent::Paused(true);
+        let playing = PlaybackEvent::Paused(false);
+        let previewing = || {
+            let hold = super::PlaybackHold::default();
+            hold.set(super::PlaybackHold::HOLDING);
+            let mut holds = super::Holds {
+                active: vec![hold.clone()],
+                playing: true,
+                ..super::Holds::default()
+            };
+            holds.expect(true);
+            (holds, hold)
+        };
+        // A phone resumes Spotify during a preview: the preview ends.
+        let (mut holds, hold) = previewing();
+        assert!(!holds.shows(&paused));
+        assert!(!holds.shows(&playing));
+        assert!(hold.is_lost() && holds.playing);
+        // A phone pauses right after a preview: shown.
+        let (mut holds, _) = previewing();
+        assert!(!holds.shows(&paused));
+        holds.active.clear();
+        holds.expect(false);
+        assert!(!holds.shows(&playing));
+        assert!(holds.shows(&paused) && !holds.playing);
+        // The user pauses before mpv reported the hold: told once.
+        let (mut holds, _) = previewing();
+        assert!(holds.asked(true));
+        assert!(!holds.shows(&paused));
+        // Paused again before mpv reported the release, which it then may
+        // leave out: told at once, and playing on is told too.
+        let (mut holds, _) = previewing();
+        assert!(!holds.shows(&paused));
+        holds.active.clear();
+        holds.expect(false);
+        assert!(holds.asked(true));
+        assert!(holds.asked(false));
+        assert!(!holds.shows(&playing));
     }
 
     #[test]

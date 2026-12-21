@@ -67,7 +67,7 @@ impl SourcesUi for Ui {
         }
     }
     fn error(&mut self, message: &str) {
-        unsafe { show_error_message(self.owner(), message) }
+        self.modal(|owner| unsafe { show_error_message(owner, message) });
     }
     fn play(&mut self, item: apricot_core::MediaItem) {
         // The player takes the place of the list.

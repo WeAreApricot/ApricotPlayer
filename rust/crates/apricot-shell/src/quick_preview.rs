@@ -190,12 +190,21 @@ impl Preview {
                         return None;
                     }
                     let pause = main.map(|command| {
-                        let _ = command.hold(&hold);
-                        Pause {
+                        let asked = command.hold(&hold);
+                        let pause = Pause {
                             command,
                             hold: hold.clone(),
+                        };
+                        // Two sounds never play at once: the player answers
+                        // first.
+                        while asked && !hold.is_answered() && !stop.load(Ordering::Acquire) {
+                            std::thread::sleep(Duration::from_millis(5));
                         }
+                        pause
                     });
+                    if hold.is_lost() {
+                        return None;
+                    }
                     // The player goes on before the next sample may start.
                     Some((pause, exclusive))
                 })
@@ -396,6 +405,28 @@ fn sample_start(item: &MediaItem, duration: Option<f64>) -> f64 {
     }
 }
 
+/// Polls the silent engine until `ready`. `None` when it fails or takes too
+/// long, `Some(false)` when the preview was left.
+fn wait_until(
+    engine: &mut LibMpvEngine,
+    since: Instant,
+    stop: &AtomicBool,
+    mut ready: impl FnMut(&PlaybackEvent) -> bool,
+) -> Option<bool> {
+    while !stop.load(Ordering::Acquire) {
+        if since.elapsed() > Duration::from_secs(30) {
+            return None;
+        }
+        match engine.poll_event().ok()? {
+            Some(PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)) => return None,
+            Some(event) if ready(&event) => return Some(true),
+            Some(_) => {}
+            None => std::thread::sleep(Duration::from_millis(15)),
+        }
+    }
+    Some(false)
+}
+
 /// Plays the loaded item. `silence` runs when it is ready to sound; what it
 /// returns lasts until the sound has stopped.
 fn listen<Silence>(
@@ -408,22 +439,17 @@ fn listen<Silence>(
 ) -> Option<()> {
     let mut duration = item.duration_seconds;
     let loading = Instant::now();
-    loop {
-        if stop.load(Ordering::Acquire) {
-            return Some(());
+    if !wait_until(engine, loading, stop, |event| {
+        if let PlaybackEvent::Position {
+            duration: Some(reported),
+            ..
+        } = event
+        {
+            duration = Some(*reported);
         }
-        if loading.elapsed() > Duration::from_secs(30) {
-            return None;
-        }
-        match engine.poll_event().ok()? {
-            Some(PlaybackEvent::Started) => break,
-            Some(PlaybackEvent::Position {
-                duration: reported, ..
-            }) => duration = reported.or(duration),
-            Some(PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)) => return None,
-            None => std::thread::sleep(Duration::from_millis(15)),
-            _ => {}
-        }
+        *event == PlaybackEvent::Started
+    })? {
+        return Some(());
     }
     if sample && item.source != MediaSource::Spotify {
         let seconds = sample_start(item, engine.preview_duration().or(duration));
@@ -434,6 +460,13 @@ fn listen<Silence>(
                     exact: true,
                 })
                 .ok()?;
+            // The place may have to load first; the music plays until then.
+            if !wait_until(engine, loading, stop, |event| {
+                matches!(event, PlaybackEvent::Position { elapsed, .. }
+                    if (elapsed - seconds).abs() < 1.0)
+            })? {
+                return Some(());
+            }
         }
     }
     let Some(_silence) = silence() else {
@@ -591,6 +624,13 @@ mod tests {
                 "nothing to announce: {update:?}"
             );
         }
+        // A sample waits for its random place, then plays.
+        let long = crate::local_file_item(&recording(folder.path(), "long.wav", 120));
+        preview.play(long, true, None, None);
+        let hold = preview.pending.as_ref().expect("pending").hold.clone();
+        wait("the sample is ready", &mut || hold.is_holding());
+        assert!(preview.stop(), "the music was held");
+        wait("the sample ends", &mut || !hold.is_holding());
         // A dead file never touches the music.
         preview.select_file(Some(folder.path().join("missing.mp3")));
         wait("the failure is told", &mut || preview.failed());

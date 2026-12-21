@@ -106,7 +106,10 @@ impl Dialog {
                 .map(|action| action.id.to_owned())
         });
         if let Some(action) = action {
-            self.finish(action);
+            // A held F8 turns the preview on or off once.
+            if action != "quick_preview" || !event.isARepeat() {
+                self.finish(action);
+            }
             true
         } else {
             false
