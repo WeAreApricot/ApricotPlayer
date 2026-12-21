@@ -320,17 +320,21 @@ fn plain(path: &Path) -> &Path {
         .filter(|text| text.as_bytes().get(1) == Some(&b':'))
         .map_or(path, Path::new)
 }
-/// A folder mapped later can turn a synced row into a file this device saved
-/// itself: its own row stays.
-fn drop_synced_copies(rows: &mut Vec<Value>) {
-    let file = |row: &Value| Some(plain(Path::new(row["local_path"].as_str()?)).to_owned());
+/// A folder mapped later can turn a synced row into the record of a file this
+/// device saved itself: its own row stays. Two folder names for one folder
+/// are two records, and both stay.
+fn drop_synced_copies(rows: &mut Vec<Value>, maps: &Mappings) {
     let synced = |row: &Value| row.get("apricot_sync_file").is_some();
-    let own: BTreeSet<PathBuf> = rows
+    let own: BTreeSet<String> = rows
         .iter()
         .filter(|row| !synced(row) && row.get("apricot_segment_start").is_none())
-        .filter_map(file)
+        .filter_map(|row| Some(maps.media(row)?["apricot_sync_file"].as_str()?.to_owned()))
         .collect();
-    rows.retain(|row| !synced(row) || file(row).is_none_or(|file| !own.contains(&file)));
+    rows.retain(|row| {
+        row["apricot_sync_file"]
+            .as_str()
+            .is_none_or(|reference| !own.contains(reference))
+    });
 }
 fn file_title(reference: &str) -> &str {
     reference.rsplit('/').next().unwrap_or_default()
@@ -605,7 +609,10 @@ impl Profile {
             added.extend(kept);
             if part.category == Category::ListenLater {
                 // The newest item is the last one, on every device.
-                added.sort_by_key(|row| row[SAVED].as_i64());
+                added.sort_by_cached_key(|row| {
+                    let record = maps.project(part, row);
+                    (row[SAVED].as_i64(), record.and_then(|v| identity(part, &v)))
+                });
             }
             if part.category == Category::History {
                 // Replaying an existing item moves it to the front, too.
@@ -638,7 +645,7 @@ impl Profile {
                     maps.materialize(row);
                 }
                 if part.category == Category::ListenLater {
-                    drop_synced_copies(rows);
+                    drop_synced_copies(rows, maps);
                 }
             }
         }
@@ -846,16 +853,23 @@ mod tests {
         let synced = json!({"kind":"local_file", "title":"[Unavailable] song.mp3",
                             "local_path":"apricot-unavailable-1",
                             "apricot_sync_file":"music/song.mp3"});
-        fs::write(&path, json!([own, track, synced]).to_string()).unwrap();
+        let mut other = synced.clone();
+        other["apricot_sync_file"] = json!("songs/song.mp3");
+        fs::write(&path, json!([own, track, synced, other]).to_string()).unwrap();
         let mut maps = Mappings::default();
         maps.folders.insert("music".into(), root.to_owned());
+        maps.folders.insert("songs".into(), root.to_owned());
         let categories = BTreeSet::from([Category::ListenLater]);
         let profile =
             Profile::load(root, &categories, &Snapshot::new(), "here", 10, &maps).unwrap();
-        assert_eq!(profile.snapshot[&Category::ListenLater].len(), 1);
+        assert_eq!(profile.snapshot[&Category::ListenLater].len(), 2);
         let changes = profile.prepare(&profile.snapshot, &maps).unwrap();
         changes.apply(root).unwrap();
-        assert_eq!(read_list(&path), json!([own, track]));
+        // The record under the other folder name is not taken for a copy.
+        let rows = read_list(&path);
+        assert_eq!((&rows[0], &rows[1]), (&own, &track));
+        assert_eq!(rows[2]["apricot_sync_file"], other["apricot_sync_file"]);
+        assert_eq!(rows.as_array().unwrap().len(), 3);
     }
 
     #[test]
