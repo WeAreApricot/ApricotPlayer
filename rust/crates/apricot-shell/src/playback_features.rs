@@ -303,6 +303,90 @@ pub fn audio_processing_from_values(
     settings
 }
 
+fn edit_speech(app: &mut Application, ui: &mut dyn PlaybackFeatureUi) -> Vec<PlaybackCommand> {
+    use apricot_app::speech::{EpisodeTrim, REWIND_KEY};
+    let catalog = apricot_app::embedded_catalog(&app.settings().language);
+    let Some(mut processing) = audio_settings(app, ui) else {
+        return Vec::new();
+    };
+    let feed = app.playing_feed_index();
+    let trim = app.current_episode_trim();
+    let generation = app.player_session().generation();
+    let mut fields = vec![
+        FormField::number(
+            "rewind",
+            catalog.text("speech_rewind"),
+            app.rewind_seconds(),
+            0.0,
+            60.0,
+        ),
+        FormField::checkbox(
+            "silence",
+            catalog.text("silence_removal_enabled"),
+            processing.silence.enabled,
+        ),
+    ];
+    if feed.is_some() {
+        fields.extend([
+            FormField::number(
+                "intro",
+                catalog.text("speech_intro"),
+                trim.intro,
+                0.0,
+                3600.0,
+            ),
+            FormField::number(
+                "outro",
+                catalog.text("speech_outro"),
+                trim.outro,
+                0.0,
+                3600.0,
+            ),
+        ]);
+    }
+    let form = FeatureForm::localized(&catalog, catalog.text("shortcut_player_speech"), fields);
+    let Some(values) = ui.player_form(app, &form) else {
+        return Vec::new();
+    };
+    if generation != app.player_session().generation() || feed != app.playing_feed_index() {
+        ui.announce(catalog.text("timing_unavailable"));
+        return Vec::new();
+    }
+    if let Some(index) = feed {
+        let new_trim = EpisodeTrim {
+            intro: number(&values, "intro"),
+            outro: number(&values, "outro"),
+        };
+        if new_trim != trim
+            && let Err(error) = app.save_episode_trim(index, new_trim)
+        {
+            ui.announce(
+                &catalog
+                    .text("settings_save_failed")
+                    .replace("{error}", &error.to_string()),
+            );
+            return Vec::new();
+        }
+    }
+    let rewind = number(&values, "rewind");
+    let silence = checked(&values, "silence");
+    let mut commands = Vec::new();
+    if processing.silence.enabled != silence {
+        processing.silence.enabled = silence;
+        app.set_feature_settings(REWIND_KEY, serde_json::json!(rewind));
+        commands = apply_processing(app, &processing, ui);
+        if commands.is_empty() {
+            return commands;
+        }
+    } else if (rewind - app.rewind_seconds()).abs() > f64::EPSILON
+        && !persist(app, REWIND_KEY, serde_json::json!(rewind), ui)
+    {
+        return commands;
+    }
+    ui.announce(catalog.text("settings_saved"));
+    commands
+}
+
 /// The tagged processing filter for a starting player's `af` chain.
 #[must_use]
 pub fn processing_chain_filter(app: &Application) -> Option<String> {
@@ -665,7 +749,7 @@ fn list_statistics(app: &Application, catalog: &apricot_core::TranslationCatalog
                 .replace("{played}", &crate::format_duration(before.min(total)))
                 .replace(
                     "{remaining}",
-                    &crate::format_duration((total - before).max(0.0)),
+                    &crate::format_duration(app.listening_seconds(total - before)),
                 ),
         );
     }
@@ -895,6 +979,24 @@ pub fn dispatch_playback_feature(
             }));
         }
         "sleep_timer_remaining" => ui.announce(&timer_description(app)),
+        "player_speech" => return Some(edit_speech(app, ui)),
+        "player_undo_seek" => {
+            let catalog = apricot_app::embedded_catalog(&app.settings().language);
+            if let Some(seconds) = app.undo_seek() {
+                commands.push(PlaybackCommand::SeekAbsolute {
+                    seconds,
+                    exact: true,
+                });
+                ui.announce(
+                    &catalog
+                        .text("time_elapsed_status")
+                        .replace("{time}", &crate::format_duration(seconds)),
+                );
+            } else {
+                ui.announce(catalog.text("undo_seek_empty"));
+            }
+            return Some(commands);
+        }
         "player_audio_processing" => {
             let Some(settings) = audio_settings(app, ui) else {
                 return Some(commands);
@@ -1103,7 +1205,7 @@ pub fn dispatch_playback_feature(
                 "player_remaining" => duration.map(|duration| {
                     catalog.text("time_remaining_status").replace(
                         "{time}",
-                        &crate::format_duration((duration - elapsed).max(0.0)),
+                        &crate::format_duration(app.remaining_seconds(elapsed, duration)),
                     )
                 }),
                 "player_duration" => duration.map(|duration| {
@@ -1690,7 +1792,7 @@ pub fn dispatch_playback_feature(
             PlaybackCommand::SeekAbsolute { .. } | PlaybackCommand::SeekRelative { .. }
         )
     }) {
-        app.playback_features_mut().note_manual_seek();
+        app.remember_seek(false);
     }
     Some(commands)
 }
@@ -1936,6 +2038,9 @@ pub fn spotify_track_end(app: &mut Application, chosen: bool) -> Option<Vec<Play
 
 /// Run before normal automatic advance. Returning true consumes the natural end.
 pub fn natural_playback_end(app: &mut Application, chapter: bool) -> Option<Vec<PlaybackCommand>> {
+    if !chapter {
+        apricot_app::listening::finish_inbox_item(app);
+    }
     let action = app
         .playback_features()
         .timer
@@ -1966,7 +2071,6 @@ pub fn tick_playback_features(
     let playing = session.phase() == PlaybackPhase::Playing;
     let generation = session.generation();
     let position = session.position_seconds();
-    let duration = session.duration_seconds();
     // A CUE track is its own item for marks and A-B: the next track of the
     // same album file starts without them (review 4, B10).
     let key = session
@@ -2113,7 +2217,14 @@ pub fn tick_playback_features(
             state.extra.remove("spoken_subtitle");
         }
     }
-    let _ = duration;
+    if commands.is_empty()
+        && let Some(seconds) = app.episode_trim_target()
+    {
+        commands.push(PlaybackCommand::SeekAbsolute {
+            seconds,
+            exact: true,
+        });
+    }
     commands
 }
 
@@ -2670,6 +2781,42 @@ mod form_tick_tests {
                 duration: Some(60.0),
             },
         ));
+    }
+
+    #[test]
+    fn speech_jump_undo_is_exact_and_scoped_to_the_current_item() {
+        let mut shell = crate::tests::keyboard::shell();
+        let mut ui = crate::tests::equalizer::Ui::default();
+        let generation = playing_item(&mut shell, 0.0, 60.0);
+        position(&mut shell, generation, 17.25);
+        let mut adapter = ShellFeatureUi {
+            ui: &mut ui,
+            runtime: None,
+            generation,
+            held: None,
+        };
+        let jump = |seconds| PlaybackCommand::SeekAbsolute {
+            seconds,
+            exact: true,
+        };
+        let command = |app: &mut Application, ui: &mut dyn PlaybackFeatureUi, id| {
+            dispatch_playback_feature(app, ui, id).expect("handled")
+        };
+        assert_eq!(
+            command(&mut shell.application, &mut adapter, "player_jump_80"),
+            [jump(48.0)]
+        );
+        position(&mut shell, generation, 48.0);
+        assert_eq!(
+            command(&mut shell.application, &mut adapter, "player_undo_seek"),
+            [jump(17.25)]
+        );
+        assert!(command(&mut shell.application, &mut adapter, "player_undo_seek").is_empty());
+        shell.application.set_player_speed(1.5);
+        assert!((shell.application.remaining_seconds(48.0, 60.0) - 8.0).abs() < f64::EPSILON);
+        shell.application.remember_seek(false);
+        playing_item(&mut shell, 60.0, 120.0);
+        assert_eq!(shell.application.undo_seek(), None);
     }
 
     /// The A-B loop seeks back once per reported position: a seek on every

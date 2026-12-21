@@ -53,6 +53,9 @@ pub struct SourceBrowser {
     /// Labels of the button that lists the actions and of the Back button.
     pub actions_button: String,
     pub back_button: String,
+    /// Plays a sample of the focused row while quick preview is on; its
+    /// action (`quick_preview`) stays in the list.
+    pub preview: Option<crate::quick_preview::ListPreview>,
 }
 #[derive(Clone, Debug)]
 pub struct SourceSelection {
@@ -939,6 +942,7 @@ impl SourcesController {
                 .collect(),
             actions_button: catalog.text("sources_actions").to_owned(),
             back_button: catalog.text("sources_back").to_owned(),
+            preview: None,
         }
     }
 

@@ -285,7 +285,7 @@ pub(super) unsafe fn action(window: HWND, id: &str) -> bool {
         .filter(|state| state.source_tools_out == 0)
         .and_then(|state| state.pending_source_action.take());
     if let Some(next) = next {
-        return action(window, &next);
+        return run_pending(window, &next);
     }
     handled
 }
@@ -412,7 +412,7 @@ pub(super) unsafe fn poll(window: HWND) {
         .filter(|state| state.source_tools_out == 0)
         .and_then(|state| state.pending_source_action.take());
     if let Some(next) = next {
-        let _ = action(window, &next);
+        let _ = run_pending(window, &next);
     }
 }
 pub(super) unsafe fn metadata(window: HWND) {
@@ -456,4 +456,92 @@ pub(super) unsafe fn playback_started(window: HWND) {
     if let Some(state) = state_mut(window) {
         give_back(window, state, controller);
     }
+}
+
+/// The Listening screens. They use the same list as Radio and IPTV, so they
+/// also lend the controller: a shortcut that opens another screen, or Exit,
+/// then closes the lists first.
+pub(super) unsafe fn listening_action(window: HWND, action: &str) {
+    use apricot_shell::listening::{Listening, Selection, save, save_link};
+    let Some(state) = state_mut(window) else {
+        return;
+    };
+    let dir = state.application.app_data_folder();
+    let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
+    if action == "listen_later" {
+        let item = super::active_media_item(window);
+        Ui::new(window).status(&save(&dir, &catalog, item), true);
+        return;
+    }
+    let config = super::youtube_session_config(state);
+    if action == "inbox_clipboard" {
+        let paths = crate::clipboard_win32::read_paths(window);
+        let link = paths.first().and_then(|path| path.to_str());
+        Ui::new(window).status(&save_link(&dir, &catalog, link, config), true);
+        return;
+    }
+    if state.source_tools_out > 0 {
+        state.pending_source_action = Some(action.to_owned());
+        state.leave_sources = true;
+        return;
+    }
+    // The lists have their own preview.
+    state.quick_preview = None;
+    let mut ui = Ui::new(window);
+    let browser = Listening::new(
+        &state.application,
+        config,
+        state.spotify.service_ref().cloned(),
+        state.playback.as_ref(),
+    );
+    let choice = match browser {
+        Ok(mut browser) => {
+            let controller = lend(state);
+            let choice = browser.open(&mut ui, action == "universal_search");
+            drop(ui);
+            if let Some(state) = state_mut(window) {
+                give_back(window, state, controller);
+            }
+            choice
+        }
+        Err(error) => {
+            ui.error(&error);
+            return;
+        }
+    };
+    match choice {
+        Some(Selection::Transcripts) => super::show_transcript_library(window),
+        Some(Selection::Play(items, index, start)) => {
+            if let Some(state) = state_mut(window) {
+                state
+                    .application
+                    .set_player_sequence_items(&items, &items[index]);
+                super::start_media_item_with_options(
+                    window,
+                    items[index].clone(),
+                    None,
+                    None,
+                    true,
+                    start,
+                );
+            }
+        }
+        None => {}
+    }
+    // Another list was asked for from these (review 5, B13).
+    let next = state_mut(window)
+        .filter(|state| state.source_tools_out == 0)
+        .and_then(|state| state.pending_source_action.take());
+    if let Some(next) = next {
+        run_pending(window, &next);
+    }
+}
+
+/// Opens the source or the Listening list asked for while lists were open.
+unsafe fn run_pending(window: HWND, id: &str) -> bool {
+    if matches!(id, "open_listening" | "universal_search") {
+        listening_action(window, id);
+        return true;
+    }
+    action(window, id)
 }

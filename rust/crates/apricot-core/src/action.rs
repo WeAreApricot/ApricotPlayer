@@ -251,6 +251,9 @@ pub const ACTIONS: &[ActionDefinition] = &[
     action!("open_sleep_timer", "Ctrl+Alt+T", GLOBAL),
     action!("cancel_sleep_timer", "Ctrl+Alt+Shift+T", GLOBAL),
     action!("sleep_timer_remaining", "Alt+Shift+T", GLOBAL),
+    action!("open_listening", "Ctrl+Alt+Shift+5", GLOBAL),
+    action!("universal_search", "Ctrl+Alt+Shift+6", GLOBAL),
+    action!("listen_later", "Ctrl+Alt+Shift+7", LIST_PLAYER),
     action!("open_radio", "Ctrl+Alt+Shift+1", GLOBAL),
     action!("open_iptv", "Ctrl+Alt+Shift+2", GLOBAL),
     action!("open_recording", "Ctrl+Alt+Shift+3", GLOBAL),
@@ -381,9 +384,12 @@ pub const ACTIONS: &[ActionDefinition] = &[
     action!("player_manage_marked", "Alt+Shift+K", PLAYER),
     action!("toggle_announcement_verbosity", "Ctrl+Alt+Shift+V", GLOBAL),
     // My YouTube (2.2.0).
+    action!("quick_preview", "F8", LIST_PLAYER),
     action!("open_my_youtube", "Ctrl+Alt+U", GLOBAL),
     action!("open_drive_sync", "Ctrl+Alt+G", GLOBAL),
     action!("drive_sync_now", "Ctrl+Alt+Shift+J", GLOBAL),
+    action!("player_undo_seek", "Ctrl+Z", PLAYER),
+    action!("player_speech", "Ctrl+Shift+Z", PLAYER),
 ];
 
 /// Number of leading [`ACTIONS`] that mirror the Python 1.0.21 catalog.
@@ -406,7 +412,7 @@ mod tests {
         let ids: HashSet<_> = ACTIONS.iter().map(|action| action.id.as_str()).collect();
         assert_eq!(PYTHON_BASELINE_ACTIONS, 91);
         // 14 Spotify actions, then the 2.1 additions.
-        assert_eq!(ACTIONS.len(), PYTHON_BASELINE_ACTIONS + 14 + 131);
+        assert_eq!(ACTIONS.len(), PYTHON_BASELINE_ACTIONS + 14 + 131 + 6);
         assert_eq!(ids.len(), ACTIONS.len());
         assert!(
             ACTIONS[PYTHON_BASELINE_ACTIONS..PYTHON_BASELINE_ACTIONS + 14]

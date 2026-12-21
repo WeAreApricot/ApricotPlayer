@@ -2649,8 +2649,9 @@ mod tests {
                 28 + usize::from(cfg!(target_os = "macos")),
             ),
             // 19 Python items, Spotify, My YouTube (2.2.0), the four 2.1
-            // entries, Sync and backups (2.3) and the reset button.
-            (SettingsSection::MainMenu, 27),
+            // entries, Sync and backups and Listening (2.3) and the reset
+            // button.
+            (SettingsSection::MainMenu, 28),
             // 2.1 adds "Custom seek amount" and "Open a file from the
             // system with" and appends "Audio processing" and "Playback
             // transitions".

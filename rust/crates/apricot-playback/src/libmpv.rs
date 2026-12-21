@@ -165,6 +165,36 @@ unsafe extern "C" fn pcm_open(
     let Some(stream) = crate::pcm_source::pcm_source().and_then(|source| source.open(id)) else {
         return MPV_ERROR_LOADING_FAILED;
     };
+    open_stream(stream, info)
+}
+
+struct PreviewSamples(std::sync::Mutex<std::io::Cursor<Vec<u8>>>);
+impl crate::pcm_source::PcmStream for PreviewSamples {
+    fn read(&self, buffer: &mut [u8]) -> usize {
+        use std::io::Read;
+        self.0
+            .lock()
+            .ok()
+            .and_then(|mut data| data.read(buffer).ok())
+            .unwrap_or(0)
+    }
+    fn cancel(&self) {}
+}
+
+unsafe extern "C" fn preview_open(
+    user: *mut c_void,
+    _: *mut c_char,
+    info: *mut StreamCbInfo,
+) -> c_int {
+    if user.is_null() || info.is_null() {
+        return -13;
+    }
+    // Only installed on an isolated audio-only client. The callback holds
+    // its own reference until mpv closes the stream.
+    open_stream((*user.cast::<PcmCookie>()).clone(), info)
+}
+
+unsafe fn open_stream(stream: PcmCookie, info: *mut StreamCbInfo) -> c_int {
     let cookie: Box<PcmCookie> = Box::new(stream);
     (*info).cookie = Box::into_raw(cookie).cast();
     (*info).read_fn = Some(pcm_read);
@@ -427,6 +457,8 @@ pub struct LibMpvEngine {
     ended_reported: bool,
     /// The item plays as PCM from the installed [`crate::pcm_source`].
     pcm: Option<PcmPlayback>,
+    // Stable callback context owned until terminate_destroy returns.
+    preview_audio: Option<Box<PcmCookie>>,
     /// The video surface of [`MpvVideoMode::RenderApi`].
     render: Option<crate::render::RenderAttachment>,
     /// Latest requested state, independent of delayed PCM pause acknowledgements.
@@ -582,10 +614,70 @@ impl LibMpvEngine {
             current_entry: None,
             ended_reported: false,
             pcm: None,
+            preview_audio: None,
             render,
             requested_paused: options.initial_playback_state == InitialPlaybackState::Paused,
             flush_on_pause: false,
         })
+    }
+
+    /// Play a single bounded audio sample on a fresh isolated client. This
+    /// does not use or stop the active transport's process-wide PCM source.
+    ///
+    /// # Errors
+    /// Returns an error when the stream cannot be registered or opened.
+    pub fn load_preview_audio(&mut self, data: Vec<u8>) -> Result<(), PlaybackError> {
+        if data.is_empty() || self.preview_audio.is_some() || self.render.is_some() {
+            return Err(PlaybackError::InvalidData("Invalid audio preview".into()));
+        }
+        let add = self.api.stream_cb_add_ro.ok_or(PlaybackError::NotRunning)?;
+        let samples: PcmCookie = std::sync::Arc::new(PreviewSamples(std::sync::Mutex::new(
+            std::io::Cursor::new(data),
+        )));
+        let cookie = Box::new(samples);
+        let user = std::ptr::from_ref(&*cookie).cast_mut().cast();
+        self.preview_audio = Some(cookie);
+        // SAFETY: the boxed context has a stable address until this client's
+        // synchronous destruction. The callback only clones the shared Arc.
+        unsafe {
+            self.api.check(
+                add(
+                    self.handle(),
+                    c"apricot-preview".as_ptr(),
+                    user,
+                    preview_open,
+                ),
+                "could not register preview",
+            )?;
+            self.api.run_command(
+                self.handle(),
+                &[
+                    "loadfile".into(),
+                    "apricot-preview://sample".into(),
+                    "replace".into(),
+                    "-1".into(),
+                    crate::pcm_source::pcm_file_options(),
+                ],
+            )?;
+            self.expected_entry = self.api.property_i64(self.handle(), "playlist/0/id");
+        }
+        Ok(())
+    }
+
+    /// Read duration on file-loaded even before the first property notification.
+    #[must_use]
+    pub fn preview_duration(&self) -> Option<f64> {
+        let mut value = 0.0_f64;
+        // SAFETY: libmpv writes one double to the supplied pointer.
+        let result = unsafe {
+            (self.api.get_property)(
+                self.handle(),
+                c"duration".as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                (&raw mut value).cast(),
+            )
+        };
+        (result >= 0 && value.is_finite() && value > 0.0).then_some(value)
     }
 
     fn handle(&self) -> *mut MpvHandle {
@@ -2420,6 +2512,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires APRICOT_TEST_MPV"]
+    fn real_libmpv_preview_plays_buffer_to_eof_without_connect() {
+        use crate::{PlaybackEngine, PlaybackEvent};
+        let mut engine = short_engine(true);
+        engine.load_preview_audio(vec![0; 44_100 * 2]).unwrap();
+        let initial = collect_events(&mut engine, std::time::Duration::from_millis(800));
+        assert!(initial.contains(&PlaybackEvent::Started), "{initial:?}");
+        assert!(!initial.contains(&PlaybackEvent::Ended));
+        engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+        let events = collect_events(&mut engine, std::time::Duration::from_millis(1500));
+        assert!(events.contains(&PlaybackEvent::Ended), "{events:?}");
+    }
+
+    #[test]
     #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
     fn real_libmpv_audio_plays_without_an_initialized_video_surface() {
         use crate::{PlaybackEngine, PlaybackEvent};
@@ -3035,6 +3141,46 @@ mod tests {
                 event,
                 PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)
             )),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
+    fn real_libmpv_podcast_outro_seek_delivers_one_end() {
+        use crate::{PlaybackEngine, PlaybackEvent};
+        let folder = tempfile::tempdir().expect("fixture folder");
+        let mut item = short_fixture(folder.path());
+        item.source = MediaSource::Podcast;
+        item.kind = MediaKind::PodcastEpisode;
+        let mut engine = short_engine(false);
+        engine
+            .execute(PlaybackCommand::Load {
+                item: Box::new(item),
+                start_position_seconds: Some(0.1),
+            })
+            .expect("skip intro");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while engine.poll_event().expect("poll") != Some(PlaybackEvent::Started) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "episode did not start"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        engine
+            .execute(PlaybackCommand::SeekAbsolute {
+                seconds: 1.0,
+                exact: true,
+            })
+            .expect("skip outro");
+        let events = collect_events(&mut engine, std::time::Duration::from_millis(700));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, PlaybackEvent::Ended))
+                .count(),
+            1,
             "{events:?}"
         );
     }

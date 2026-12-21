@@ -353,7 +353,12 @@ pub(crate) mod equalizer {
         fn schedule_key_repeat(&mut self, _delay_ms: u32) {}
         fn cancel_key_repeat(&mut self) {}
         fn play_default_reached_sound(&mut self) {}
-        fn choose_media_file(&mut self, _title: &str) -> Result<Option<PathBuf>, String> {
+        fn choose_media_file(
+            &mut self,
+            _title: &str,
+            _: &str,
+            _: crate::quick_preview::Preview,
+        ) -> Result<Option<PathBuf>, String> {
             Ok(None)
         }
         fn choose_folder(&mut self, _title: &str) -> Option<PathBuf> {

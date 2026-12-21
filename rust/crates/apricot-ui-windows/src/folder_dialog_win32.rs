@@ -63,10 +63,10 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-struct ComApartment;
+pub(crate) struct ComApartment;
 
 impl ComApartment {
-    unsafe fn initialize() -> Option<Self> {
+    pub(crate) unsafe fn initialize() -> Option<Self> {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
             .is_ok()
             .then_some(Self)

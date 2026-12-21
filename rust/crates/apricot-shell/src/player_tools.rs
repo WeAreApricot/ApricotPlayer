@@ -251,6 +251,7 @@ impl Shell {
 
     /// Windows `seek_player_chapter`.
     pub(crate) fn seek_player_chapter(&mut self, ui: &mut dyn ShellUi, seconds: f64) -> bool {
+        self.application.remember_seek(false);
         self.player.clip_preview = None;
         self.execute_player_command(
             ui,
@@ -566,6 +567,9 @@ impl Shell {
         for (still_current, bpm) in finished {
             if !still_current {
                 continue;
+            }
+            if let Some(value) = bpm {
+                self.application.remember_bpm(value);
             }
             let message = match bpm.filter(|bpm| *bpm != 0) {
                 Some(bpm) => self

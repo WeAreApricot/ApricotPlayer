@@ -72,25 +72,38 @@ impl SpotifyBpmAnalyzer {
         request: &apricot_platform::BpmAnalysisRequest,
         cancelled: &AtomicBool,
     ) -> Option<f64> {
-        let pcm = self.decode(request, cancelled)?;
+        let pcm = self.decode(
+            &request.source,
+            request.start_seconds,
+            request.duration_seconds,
+            cancelled,
+        )?;
         apricot_platform::analyze_pcm_bpm(request, pcm, cancelled)
+    }
+
+    /// Decode a preview into memory only, without touching Connect or reporting a listen.
+    #[must_use]
+    pub fn preview(&self, source: &str, start: f64, cancelled: &AtomicBool) -> Option<Vec<u8>> {
+        self.decode(source, start, 15.0, cancelled)
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn decode(
         &self,
-        request: &apricot_platform::BpmAnalysisRequest,
+        source: &str,
+        start: f64,
+        duration: f64,
         cancelled: &AtomicBool,
     ) -> Option<Vec<u8>> {
         if cancelled.load(Ordering::Acquire) || self.session.is_invalid() {
             return None;
         }
-        let reference = apricot_core::SpotifyRef::parse(&request.source)?;
+        let reference = apricot_core::SpotifyRef::parse(source)?;
         let uri = SpotifyUri::from_uri(&reference.to_uri()).ok()?;
         let capture = Arc::new(Capture {
             audio: Mutex::new(Vec::new()),
             ready: Condvar::new(),
-            limit: (request.duration_seconds.clamp(0.0, 72.0) * 44_100.0) as usize * 4,
+            limit: (duration.clamp(0.0, 72.0) * 44_100.0) as usize * 4,
         });
         let _entered = self.runtime.enter();
         let sink = capture.clone();
@@ -101,7 +114,7 @@ impl SpotifyBpmAnalyzer {
             move || Box::new(AnalysisSink(sink.clone())),
         );
         let mut events = player.get_player_event_channel();
-        player.load(uri, true, (request.start_seconds.max(0.0) * 1000.0) as u32);
+        player.load(uri, true, (start.max(0.0) * 1000.0) as u32);
         let deadline = Instant::now() + Duration::from_secs(35);
         let mut complete = false;
         while !cancelled.load(Ordering::Acquire) && Instant::now() < deadline {

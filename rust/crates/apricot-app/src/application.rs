@@ -226,6 +226,20 @@ impl Application {
         self.state.last_player_session.write_error()
     }
 
+    pub fn saved_positions(&self) -> &serde_json::Map<String, serde_json::Value> {
+        self.state.playback_positions.positions()
+    }
+
+    pub fn remember_bpm(&mut self, bpm: i64) {
+        let bpm = i32::try_from(bpm).map_or(0.0, f64::from);
+        if self.settings.current().enable_history
+            && bpm > 0.0
+            && let Some(item) = self.state.player.current_item()
+        {
+            let _ = self.state.history.set_bpm(item, bpm);
+        }
+    }
+
     pub fn playback_resume_position(&self, item: &MediaItem) -> Option<f64> {
         // Spotify music starts at the beginning, spoken content resumes
         // (`docs/SPOTIFY_PLAN.md` D14).
@@ -510,6 +524,22 @@ impl Application {
         speed: Option<f64>,
     ) -> Result<bool, RssFeedControllerError> {
         self.state.rss_feeds.set_speed_preset(index, speed)
+    }
+
+    /// # Errors
+    /// Returns an error if the feed archive could not be saved.
+    pub fn save_episode_trim(
+        &mut self,
+        feed_index: usize,
+        trim: crate::speech::EpisodeTrim,
+    ) -> Result<(), RssFeedControllerError> {
+        self.state.rss_feeds.set_episode_trim(feed_index, trim)?;
+        self.state.player.speech.trim = trim;
+        Ok(())
+    }
+
+    pub(crate) fn speech_mut(&mut self) -> &mut crate::speech::SpeechSession {
+        &mut self.state.player.speech
     }
 
     /// Marks one podcast episode as played or unplayed.
@@ -904,6 +934,12 @@ impl Application {
         if !self.settings.current().enable_history || item.has_private_address() {
             return Ok(());
         }
+        let previous = self
+            .state
+            .history
+            .position(&item)
+            .and_then(|i| self.history().get(i));
+        crate::listening::remember(&mut item, previous, action, timestamp);
         item.metadata.insert(
             "action".to_owned(),
             serde_json::Value::String(action.to_owned()),
@@ -2131,10 +2167,17 @@ impl Application {
             enabled_toggles: toggles,
             starts_paused: settings.player_start_paused,
         };
+        let trim = self.episode_trim(&item);
+        let initial_position_seconds =
+            initial_position_seconds.or_else(|| trim.intro_start(item.duration_seconds));
         let generation = self
             .state
             .player
             .start_item_at(item, defaults, initial_position_seconds);
+        self.state
+            .player
+            .speech
+            .start(trim, initial_position_seconds);
         self.save_last_player_session_snapshot();
         generation
     }

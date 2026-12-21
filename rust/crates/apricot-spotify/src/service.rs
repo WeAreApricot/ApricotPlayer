@@ -811,6 +811,53 @@ impl SpotifyService {
         });
     }
 
+    /// Search without replacing or cancelling the Spotify browser's current page.
+    pub fn listening_search(
+        &self,
+        query: String,
+    ) -> std::sync::mpsc::Receiver<Result<Vec<apricot_core::MediaItem>, String>> {
+        let session = self.active_session();
+        let api = self.api.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.runtime().spawn(async move {
+            let Some(session) = session else {
+                let _ = sender.send(Err("Spotify".into()));
+                return;
+            };
+            let result = crate::catalog::search(
+                api.as_ref(),
+                &session,
+                &query,
+                crate::catalog::SearchKind::Tracks,
+                0,
+            )
+            .await
+            .map(|page| {
+                page.items
+                    .into_iter()
+                    .filter(|i| i.kind.is_playable_item())
+                    .map(|i| {
+                        crate::SpotifyTrack {
+                            uri: i.uri,
+                            title: i.name,
+                            artists: i.subtitle,
+                            artist_uri: i.artist_uri,
+                            album: i.album,
+                            duration_ms: i
+                                .duration_ms
+                                .and_then(|d| u32::try_from(d).ok())
+                                .unwrap_or_default(),
+                        }
+                        .media_item()
+                    })
+                    .collect()
+            })
+            .map_err(|e| e.to_string());
+            let _ = sender.send(result);
+        });
+        receiver
+    }
+
     fn active_session(&self) -> Option<Session> {
         self.session
             .lock()

@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSModalResponseOK, NSResponder, NSScrollView, NSTextField, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
 };
-use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -37,6 +37,12 @@ define_class!(
         fn open(&self,_:Option<&AnyObject>){let id=self.ivars().model.borrow().as_ref().and_then(|model|model.actions.first().map(|action|action.id.to_owned()));if let Some(id)=id{self.finish(id)}}
         #[unsafe(method(back:))]
         fn back(&self,_:Option<&AnyObject>){NSApplication::sharedApplication(self.mtm()).stopModalWithCode(NSModalResponseCancel);}
+        #[unsafe(method(pollPreview:))]
+        fn poll_preview(&self,_:Option<&AnyObject>){
+            let preview=self.ivars().model.borrow().as_ref().and_then(|model|model.preview.clone());
+            let row=self.ivars().list.borrow().as_ref().and_then(|list|list.selected());
+            if let Some(message)=preview.and_then(|preview|preview.focus(row)){crate::announce::announce(self.mtm(),&message,true);}
+        }
         #[unsafe(method(actions:))]
         fn actions(&self,_:Option<&AnyObject>){self.menu();}
         #[unsafe(method(chosen:))]
@@ -46,6 +52,19 @@ define_class!(
 
 impl Dialog {
     fn finish(&self, action: String) {
+        // The preview stays in the list; every other action closes it.
+        if action == "quick_preview" {
+            let preview = self
+                .ivars()
+                .model
+                .borrow()
+                .as_ref()
+                .and_then(|model| model.preview.clone());
+            if let Some(preview) = preview {
+                crate::announce::announce(self.mtm(), &preview.toggle(), true);
+                return;
+            }
+        }
         let index = self
             .ivars()
             .list
@@ -213,7 +232,28 @@ pub(crate) fn show(mtm: MainThreadMarker, model: &SourceBrowser) -> Option<Sourc
     window.center();
     window.makeKeyAndOrderFront(None);
     window.makeFirstResponder(Some(&list));
+    let timer = model.preview.as_ref().map(|_| {
+        // SAFETY: the target implements pollPreview: and outlives the timer,
+        // which is invalidated right after the modal loop.
+        let timer = unsafe {
+            NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                0.09,
+                &target,
+                sel!(pollPreview:),
+                None,
+                true,
+            )
+        };
+        crate::window::run_in_modal_loops(&timer);
+        timer
+    });
     let response = app.runModalForWindow(&window);
+    if let Some(timer) = timer {
+        timer.invalidate();
+    }
+    if let Some(preview) = &model.preview {
+        preview.stop();
+    }
     window.setDelegate(None);
     window.orderOut(None);
     if let Some(previous) = previous {
