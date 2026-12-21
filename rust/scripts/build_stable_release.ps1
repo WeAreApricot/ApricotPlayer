@@ -72,24 +72,21 @@ $Executable = Join-Path $PackageDir "ApricotPlayer.exe"
 $Smoke = Start-Process -FilePath $Executable -ArgumentList "--qualification-smoke" -Wait -PassThru -WindowStyle Hidden
 if ($Smoke.ExitCode -ne 0) { throw "The qualification smoke test failed" }
 
+# 7-Zip uses every core. ISCC locks the files it reads, so it runs after this.
+$SevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+if (-not (Test-Path -LiteralPath $SevenZip -PathType Leaf)) { throw "7-Zip was not found" }
+& $SevenZip a -tzip -mx=5 (Join-Path $ReleaseRoot "ApricotPlayer.zip") $PackageDir | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
+
 $Iscc = @(
     (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
     (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
     (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $Iscc) { throw "Inno Setup 6 (ISCC.exe) was not found" }
-# Python's installer script unchanged: same AppId, folder, tasks and registry.
-# Both archives only read the package folder, so they are packed side by side.
-$IsccArguments = "/Q", "`"/DMyAppVersion=$Version`"", "`"/DSourceDir=$PackageDir`"", "`"/DOutputDir=$ReleaseRoot`"", "`"$(Join-Path $RepoRoot "installer\ApricotPlayer.iss")`""
-$Installer = Start-Process -FilePath $Iscc -ArgumentList $IsccArguments -PassThru -WindowStyle Hidden
-$null = $Installer.Handle # without it Windows PowerShell loses the exit code
-try {
-    Compress-Archive -LiteralPath $PackageDir -DestinationPath (Join-Path $ReleaseRoot "ApricotPlayer.zip") -CompressionLevel Optimal
-}
-finally {
-    $Installer.WaitForExit()
-}
-if ($Installer.ExitCode -ne 0) { throw "ISCC failed with exit code $($Installer.ExitCode)" }
+# Python's installer script: same AppId, folder, tasks and registry.
+& $Iscc "/DMyAppVersion=$Version" "/DSourceDir=$PackageDir" "/DOutputDir=$ReleaseRoot" (Join-Path $RepoRoot "installer\ApricotPlayer.iss") | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
 $Sums = foreach ($Name in "ApricotPlayer.zip", "ApricotPlayerSetup.exe") {
     $Hash = (Get-FileHash -LiteralPath (Join-Path $ReleaseRoot $Name) -Algorithm SHA256).Hash.ToLowerInvariant()
