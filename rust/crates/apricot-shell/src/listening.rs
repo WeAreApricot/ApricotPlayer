@@ -898,7 +898,12 @@ impl Listening {
                 YoutubeSearchKind::SoundcloudTrack,
             ),
         ));
-        if let Some(s) = self.spotify.as_ref() {
+        // Without an account there is nothing to wait for.
+        if let Some(s) = self
+            .spotify
+            .as_ref()
+            .filter(|service| !service.accounts().accounts.is_empty())
+        {
             jobs.push((
                 "Spotify".to_owned(),
                 Job::new(s.listening_search(q.to_owned())),
