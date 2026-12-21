@@ -15,7 +15,7 @@ use std::{
 };
 use url::Url;
 
-const SETTINGS: &str = "language results_limit audio_format video_format max_video_height autoplay_next autoplay_related player_fullscreen player_start_paused announce_play_pause announce_playback_finished enable_background_playback player_speed player_pitch speed_audio_mode show_video_details_by_default direct_link_enter_action stream_format_preference gapless_playback replaygain_mode enable_online_lyrics resume_playback show_resume_in_menu speed_step pitch_step speed_pitch_hold_delay_ms speed_pitch_hold_interval_ms pitch_mode ask_download_location_each_time quiet_downloads keep_playlist_order audio_quality seek_seconds custom_seek_seconds open_file_mode sponsorblock_remove embed_chapters video_playlist_link_choice announcement_verbosity volume_step default_volume volume_boost_by_default write_thumbnail write_description write_info_json write_subtitles auto_subtitles subtitle_languages embed_metadata embed_thumbnail restrict_filenames open_folder_after_download popup_when_download_complete popup_when_conversion_complete confirm_before_download subscription_check_enabled subscription_check_interval_hours subscription_notifications spotify_subscription_check_enabled spotify_follow_playlists spotify_subscription_notifications enable_trending enable_history enable_podcasts_rss show_shortcuts_in_labels podcast_search_provider podcast_search_country podcast_search_limit rss_max_items rss_refresh_on_startup rss_auto_refresh_enabled rss_refresh_interval_hours history_limit";
+const SETTINGS: &str = "language results_limit audio_format video_format max_video_height autoplay_next autoplay_related player_fullscreen player_start_paused announce_play_pause announce_playback_finished enable_background_playback player_speed player_pitch speed_audio_mode show_video_details_by_default direct_link_enter_action stream_format_preference gapless_playback replaygain_mode enable_online_lyrics resume_playback show_resume_in_menu speed_step pitch_step speed_pitch_hold_delay_ms speed_pitch_hold_interval_ms pitch_mode ask_download_location_each_time quiet_downloads keep_playlist_order audio_quality seek_seconds custom_seek_seconds open_file_mode sponsorblock_remove embed_chapters video_playlist_link_choice announcement_verbosity quick_preview_seconds volume_step default_volume volume_boost_by_default write_thumbnail write_description write_info_json write_subtitles auto_subtitles subtitle_languages embed_metadata embed_thumbnail restrict_filenames open_folder_after_download popup_when_download_complete popup_when_conversion_complete confirm_before_download subscription_check_enabled subscription_check_interval_hours subscription_notifications spotify_subscription_check_enabled spotify_follow_playlists spotify_subscription_notifications enable_trending enable_history enable_podcasts_rss show_shortcuts_in_labels podcast_search_provider podcast_search_country podcast_search_limit rss_max_items rss_refresh_on_startup rss_auto_refresh_enabled rss_refresh_interval_hours history_limit";
 const EQ: &str = "global_equalizer_enabled global_equalizer_preset global_equalizer_gains equalizer_preset_gains equalizer_custom_names equalizer_db_range equalizer_clipping_protection bass_boost_intensity equalizer_advanced_v1 audio_processing_v1";
 const MEDIA: &str = "kind title channel duration duration_seconds url webpage_url video_id spotify_uri episode_id channel_id";
 const MAX: u64 = 64 * 1024 * 1024;
@@ -35,6 +35,7 @@ fn parts() -> Vec<Part> {
         (C::MainMenu, "settings.json", ""),
         (C::Positions, "playback_positions.json", ""),
         (C::Favorites, "favorites.json", ""),
+        (C::ListenLater, "listen-later.json", ""),
         (C::Bookmarks, "bookmarks.json", ""),
         (C::History, "history.json", ""),
         (C::Playlists, "playlists.json", ""),
@@ -165,7 +166,7 @@ impl Mappings {
         let (alias, relative) = self
             .folders
             .iter()
-            .find_map(|(alias, root)| Some((alias, path.strip_prefix(root).ok()?)))?;
+            .find_map(|(alias, root)| Some((alias, plain(path).strip_prefix(plain(root)).ok()?)))?;
         let relative = relative.to_str()?.replace('\\', "/");
         Some(format!("{alias}/{relative}"))
     }
@@ -245,6 +246,11 @@ impl Mappings {
         use Category as C;
         match part.category {
             C::Favorites | C::Queue => self.media(value),
+            // A track of a CUE sheet is a part of a file only this device has.
+            C::ListenLater => value
+                .get("apricot_segment_start")
+                .is_none()
+                .then(|| self.media(value))?,
             C::History => {
                 let mut event = self.media(value)?;
                 let fields = pick(value, "timestamp action")?;
@@ -300,6 +306,13 @@ impl Mappings {
     }
 }
 
+/// A path without the verbatim prefix folder scans give it on Windows.
+fn plain(path: &Path) -> &Path {
+    path.to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|text| text.as_bytes().get(1) == Some(&b':'))
+        .map_or(path, Path::new)
+}
 fn file_title(reference: &str) -> &str {
     reference.rsplit('/').next().unwrap_or_default()
 }
@@ -570,6 +583,11 @@ impl Profile {
                         .map(|r| r.changed_ms),
                 )
             });
+            if part.category == Category::ListenLater {
+                // The newest item is the last one.
+                added.reverse();
+                kept.append(&mut added);
+            }
             added.extend(kept);
             if part.category == Category::History {
                 // Replaying an existing item moves it to the front, too.
@@ -588,6 +606,7 @@ impl Profile {
             if matches!(
                 part.category,
                 Category::Favorites
+                    | Category::ListenLater
                     | Category::History
                     | Category::Queue
                     | Category::Bookmarks
@@ -674,7 +693,7 @@ impl Changes {
                     serde_json::from_slice::<storage::SettingsDocument>(bytes).is_ok()
                 }
                 "playback_queue.json" => storage::PlaybackQueueFile::new(path).load().is_ok(),
-                "favorites.json" | "history.json" => {
+                "favorites.json" | "listen-later.json" | "history.json" => {
                     storage::MediaListFile::new(path).load().is_ok()
                 }
                 "bookmarks.json" => storage::BookmarkFile::new(path).load().is_ok_and(|v| {

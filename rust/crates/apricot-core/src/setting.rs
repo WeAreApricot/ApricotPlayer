@@ -80,6 +80,7 @@ define_setting_ids! {
     YtdlpUpdateChannel => "ytdlp_update_channel",
     VideoPlaylistLinkChoice => "video_playlist_link_choice",
     AnnouncementVerbosity => "announcement_verbosity",
+    QuickPreviewSeconds => "quick_preview_seconds",
     VolumeStep => "volume_step",
     DefaultVolume => "default_volume",
     VolumeBoostByDefault => "volume_boost_by_default",
@@ -158,9 +159,9 @@ mod tests {
     use super::SettingId;
 
     #[test]
-    fn baseline_contains_129_unique_settings() {
+    fn baseline_contains_130_unique_settings() {
         let keys: HashSet<_> = SettingId::ALL.iter().map(|id| id.key()).collect();
-        assert_eq!(SettingId::ALL.len(), 129);
+        assert_eq!(SettingId::ALL.len(), 130);
         assert_eq!(keys.len(), SettingId::ALL.len());
     }
 }

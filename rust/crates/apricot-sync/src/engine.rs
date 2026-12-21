@@ -170,6 +170,9 @@ pub struct State {
     pub history: Vec<(DateTime<Utc>, String)>,
     pub conflicts: Vec<Conflict>,
     base: Snapshot,
+    /// Settings saved before Listen later could sync take it with Favorites.
+    #[serde(default)]
+    listen_later: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -191,6 +194,7 @@ impl Default for State {
             history: vec![],
             conflicts: vec![],
             base: Snapshot::new(),
+            listen_later: true,
         }
     }
 }
@@ -199,7 +203,16 @@ impl State {
     /// Fails when the local profile, the credential store or Google Drive cannot complete the step.
     pub fn load(root: &Path) -> Result<Self, Error> {
         match fs::read(root.join(STATE)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut state: Self = serde_json::from_slice(&bytes)?;
+                if !state.listen_later {
+                    state.listen_later = true;
+                    if state.prefs.enabled.contains(&Category::Favorites) {
+                        state.prefs.enabled.insert(Category::ListenLater);
+                    }
+                }
+                Ok(state)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(_) => Err(Error::Local),
         }
@@ -1139,6 +1152,76 @@ mod tests {
         let here = read_json(a_root, "favorites.json");
         assert_eq!(here[0]["local_path"], path);
         assert_eq!(here[0]["title"], "My song");
+    }
+
+    #[test]
+    fn listen_later_follows_the_user_from_one_device_to_the_other() {
+        let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (a_root, b_root) = (a_root.path(), b_root.path());
+        let link = |id: &str, title: &str| {
+            json!({"kind": "youtube", "title": title,
+                   "url": format!("https://www.youtube.com/watch?v={id}")})
+        };
+        let name = "listen-later.json";
+        let titles = |root: &Path| -> Vec<String> {
+            let rows = read_json(root, name);
+            let titles = rows.as_array().unwrap().iter();
+            titles
+                .map(|row| row["title"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let cue = json!({"kind": "local_file", "title": "Track 2", "local_path": "C:/a.flac",
+                         "apricot_segment_start": 60.0});
+        write_json(a_root, name, &json!([link("a", "First"), cue]));
+        write_json(b_root, name, &json!([link("b", "Mine")]));
+        let drive = Fake::default();
+        let (a, b) = pair(a_root, b_root, &drive, |state| {
+            state.prefs.enabled = BTreeSet::from([Category::ListenLater]);
+        });
+        assert_eq!(titles(a_root), ["First", "Track 2", "Mine"]);
+        assert_eq!(titles(b_root), ["Mine", "First"]);
+        // Both devices looked up the name of the same link: no question.
+        write_json(
+            a_root,
+            name,
+            &json!([link("a", "Name"), cue, link("b", "Mine")]),
+        );
+        write_json(
+            b_root,
+            name,
+            &json!([link("b", "Mine"), link("a", "The name")]),
+        );
+        let (a, _) = run(a, a_root, &drive, &Job::Sync);
+        let (b, _) = run(b, b_root, &drive, &Job::Sync);
+        assert!(b.conflicts.is_empty());
+        // Finished here, gone there too.
+        write_json(b_root, name, &json!([link("b", "Mine")]));
+        let (_, message) = run(b, b_root, &drive, &Job::Sync);
+        assert_eq!(message, "drive_done");
+        let _ = run(a, a_root, &drive, &Job::Sync);
+        assert_eq!(titles(a_root), ["Track 2", "Mine"]);
+    }
+
+    #[test]
+    fn earlier_settings_sync_listen_later_with_favorites() {
+        let root = tempfile::tempdir().unwrap();
+        for (favorites, later) in [(true, true), (false, false)] {
+            let mut state = State::default();
+            state.prefs.enabled.remove(&Category::ListenLater);
+            if !favorites {
+                state.prefs.enabled.remove(&Category::Favorites);
+            }
+            let mut saved = serde_json::to_value(&state).unwrap();
+            saved.as_object_mut().unwrap().remove("listen_later");
+            write_json(root.path(), STATE, &saved);
+            let mut state = State::load(root.path()).unwrap();
+            assert_eq!(state.prefs.enabled.contains(&Category::ListenLater), later);
+            // Turned off by the user, it stays off.
+            state.prefs.enabled.remove(&Category::ListenLater);
+            state.save(root.path()).unwrap();
+            let state = State::load(root.path()).unwrap();
+            assert!(!state.prefs.enabled.contains(&Category::ListenLater));
+        }
     }
 
     #[test]

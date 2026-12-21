@@ -24,7 +24,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const SAMPLE: f64 = 15.0;
 const SETTLE: Duration = Duration::from_millis(260);
 /// How long a ready sample waits for a busy player to fall silent.
 const HOLD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -60,6 +59,8 @@ pub struct Preview {
     // Serialize the short pause / audio / resume section, even when a
     // cancelled resolver finishes after the next selection has settled.
     output: Arc<Mutex<()>>,
+    /// How long a sample plays.
+    seconds: f64,
 }
 
 impl Preview {
@@ -78,6 +79,7 @@ impl Preview {
             selected: None,
             pending: None,
             output: Arc::default(),
+            seconds: 15.0,
         };
         preview.follow(app, playback);
         preview
@@ -87,6 +89,8 @@ impl Preview {
     /// a player that opened meanwhile.
     pub fn follow(&mut self, app: &Application, playback: Option<&PlaybackRuntime>) {
         self.main = playback.map(PlaybackRuntime::command_sender);
+        let seconds = app.settings().quick_preview_seconds.clamp(5, 60);
+        self.seconds = f64::from(i32::try_from(seconds).unwrap_or(15));
         let Some(options) = self.options.as_mut() else {
             return;
         };
@@ -151,6 +155,7 @@ impl Preview {
         });
         let main = self.main.clone();
         let options = self.options.clone();
+        let sample = sample.then_some(self.seconds);
         let output = self.output.clone();
         std::thread::spawn(move || {
             // Let held arrows pass without launching decoders or web requests.
@@ -170,11 +175,9 @@ impl Preview {
                 let mut engine = LibMpvEngine::load(&options?).ok()?;
                 if item.source == MediaSource::Spotify {
                     let source = item.url.as_ref()?.as_str();
-                    let pcm = spotify?.preview(
-                        source,
-                        sample_start(&item, item.duration_seconds),
-                        &stop,
-                    )?;
+                    let seconds = sample?;
+                    let start = sample_start(&item, item.duration_seconds, seconds);
+                    let pcm = spotify?.preview(source, start, seconds, &stop)?;
                     engine.load_preview_audio(pcm).ok()?;
                 } else {
                     engine
@@ -403,12 +406,12 @@ pub(crate) fn resolve(
     None
 }
 
-fn sample_start(item: &MediaItem, duration: Option<f64>) -> f64 {
+fn sample_start(item: &MediaItem, duration: Option<f64>, seconds: f64) -> f64 {
     let start = crate::player::segment_time(item, "apricot_segment_start").unwrap_or(0.0);
     let end = crate::player::segment_time(item, "apricot_segment_end")
         .or(duration)
         .unwrap_or(start);
-    let range = end - start - SAMPLE;
+    let range = end - start - seconds;
     if range.is_finite() && range > 0.0 {
         start + range * rand::random::<f64>()
     } else {
@@ -443,7 +446,7 @@ fn wait_until(
 fn listen<Silence>(
     engine: &mut LibMpvEngine,
     item: &MediaItem,
-    sample: bool,
+    sample: Option<f64>,
     stop: &AtomicBool,
     hold: &PlaybackHold,
     silence: impl FnOnce() -> Option<Silence>,
@@ -462,8 +465,10 @@ fn listen<Silence>(
     })? {
         return Some(());
     }
-    if sample && item.source != MediaSource::Spotify {
-        let seconds = sample_start(item, engine.preview_duration().or(duration));
+    if let Some(length) = sample
+        && item.source != MediaSource::Spotify
+    {
+        let seconds = sample_start(item, engine.preview_duration().or(duration), length);
         if seconds > 0.0 {
             engine
                 .execute(PlaybackCommand::SeekAbsolute {
@@ -490,14 +495,14 @@ fn listen<Silence>(
 
 fn sound(
     engine: &mut LibMpvEngine,
-    sample: bool,
+    sample: Option<f64>,
     stop: &AtomicBool,
     hold: &PlaybackHold,
 ) -> Option<()> {
     engine.execute(PlaybackCommand::SetPaused(false)).ok()?;
     let started = Instant::now();
     while !stop.load(Ordering::Acquire) && !hold.is_lost() {
-        if sample && started.elapsed() >= Duration::from_secs(15) {
+        if sample.is_some_and(|seconds| started.elapsed().as_secs_f64() >= seconds) {
             break;
         }
         match engine.poll_event().ok()? {
@@ -615,6 +620,7 @@ mod tests {
             selected: None,
             pending: None,
             output: Arc::default(),
+            seconds: 15.0,
         };
         preview.select_file(Some(short));
         let hold = preview.pending.as_ref().expect("pending").hold.clone();
@@ -642,6 +648,15 @@ mod tests {
         wait("the sample is ready", &mut || hold.is_holding());
         assert!(preview.stop(), "the music was held");
         wait("the sample ends", &mut || !hold.is_holding());
+        // It ends by itself after the chosen time.
+        preview.seconds = 1.0;
+        let long = crate::local_file_item(&folder.path().join("long.wav"));
+        preview.play(long, true, None, None);
+        let hold = preview.pending.as_ref().expect("pending").hold.clone();
+        wait("the short sample is ready", &mut || hold.is_holding());
+        let since = Instant::now();
+        wait("the short sample ends", &mut || !hold.is_holding());
+        assert!((0.8..3.0).contains(&since.elapsed().as_secs_f64()));
         // A dead file never touches the music.
         preview.select_file(Some(folder.path().join("missing.mp3")));
         wait("the failure is told", &mut || preview.failed());
@@ -678,13 +693,13 @@ mod tests {
     }
 
     #[test]
-    fn a_sample_starts_anywhere_that_leaves_fifteen_seconds() {
+    fn a_sample_starts_anywhere_that_leaves_its_length() {
         let item = crate::local_file_item(std::path::Path::new("a.mp3"));
         for _ in 0..200 {
-            let start = sample_start(&item, Some(100.0));
-            assert!((0.0..=85.0).contains(&start), "{start}");
+            let start = sample_start(&item, Some(100.0), 60.0);
+            assert!((0.0..=40.0).contains(&start), "{start}");
         }
-        assert!(sample_start(&item, Some(10.0)).abs() < f64::EPSILON);
-        assert!(sample_start(&item, None).abs() < f64::EPSILON);
+        assert!(sample_start(&item, Some(10.0), 15.0).abs() < f64::EPSILON);
+        assert!(sample_start(&item, None, 15.0).abs() < f64::EPSILON);
     }
 }

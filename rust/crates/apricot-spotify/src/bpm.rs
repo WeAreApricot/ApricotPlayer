@@ -83,8 +83,14 @@ impl SpotifyBpmAnalyzer {
 
     /// Decode a preview into memory only, without touching Connect or reporting a listen.
     #[must_use]
-    pub fn preview(&self, source: &str, start: f64, cancelled: &AtomicBool) -> Option<Vec<u8>> {
-        self.decode(source, start, 15.0, cancelled)
+    pub fn preview(
+        &self,
+        source: &str,
+        start: f64,
+        seconds: f64,
+        cancelled: &AtomicBool,
+    ) -> Option<Vec<u8>> {
+        self.decode(source, start, seconds, cancelled)
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

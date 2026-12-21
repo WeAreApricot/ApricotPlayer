@@ -605,6 +605,7 @@ fn playback_groups() -> GroupTable {
                 Setting(SettingId::PreferBrowserPlayback),
                 Setting(SettingId::OpenFileMode),
                 Setting(SettingId::VideoPlaylistLinkChoice),
+                Setting(SettingId::QuickPreviewSeconds),
             ],
         ),
         (
@@ -1330,6 +1331,14 @@ fn playback_controls(
                 ("video", "link_choice_always_video"),
                 ("playlist", "link_choice_always_playlist"),
             ],
+            catalog,
+        ),
+        choice_raw(
+            SettingId::QuickPreviewSeconds,
+            "quick_preview_seconds",
+            &settings.quick_preview_seconds.to_string(),
+            &["5", "10", "15", "20", "30", "45", "60"],
+            SettingsValueType::Integer,
             catalog,
         ),
         choice_raw(
@@ -2657,7 +2666,7 @@ mod tests {
             // transitions".
             // 2.1.8 adds "Playback pitch" after "Playback speed"; 2.2.0
             // moves the resume menu choice to Customize main menu.
-            (SettingsSection::Playback, 40),
+            (SettingsSection::Playback, 41),
             // 2.1 appends "Bass boost intensity".
             (SettingsSection::Equalizer, 4),
             // 2.1 adds chapters and SponsorBlock and appends "Converter

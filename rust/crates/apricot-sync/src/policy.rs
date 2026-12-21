@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Category {
     Settings,
     Favorites,
+    ListenLater,
     Playlists,
     Bookmarks,
     Positions,
@@ -24,9 +25,10 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Settings,
         Self::Favorites,
+        Self::ListenLater,
         Self::Playlists,
         Self::Bookmarks,
         Self::Positions,

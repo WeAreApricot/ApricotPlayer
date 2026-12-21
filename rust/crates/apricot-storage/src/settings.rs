@@ -108,6 +108,8 @@ pub struct SettingsDocument {
     pub video_playlist_link_choice: String,
     /// 2.1: "full" or "short" announcements.
     pub announcement_verbosity: String,
+    /// 2.3: how long the quick preview plays one row.
+    pub quick_preview_seconds: i64,
     pub volume_step: i64,
     pub default_volume: i64,
     pub volume_boost_by_default: bool,
@@ -249,6 +251,7 @@ impl Default for SettingsDocument {
             ytdlp_update_channel: "stable".to_owned(),
             video_playlist_link_choice: "ask".to_owned(),
             announcement_verbosity: "full".to_owned(),
+            quick_preview_seconds: 15,
             volume_step: 5,
             default_volume: 100,
             volume_boost_by_default: false,

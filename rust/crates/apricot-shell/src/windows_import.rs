@@ -281,7 +281,7 @@ fn validate_staged_data(name: &str, path: &Path) -> Result<(), String> {
         PlaybackQueueFile, RssFeedFile, SubscriptionFile, UserPlaylistFile,
     };
     match name {
-        "favorites.json" | "history.json" => MediaListFile::new(path)
+        "favorites.json" | "listen-later.json" | "history.json" => MediaListFile::new(path)
             .load()
             .map(|_| ())
             .map_err(|error| error.to_string()),

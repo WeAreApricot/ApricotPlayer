@@ -195,6 +195,12 @@ impl Preferences {
 /// over another's change.
 static INBOX_CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Keeps Listen later as it is on disk while a sync writes it.
+pub fn hold_inbox() -> std::sync::MutexGuard<'static, ()> {
+    INBOX_CHANGES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 fn inbox(dir: &Path) -> MediaListFile {
     MediaListFile::new(dir.join("listen-later.json"))
 }
@@ -211,9 +217,7 @@ pub fn change_inbox(dir: &Path, item: &MediaItem, add: bool) -> Result<bool, Str
     if !item.is_playable() || item.has_private_address() || item.copy_location().is_none() {
         return Ok(false);
     }
-    let _changes = INBOX_CHANGES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _changes = hold_inbox();
     let mut items = inbox_items(dir)?;
     let len = items.len();
     items.retain(|i| !same_item(i, item));
@@ -239,9 +243,7 @@ pub fn change_inbox(dir: &Path, item: &MediaItem, add: bool) -> Result<bool, Str
 ///
 /// Returns a message when the list cannot be read or saved.
 pub fn name_inbox_item(dir: &Path, link: &MediaItem, found: &MediaItem) -> Result<(), String> {
-    let _changes = INBOX_CHANGES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _changes = hold_inbox();
     let mut items = inbox_items(dir)?;
     let Some(saved) = items
         .iter_mut()

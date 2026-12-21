@@ -145,7 +145,11 @@ pub fn reconcile(
                 (Some(a), Some(b)) if Some(b) == before => Some(a),
                 (Some(a), Some(b)) => match (strategy, category) {
                     (Strategy::Smart, Category::History) => latest_event(a, b),
-                    (Strategy::Latest, _) | (Strategy::Smart, Category::Positions) => latest(a, b),
+                    (Strategy::Latest, _)
+                    // A name looked up on both devices is nothing to ask about.
+                    | (Strategy::Smart, Category::Positions | Category::ListenLater) => {
+                        latest(a, b)
+                    }
                     _ => None,
                 },
                 (Some(a), None) | (None, Some(a)) => Some(a),
