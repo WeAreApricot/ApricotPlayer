@@ -11,6 +11,44 @@ use std::{
 };
 
 const DAY: f64 = 86400.0;
+
+/// A path without the verbatim prefix folder scans give it, so a file is the
+/// same item however it was found. Anything else stays as it is.
+#[must_use]
+pub fn plain_location(location: &str) -> String {
+    location.strip_prefix(r"\\?\UNC\").map_or_else(
+        || {
+            location
+                .strip_prefix(r"\\?\")
+                .unwrap_or(location)
+                .to_owned()
+        },
+        |share| format!(r"\\{share}"),
+    )
+}
+
+fn segment(item: &MediaItem) -> Option<&Value> {
+    item.metadata.get("apricot_segment_start")
+}
+
+/// What makes an item of these lists the same one. The tracks of a CUE sheet
+/// share a file and differ by their start.
+#[must_use]
+pub fn identity(item: &MediaItem) -> Option<String> {
+    let location = plain_location(&item.copy_location()?);
+    Some(match segment(item) {
+        Some(start) => format!("{location}#{start}"),
+        None => location,
+    })
+}
+
+fn same_item(a: &MediaItem, b: &MediaItem) -> bool {
+    identity(a) == identity(b)
+        || (segment(a).is_none()
+            && segment(b).is_none()
+            && a.stable_identity() == b.stable_identity())
+}
+
 fn event(item: &MediaItem, prefix: &str) -> Option<f64> {
     let v = item.metadata.get(if prefix == "played" {
         "apricot_last_play"
@@ -82,7 +120,7 @@ impl Rule {
         let mut seen = HashSet::new();
         items.retain(|i| {
             i.is_playable()
-                && i.copy_location().is_some_and(|k| seen.insert(k))
+                && identity(i).is_some_and(|k| seen.insert(k))
                 && match self {
                     Self::NotPlayed(days) => {
                         i.kind == MediaKind::Audio
@@ -178,9 +216,7 @@ pub fn change_inbox(dir: &Path, item: &MediaItem, add: bool) -> Result<bool, Str
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut items = inbox_items(dir)?;
     let len = items.len();
-    items.retain(|i| {
-        i.copy_location() != item.copy_location() && i.stable_identity() != item.stable_identity()
-    });
+    items.retain(|i| !same_item(i, item));
     if (items.len() == len) != add {
         return Ok(false);
     }
@@ -237,6 +273,30 @@ mod tests {
         let mut item = MediaItem::from_direct_link(&format!("https://example.org/{id}")).unwrap();
         item.kind = MediaKind::Audio;
         item
+    }
+    #[test]
+    fn one_file_is_one_item_and_cue_tracks_are_their_own() {
+        assert_eq!(plain_location(r"\\?\C:\a.mp3"), r"C:\a.mp3");
+        assert_eq!(plain_location(r"\\?\UNC\nas\a.mp3"), r"\\nas\a.mp3");
+        assert_eq!(plain_location("https://a.test/b"), "https://a.test/b");
+        let dir = tempfile::tempdir().unwrap();
+        let cue = |start: f64| {
+            let mut item = track(1);
+            item.metadata
+                .insert("apricot_segment_start".into(), start.into());
+            item
+        };
+        assert!(change_inbox(dir.path(), &cue(0.0), true).unwrap());
+        assert!(change_inbox(dir.path(), &cue(180.0), true).unwrap());
+        assert!(!change_inbox(dir.path(), &cue(180.0), true).unwrap());
+        assert_eq!(
+            Rule::Surprise
+                .select(inbox_items(dir.path()).unwrap(), 1.0)
+                .len(),
+            2
+        );
+        assert!(change_inbox(dir.path(), &cue(0.0), false).unwrap());
+        assert_eq!(inbox_items(dir.path()).unwrap().len(), 1);
     }
     #[test]
     fn history_retains_both_events_and_expires_old_plays() {

@@ -35,8 +35,8 @@ pub use mpv_process::{
 };
 pub use render::{GetProcAddress, MpvRenderHost, UpdateCallback};
 pub use runtime::{
-    PlaybackCommandSender, PlaybackPositionReader, PlaybackRuntime, PlaybackRuntimeError,
-    PlaybackUpdate,
+    PlaybackCommandSender, PlaybackHold, PlaybackPositionReader, PlaybackRuntime,
+    PlaybackRuntimeError, PlaybackUpdate,
 };
 
 #[derive(Clone, Debug, PartialEq)]

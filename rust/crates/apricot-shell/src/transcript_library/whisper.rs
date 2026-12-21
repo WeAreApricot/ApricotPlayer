@@ -53,7 +53,7 @@ impl Setup {
                         "whisper.cpp — whisper-cli"
                     },
                     existing.engine.to_string_lossy(),
-                    &["exe"],
+                    if cfg!(windows) { &["exe"] } else { &[] },
                     catalog.text("browse"),
                 ),
                 FormField::file(

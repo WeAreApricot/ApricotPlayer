@@ -168,15 +168,21 @@ unsafe extern "C" fn pcm_open(
     open_stream(stream, info)
 }
 
-struct PreviewSamples(std::sync::Mutex<std::io::Cursor<Vec<u8>>>);
+/// One opening of the preview: each reads the samples from the start.
+struct PreviewSamples {
+    data: std::sync::Arc<[u8]>,
+    read: std::sync::Mutex<usize>,
+}
 impl crate::pcm_source::PcmStream for PreviewSamples {
     fn read(&self, buffer: &mut [u8]) -> usize {
-        use std::io::Read;
-        self.0
-            .lock()
-            .ok()
-            .and_then(|mut data| data.read(buffer).ok())
-            .unwrap_or(0)
+        let Ok(mut read) = self.read.lock() else {
+            return 0;
+        };
+        let rest = &self.data[(*read).min(self.data.len())..];
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        *read += count;
+        count
     }
     fn cancel(&self) {}
 }
@@ -189,9 +195,14 @@ unsafe extern "C" fn preview_open(
     if user.is_null() || info.is_null() {
         return -13;
     }
-    // Only installed on an isolated audio-only client. The callback holds
-    // its own reference until mpv closes the stream.
-    open_stream((*user.cast::<PcmCookie>()).clone(), info)
+    // Only installed on an isolated audio-only client. The stream holds its
+    // own reference until mpv closes it.
+    let data = (*user.cast::<std::sync::Arc<[u8]>>()).clone();
+    let stream = PreviewSamples {
+        data,
+        read: std::sync::Mutex::new(0),
+    };
+    open_stream(std::sync::Arc::new(stream), info)
 }
 
 unsafe fn open_stream(stream: PcmCookie, info: *mut StreamCbInfo) -> c_int {
@@ -457,8 +468,10 @@ pub struct LibMpvEngine {
     ended_reported: bool,
     /// The item plays as PCM from the installed [`crate::pcm_source`].
     pcm: Option<PcmPlayback>,
-    // Stable callback context owned until terminate_destroy returns.
-    preview_audio: Option<Box<PcmCookie>>,
+    /// The samples of the preview: a raw `Box<Arc<[u8]>>` (like `handle`, as
+    /// an address) read by mpv's stream thread and freed after the client is
+    /// destroyed.
+    preview_audio: Option<usize>,
     /// The video surface of [`MpvVideoMode::RenderApi`].
     render: Option<crate::render::RenderAttachment>,
     /// Latest requested state, independent of delayed PCM pause acknowledgements.
@@ -631,12 +644,9 @@ impl LibMpvEngine {
             return Err(PlaybackError::InvalidData("Invalid audio preview".into()));
         }
         let add = self.api.stream_cb_add_ro.ok_or(PlaybackError::NotRunning)?;
-        let samples: PcmCookie = std::sync::Arc::new(PreviewSamples(std::sync::Mutex::new(
-            std::io::Cursor::new(data),
-        )));
-        let cookie = Box::new(samples);
-        let user = std::ptr::from_ref(&*cookie).cast_mut().cast();
-        self.preview_audio = Some(cookie);
+        let samples = Box::into_raw(Box::new(std::sync::Arc::<[u8]>::from(data)));
+        self.preview_audio = Some(samples as usize);
+        let user = samples.cast();
         // SAFETY: the boxed context has a stable address until this client's
         // synchronous destruction. The callback only clones the shared Arc.
         unsafe {
@@ -1407,6 +1417,10 @@ impl Drop for LibMpvEngine {
         }
         unsafe {
             (self.api.terminate_destroy)(self.handle());
+            // No callback runs any more.
+            if let Some(samples) = self.preview_audio.take() {
+                drop(Box::from_raw(samples as *mut std::sync::Arc<[u8]>));
+            }
         }
     }
 }

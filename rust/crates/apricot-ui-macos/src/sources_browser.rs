@@ -7,9 +7,9 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSEvent, NSMenu, NSMenuItem, NSModalResponseCancel,
-    NSModalResponseOK, NSResponder, NSScrollView, NSTextField, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSEvent, NSEventType, NSMenu, NSMenuItem,
+    NSModalResponseCancel, NSModalResponseOK, NSResponder, NSScrollView, NSTextField, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
 use std::cell::RefCell;
@@ -42,6 +42,16 @@ define_class!(
             let preview=self.ivars().model.borrow().as_ref().and_then(|model|model.preview.clone());
             let row=self.ivars().list.borrow().as_ref().and_then(|list|list.selected());
             if let Some(message)=preview.and_then(|preview|preview.focus(row)){crate::announce::announce(self.mtm(),&message,true);}
+        }
+        #[unsafe(method(refreshRows:))]
+        fn refresh_rows(&self,_:Option<&AnyObject>){
+            let changes={
+                let mut model=self.ivars().model.borrow_mut();
+                let Some(model)=model.as_mut() else {return};
+                let Some(refresh)=model.refresh.clone() else {return};
+                refresh.changes(&mut model.rows)
+            };
+            if let Some(list)=self.ivars().list.borrow().as_ref(){for (index,row) in changes{list.set_row(index,&row);}}
         }
         #[unsafe(method(actions:))]
         fn actions(&self,_:Option<&AnyObject>){self.menu();}
@@ -161,6 +171,15 @@ define_class!(
     #[ivars=WindowIvars]
     struct SourcesWindow;
     impl SourcesWindow {
+        // AppKit asks for key equivalents only with a modifier; F8 and the
+        // other bare keys come as plain key presses.
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self,event:&NSEvent){
+            if event.r#type()==NSEventType::KeyDown
+                && self.ivars().target.borrow().as_ref().and_then(Weak::load).is_some_and(|target|target.shortcut(event)){return;}
+            // SAFETY: forwarding the same event to NSWindow.
+            unsafe{msg_send![super(self),sendEvent:event]}
+        }
         #[unsafe(method(performKeyEquivalent:))]
         fn perform_key_equivalent(&self,event:&NSEvent)->bool {
             let own=self.ivars().target.borrow().as_ref().and_then(Weak::load).is_some_and(|target|target.shortcut(event));
@@ -232,23 +251,29 @@ pub(crate) fn show(mtm: MainThreadMarker, model: &SourceBrowser) -> Option<Sourc
     window.center();
     window.makeKeyAndOrderFront(None);
     window.makeFirstResponder(Some(&list));
-    let timer = model.preview.as_ref().map(|_| {
-        // SAFETY: the target implements pollPreview: and outlives the timer,
-        // which is invalidated right after the modal loop.
+    let every = |seconds, action| {
+        // SAFETY: the target implements both actions and outlives the
+        // timers, which are invalidated right after the modal loop.
         let timer = unsafe {
             NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                0.09,
-                &target,
-                sel!(pollPreview:),
-                None,
-                true,
+                seconds, &target, action, None, true,
             )
         };
         crate::window::run_in_modal_loops(&timer);
         timer
-    });
+    };
+    let timers = [
+        model
+            .preview
+            .as_ref()
+            .map(|_| every(0.09, sel!(pollPreview:))),
+        model
+            .refresh
+            .as_ref()
+            .map(|_| every(0.3, sel!(refreshRows:))),
+    ];
     let response = app.runModalForWindow(&window);
-    if let Some(timer) = timer {
+    for timer in timers.into_iter().flatten() {
         timer.invalidate();
     }
     if let Some(preview) = &model.preview {

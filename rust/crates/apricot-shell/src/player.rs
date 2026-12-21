@@ -624,6 +624,7 @@ impl Shell {
         self.tick_playback_tools(ui);
         self.run_media_keys(ui);
         if crate::playback_features::automatic_crossfade_due(&mut self.application) {
+            apricot_app::listening::finish_inbox_item(&self.application);
             self.navigate_player_relative(ui, 1, true);
         }
         loop {

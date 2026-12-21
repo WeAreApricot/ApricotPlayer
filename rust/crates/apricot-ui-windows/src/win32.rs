@@ -1429,6 +1429,10 @@ unsafe extern "system" fn window_proc(
             poll_quick_preview(window);
             LRESULT(0)
         }
+        WM_TIMER if wparam.0 == sources_panel::REFRESH_TIMER_ID => {
+            sources_panel::refresh_rows(window);
+            LRESULT(0)
+        }
         WM_TIMER if wparam.0 == sources_panel::PREVIEW_TIMER_ID => {
             sources_panel::poll_preview(window);
             LRESULT(0)
@@ -20306,7 +20310,10 @@ unsafe fn poll_quick_preview(window: HWND) {
         let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
         return;
     };
-    let item = active_media_item(window).filter(apricot_core::MediaItem::is_playable);
+    // The buttons of the background player are no row.
+    let row = view == MainView::Player
+        || !state(window).is_some_and(|state| focus_in_background_player(state));
+    let item = active_media_item(window).filter(|item| row && item.is_playable());
     let Some(state) = state_mut(window) else {
         return;
     };
@@ -20342,6 +20349,7 @@ unsafe fn poll_quick_preview(window: HWND) {
 
 unsafe fn open_media_file(window: HWND) {
     remember_menu_item(window, "play_file");
+    stop_controlled_repeat(window);
     let title = state(window).map_or_else(
         || "Play file".to_owned(),
         |state| {
@@ -20357,7 +20365,13 @@ unsafe fn open_media_file(window: HWND) {
     let preview =
         apricot_shell::quick_preview::Preview::new(&owner.application, owner.playback.as_ref());
     let label = catalog_text(&owner.application, "file_preview");
-    match crate::file_dialog_win32::choose_media_file(window, &title, &label, preview) {
+    owner.modal_open = true;
+    let choice = crate::file_dialog_win32::choose_media_file(window, &title, &label, preview);
+    if let Some(state) = state_mut(window) {
+        state.modal_open = false;
+    }
+    resume_deferred_window_work(window);
+    match choice {
         Ok(Some(path)) => {
             if let Some(state) = state_mut(window) {
                 state

@@ -1,7 +1,7 @@
 //! Isolated audio playback for the file picker and focused media rows.
 //! Preview events never enter the application, queue, positions or history.
 use crate::{Shell, ShellUi, View};
-use apricot_app::{Application, PlaybackPhase};
+use apricot_app::Application;
 use apricot_core::{MediaItem, MediaSource, TranslationCatalog};
 use apricot_media::{
     YoutubeSessionConfig, YoutubeStreamPreference, select_youtube_playback_formats,
@@ -9,7 +9,7 @@ use apricot_media::{
 use apricot_platform::{YoutubeSearchService, YoutubeSearchServiceUpdate};
 use apricot_playback::{
     InitialPlaybackState, LibMpvEngine, MpvLaunchOptions, MpvVideoMode, PlaybackCommand,
-    PlaybackCommandSender, PlaybackEngine, PlaybackEvent, PlaybackRuntime,
+    PlaybackCommandSender, PlaybackEngine, PlaybackEvent, PlaybackHold, PlaybackRuntime,
 };
 use apricot_spotify::bpm::SpotifyBpmAnalyzer;
 use std::{
@@ -27,48 +27,22 @@ use std::{
 const SAMPLE: f64 = 15.0;
 const SETTLE: Duration = Duration::from_millis(260);
 
+/// Keeps the player silent while a preview sounds.
 struct Pause {
     command: PlaybackCommandSender,
-    generation: u64,
-    held: Arc<AtomicBool>,
-}
-
-impl Pause {
-    fn hold(
-        command: PlaybackCommandSender,
-        generation: u64,
-        held: Arc<AtomicBool>,
-    ) -> Option<Self> {
-        // Set first, so the pause is never taken for the user's own.
-        held.store(true, Ordering::Release);
-        if command
-            .execute(generation, PlaybackCommand::SetPaused(true))
-            .is_err()
-        {
-            held.store(false, Ordering::Release);
-            return None;
-        }
-        Some(Self {
-            command,
-            generation,
-            held,
-        })
-    }
+    hold: PlaybackHold,
 }
 
 impl Drop for Pause {
     fn drop(&mut self) {
-        // A replaced/closed player rejects the previous generation.
-        let _ = self
-            .command
-            .execute(self.generation, PlaybackCommand::SetPaused(false));
-        self.held.store(false, Ordering::Release);
+        self.command.release(&self.hold);
     }
 }
 
 struct Pending {
     cancelled: Arc<AtomicBool>,
     result: mpsc::Receiver<bool>,
+    hold: PlaybackHold,
 }
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -77,12 +51,7 @@ impl Drop for Pending {
 }
 
 pub struct Preview {
-    generation: u64,
     main: Option<PlaybackCommandSender>,
-    /// The player was playing at the last look, not paused by the user.
-    playing: bool,
-    /// A preview holds the player paused and lets it go when it ends.
-    held: Arc<AtomicBool>,
     options: Option<MpvLaunchOptions>,
     selected: Option<String>,
     pending: Option<Pending>,
@@ -94,37 +63,40 @@ pub struct Preview {
 impl Preview {
     #[must_use]
     pub fn new(app: &Application, playback: Option<&PlaybackRuntime>) -> Self {
-        let session = app.player_session();
-        let main = playback.map(PlaybackRuntime::command_sender);
         let options = apricot_platform::mpv_locations().map(|(exe, library)| {
             let mut options = MpvLaunchOptions::new(exe);
             options.library = Some(library);
             options.video_mode = MpvVideoMode::AudioOnly;
             options.initial_playback_state = InitialPlaybackState::Paused;
-            let device = session
-                .audio()
-                .map_or(&app.settings().audio_output_device, |a| &a.output_device);
-            options.audio_device = (!device.trim().is_empty()).then(|| device.clone());
-            options.initial_volume = session.audio().map_or_else(
-                || {
-                    f64::from(
-                        u8::try_from(app.settings().default_volume.clamp(0, 100)).unwrap_or(100),
-                    )
-                },
-                |audio| audio.volume.min(100.0),
-            );
             options
         });
-        Self {
-            generation: session.generation(),
-            main,
-            playing: session.phase() == PlaybackPhase::Playing,
-            held: Arc::default(),
+        let mut preview = Self {
+            main: None,
             options,
             selected: None,
             pending: None,
             output: Arc::default(),
-        }
+        };
+        preview.follow(app, playback);
+        preview
+    }
+
+    /// The next sound uses the player's current device and volume, and holds
+    /// a player that opened meanwhile.
+    pub fn follow(&mut self, app: &Application, playback: Option<&PlaybackRuntime>) {
+        self.main = playback.map(PlaybackRuntime::command_sender);
+        let Some(options) = self.options.as_mut() else {
+            return;
+        };
+        let session = app.player_session();
+        let device = session
+            .audio()
+            .map_or(&app.settings().audio_output_device, |a| &a.output_device);
+        options.audio_device = (!device.trim().is_empty()).then(|| device.clone());
+        options.initial_volume = session.audio().map_or_else(
+            || f64::from(u8::try_from(app.settings().default_volume.clamp(0, 100)).unwrap_or(100)),
+            |audio| audio.volume.min(100.0),
+        );
     }
 
     /// The picker only accepts actual media files. A folder, empty selection
@@ -169,11 +141,13 @@ impl Preview {
         let cancelled = Arc::new(AtomicBool::new(false));
         let stop = cancelled.clone();
         let (tx, result) = mpsc::channel();
-        self.pending = Some(Pending { cancelled, result });
-        let generation = self.generation;
-        // Music the user paused stays paused after the preview.
-        let main = self.main.clone().filter(|_| self.playing);
-        let held = self.held.clone();
+        let hold = PlaybackHold::default();
+        self.pending = Some(Pending {
+            cancelled,
+            result,
+            hold: hold.clone(),
+        });
+        let main = self.main.clone();
         let options = self.options.clone();
         let output = self.output.clone();
         std::thread::spawn(move || {
@@ -208,17 +182,23 @@ impl Preview {
                         })
                         .ok()?;
                 }
-                let _exclusive = output.lock().ok()?;
-                if stop.load(Ordering::Acquire) {
-                    return None;
-                }
-                let _paused = match main {
-                    Some(command) => Some(Pause::hold(command, generation, held)?),
-                    None => None,
-                };
-                let result = listen(&mut engine, &item, sample, &stop);
-                let _ = engine.execute(PlaybackCommand::SetPaused(true));
-                result
+                listen(&mut engine, &item, sample, &stop, &hold, || {
+                    // The sample is ready: a slow or dead stream never
+                    // silences the player.
+                    let exclusive = output.lock().ok()?;
+                    if stop.load(Ordering::Acquire) {
+                        return None;
+                    }
+                    let pause = main.map(|command| {
+                        let _ = command.hold(&hold);
+                        Pause {
+                            command,
+                            hold: hold.clone(),
+                        }
+                    });
+                    // The player goes on before the next sample may start.
+                    Some((pause, exclusive))
+                })
             })();
             let _ = tx.send(result.is_some());
         });
@@ -241,27 +221,12 @@ impl Preview {
         !success
     }
 
-    /// Follows the player: another track started, or the user paused it.
-    pub fn follow(&mut self, app: &Application, playback: Option<&PlaybackRuntime>) {
-        let session = app.player_session();
-        if self.generation == session.generation() {
-            self.playing =
-                session.phase() == PlaybackPhase::Playing || self.held.load(Ordering::Acquire);
-            return;
-        }
-        let selected = self.selected.take();
-        let output = self.output.clone();
-        *self = Self::new(app, playback);
-        self.selected = selected;
-        self.output = output;
-    }
-
     /// Stops the sound. `true` when it held the player paused, which then
     /// goes on by itself.
     pub fn stop(&mut self) -> bool {
-        let held = self.pending.is_some() && self.held.load(Ordering::Acquire);
-        self.pending = None;
-        held
+        self.pending
+            .take()
+            .is_some_and(|pending| pending.hold.is_holding())
     }
 }
 
@@ -273,7 +238,7 @@ pub struct ListPreview(Rc<RefCell<ListPreviewState>>);
 
 struct ListPreviewState {
     preview: Preview,
-    items: Vec<MediaItem>,
+    items: Vec<Option<MediaItem>>,
     on: bool,
     config: YoutubeSessionConfig,
     spotify: Option<Arc<apricot_spotify::SpotifyService>>,
@@ -306,7 +271,12 @@ impl ListPreview {
 
     /// The rows the next list shows.
     pub fn set_items(&self, items: &[MediaItem]) {
-        self.0.borrow_mut().items = items.to_vec();
+        self.set_rows(items.iter().cloned().map(Some).collect());
+    }
+
+    /// The same for a list with rows that have nothing to play.
+    pub fn set_rows(&self, rows: Vec<Option<MediaItem>>) {
+        self.0.borrow_mut().items = rows;
     }
 
     #[must_use]
@@ -341,7 +311,7 @@ impl ListPreview {
             return None;
         }
         let item = row
-            .and_then(|row| state.items.get(row))
+            .and_then(|row| state.items.get(row)?.as_ref())
             .filter(|item| item.is_playable())
             .cloned();
         if state.preview.changed(item.as_ref())
@@ -426,43 +396,68 @@ fn sample_start(item: &MediaItem, duration: Option<f64>) -> f64 {
     }
 }
 
-fn listen(
+/// Plays the loaded item. `silence` runs when it is ready to sound; what it
+/// returns lasts until the sound has stopped.
+fn listen<Silence>(
     engine: &mut LibMpvEngine,
     item: &MediaItem,
     sample: bool,
     stop: &AtomicBool,
+    hold: &PlaybackHold,
+    silence: impl FnOnce() -> Option<Silence>,
 ) -> Option<()> {
-    let mut started = None;
     let mut duration = item.duration_seconds;
     let loading = Instant::now();
-    while !stop.load(Ordering::Acquire) {
-        if let Some(at) = started {
-            if sample && Instant::now().duration_since(at) >= Duration::from_secs(15) {
-                return Some(());
-            }
-        } else if loading.elapsed() > Duration::from_secs(30) {
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Some(());
+        }
+        if loading.elapsed() > Duration::from_secs(30) {
             return None;
         }
         match engine.poll_event().ok()? {
+            Some(PlaybackEvent::Started) => break,
             Some(PlaybackEvent::Position {
                 duration: reported, ..
             }) => duration = reported.or(duration),
-            Some(PlaybackEvent::Started) if started.is_none() => {
-                if sample && item.source != MediaSource::Spotify {
-                    let seconds = sample_start(item, engine.preview_duration().or(duration));
-                    if seconds > 0.0 {
-                        engine
-                            .execute(PlaybackCommand::SeekAbsolute {
-                                seconds,
-                                exact: true,
-                            })
-                            .ok()?;
-                    }
-                }
-                engine.execute(PlaybackCommand::SetPaused(false)).ok()?;
-                started = Some(Instant::now());
-            }
-            Some(PlaybackEvent::Ended) => return Some(()),
+            Some(PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)) => return None,
+            None => std::thread::sleep(Duration::from_millis(15)),
+            _ => {}
+        }
+    }
+    if sample && item.source != MediaSource::Spotify {
+        let seconds = sample_start(item, engine.preview_duration().or(duration));
+        if seconds > 0.0 {
+            engine
+                .execute(PlaybackCommand::SeekAbsolute {
+                    seconds,
+                    exact: true,
+                })
+                .ok()?;
+        }
+    }
+    let Some(_silence) = silence() else {
+        return Some(());
+    };
+    let result = sound(engine, sample, stop, hold);
+    let _ = engine.execute(PlaybackCommand::SetPaused(true));
+    result
+}
+
+fn sound(
+    engine: &mut LibMpvEngine,
+    sample: bool,
+    stop: &AtomicBool,
+    hold: &PlaybackHold,
+) -> Option<()> {
+    engine.execute(PlaybackCommand::SetPaused(false)).ok()?;
+    let started = Instant::now();
+    while !stop.load(Ordering::Acquire) && !hold.is_lost() {
+        if sample && started.elapsed() >= Duration::from_secs(15) {
+            break;
+        }
+        match engine.poll_event().ok()? {
+            Some(PlaybackEvent::Ended) => break,
             Some(PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)) => return None,
             None => std::thread::sleep(Duration::from_millis(15)),
             _ => {}
@@ -495,7 +490,11 @@ impl Shell {
             return false;
         }
         preview.follow(&self.application, self.player.playback.as_ref());
-        let item = self.active_media_item(ui).filter(MediaItem::is_playable);
+        // The buttons of the background player are no row.
+        let row = view == View::Player || ui.focused_player_control().is_none();
+        let item = self
+            .active_media_item(ui)
+            .filter(|item| row && item.is_playable());
         if preview.changed(item.as_ref())
             && let Some(item) = item
         {
@@ -522,25 +521,79 @@ impl Shell {
 mod tests {
     use super::*;
 
+    /// A silent recording, enough for mpv to play in real time.
+    fn recording(folder: &std::path::Path, name: &str, seconds: u32) -> PathBuf {
+        let data = seconds * 8000;
+        let mut wav = Vec::from(*b"RIFF");
+        wav.extend((data + 36).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16_u32.to_le_bytes());
+        wav.extend([1, 0, 1, 0]);
+        wav.extend(8000_u32.to_le_bytes());
+        wav.extend(8000_u32.to_le_bytes());
+        wav.extend([1, 0, 8, 0]);
+        wav.extend(b"data");
+        wav.extend(data.to_le_bytes());
+        wav.resize(wav.len() + data as usize, 128);
+        let path = folder.join(name);
+        std::fs::write(&path, wav).expect("recording");
+        path
+    }
+
     #[test]
-    fn music_the_user_paused_is_not_started_by_a_preview() {
-        let shell = crate::tests::keyboard::shell();
-        let mut preview = Preview::new(&shell.application, None);
-        // The player is paused by a preview: the next one holds it too.
-        preview.held.store(true, Ordering::Release);
-        preview.follow(&shell.application, None);
-        assert!(preview.playing);
-        let (_sender, result) = mpsc::channel();
-        preview.pending = Some(Pending {
-            cancelled: Arc::default(),
-            result,
+    #[ignore = "requires APRICOT_TEST_MPV"]
+    fn real_file_preview_holds_the_music_and_lets_it_go_on() {
+        let folder = tempfile::tempdir().expect("folder");
+        let mut options = MpvLaunchOptions::new(PathBuf::from(
+            std::env::var_os("APRICOT_TEST_MPV").expect("mpv path"),
+        ));
+        options.audio_driver = Some("null".into());
+        let music = crate::local_file_item(&recording(folder.path(), "music.wav", 60));
+        let short = recording(folder.path(), "short.wav", 1);
+        let runtime = PlaybackRuntime::spawn().expect("runtime");
+        let position = runtime.position_reader();
+        runtime.start(1, options.clone(), music).expect("start");
+        let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("music plays", &mut || position.read(1) > Some(0.3));
+        // mpv reports its first pause state while it loads.
+        while let Ok(Some(_)) = runtime.poll_update() {}
+        options.video_mode = MpvVideoMode::AudioOnly;
+        options.initial_playback_state = InitialPlaybackState::Paused;
+        let mut preview = Preview {
+            main: Some(runtime.command_sender()),
+            options: Some(options),
+            selected: None,
+            pending: None,
+            output: Arc::default(),
+        };
+        preview.select_file(Some(short));
+        let hold = preview.pending.as_ref().expect("pending").hold.clone();
+        wait("the music is still", &mut || hold.is_holding());
+        std::thread::sleep(Duration::from_millis(200));
+        let still = position.read(1).expect("position");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(position.read(1), Some(still), "silent during the preview");
+        wait("the file plays to its end", &mut || !hold.is_holding());
+        assert!(!preview.failed());
+        wait("the music goes on", &mut || {
+            position.read(1) > Some(still + 0.2)
         });
-        assert!(preview.stop(), "the held music goes on by itself");
-        // The preview let it go and it is still paused: the user did that.
-        preview.held.store(false, Ordering::Release);
-        preview.follow(&shell.application, None);
-        assert!(!preview.playing);
-        assert!(!preview.stop());
+        assert!(position.read(1) < Some(still + 2.0), "from the same place");
+        while let Ok(Some(update)) = runtime.poll_update() {
+            assert!(
+                matches!(update.event, PlaybackEvent::Position { .. }),
+                "nothing to announce: {update:?}"
+            );
+        }
+        // A dead file never touches the music.
+        preview.select_file(Some(folder.path().join("missing.mp3")));
+        wait("the failure is told", &mut || preview.failed());
     }
 
     #[test]

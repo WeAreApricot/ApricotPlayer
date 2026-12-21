@@ -67,9 +67,12 @@ pub(crate) struct ComApartment;
 
 impl ComApartment {
     pub(crate) unsafe fn initialize() -> Option<Self> {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-            .is_ok()
-            .then_some(Self)
+        // Made only on success: dropping it balances the initialization.
+        if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() {
+            Some(Self)
+        } else {
+            None
+        }
     }
 }
 

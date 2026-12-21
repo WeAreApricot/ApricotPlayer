@@ -21,11 +21,11 @@ use windows::{
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GW_CHILD, GW_HWNDNEXT, GetMessageW,
                 GetWindow, IsChild, IsWindow, IsWindowVisible, KillTimer, LB_ADDSTRING,
-                LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, LBS_NOTIFY, MF_STRING,
-                MSG, MoveWindow, PostQuitMessage, SW_HIDE, SW_SHOW, SendMessageW, SetTimer,
-                ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, WINDOW_EX_STYLE,
-                WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT, WS_CHILD, WS_EX_CLIENTEDGE,
-                WS_TABSTOP, WS_VSCROLL,
+                LB_DELETESTRING, LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL,
+                LBN_DBLCLK, LBS_NOTIFY, MF_STRING, MSG, MoveWindow, PostQuitMessage, SW_HIDE,
+                SW_SHOW, SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
+                TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT,
+                WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -36,6 +36,8 @@ use super::{WindowState, create_control, state, state_mut, wide};
 
 /// Follows the focused row while its quick preview is on.
 pub(super) const PREVIEW_TIMER_ID: usize = 94;
+/// Rewrites rows whose text changes while the list is open.
+pub(super) const REFRESH_TIMER_ID: usize = 95;
 const PREVIEW: &str = "quick_preview";
 
 const PROMPT: usize = 3700;
@@ -162,6 +164,10 @@ unsafe fn fill(list: HWND, rows: &[String], selected: usize) {
 /// for the next call; `None` (Back or Escape) closes it.
 pub(super) unsafe fn browse(window: HWND, model: &SourceBrowser) -> Option<SourceSelection> {
     let state = state_mut(window)?;
+    // The user left the lists: the ones below close without a word.
+    if state.leave_sources || state.exit_after_sources {
+        return None;
+    }
     if state.sources_panel.is_none() {
         state.sources_panel = Some(SourcesPanel::create(window).ok()?);
     }
@@ -238,6 +244,50 @@ pub(super) unsafe fn browse(window: HWND, model: &SourceBrowser) -> Option<Sourc
 unsafe fn start_preview(window: HWND, model: &SourceBrowser) {
     if model.preview.as_ref().is_some_and(ListPreview::is_on) {
         let _ = SetTimer(Some(window), PREVIEW_TIMER_ID, 80, None);
+    }
+    if model.refresh.is_some() {
+        let _ = SetTimer(Some(window), REFRESH_TIMER_ID, 300, None);
+    }
+}
+
+/// Rewrites the rows whose text changed. The focus and the selection stay;
+/// the selected row is read again only when it changed itself.
+pub(super) unsafe fn refresh_rows(window: HWND) {
+    let Some(panel) = state_mut(window)
+        .and_then(|state| state.sources_panel.as_mut())
+        .filter(|panel| panel.active && panel.waiting > 0)
+    else {
+        let _ = KillTimer(Some(window), REFRESH_TIMER_ID);
+        return;
+    };
+    let list = panel.list;
+    let Some((model, refresh)) = panel
+        .model
+        .as_mut()
+        .and_then(|model| model.refresh.clone().map(|refresh| (model, refresh)))
+    else {
+        let _ = KillTimer(Some(window), REFRESH_TIMER_ID);
+        return;
+    };
+    let changes = refresh.changes(&mut model.rows);
+    if changes.is_empty() {
+        return;
+    }
+    let selected = SendMessageW(list, LB_GETCURSEL, None, None).0;
+    for (index, row) in changes {
+        let row = wide(&row);
+        SendMessageW(list, LB_DELETESTRING, Some(WPARAM(index)), None);
+        SendMessageW(
+            list,
+            LB_INSERTSTRING,
+            Some(WPARAM(index)),
+            Some(LPARAM(row.as_ptr() as isize)),
+        );
+    }
+    if SendMessageW(list, LB_GETCURSEL, None, None).0 != selected
+        && let Ok(selected) = usize::try_from(selected)
+    {
+        SendMessageW(list, LB_SETCURSEL, Some(WPARAM(selected)), None);
     }
 }
 

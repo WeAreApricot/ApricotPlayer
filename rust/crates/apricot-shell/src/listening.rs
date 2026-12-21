@@ -3,7 +3,7 @@
 use crate::{
     FeatureForm, FormField,
     quick_preview::ListPreview,
-    sources::{SourceAction, SourceBrowser, SourceSelection, SourcesUi},
+    sources::{RowRefresh, SourceAction, SourceBrowser, SourceSelection, SourcesUi},
 };
 use apricot_app::{
     Application,
@@ -17,8 +17,10 @@ use apricot_platform::{
 };
 use apricot_playback::PlaybackRuntime;
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     path::PathBuf,
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -28,7 +30,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The groups by position: podcast episodes and local files.
+/// The groups by position: listen later, podcast episodes and local files.
+const INBOX: usize = 2;
 const EPISODES: usize = 4;
 const FILES: usize = 5;
 
@@ -117,7 +120,11 @@ impl Job {
 
 fn deduplicate(items: &mut Rows) {
     let mut seen = HashSet::new();
-    items.retain(|i| i.is_playable() && i.copy_location().is_some_and(|k| seen.insert(k)));
+    items.retain(|i| i.is_playable() && listening::identity(i).is_some_and(|k| seen.insert(k)));
+}
+/// Where an item's saved position is kept, however its file was found.
+fn position_key(item: &MediaItem) -> Option<String> {
+    item.copy_location().map(|k| listening::plain_location(&k))
 }
 fn matches_query(item: &MediaItem, q: &str) -> bool {
     let hay = format!(
@@ -134,11 +141,127 @@ fn matches_query(item: &MediaItem, q: &str) -> bool {
     q.split_whitespace().all(|word| hay.contains(word))
 }
 
+/// The local files that no longer exist. A drive or share that is away does
+/// not hold up the list: what is not known in time stays listed.
+fn gone_files(keys: &[String]) -> HashSet<String> {
+    let paths: Vec<_> = keys
+        .iter()
+        .filter(|key| std::path::Path::new(key).is_absolute())
+        .cloned()
+        .collect();
+    let mut left = paths.len();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        // Shares last: a slow one must not hide the answers of the others.
+        let (shares, files): (Vec<_>, Vec<_>) =
+            paths.into_iter().partition(|key| key.starts_with(r"\\"));
+        for key in files.into_iter().chain(shares) {
+            let exists = std::path::Path::new(&key).is_file();
+            if sender.send((key, exists)).is_err() {
+                return;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_millis(400);
+    let mut gone = HashSet::new();
+    while left > 0
+        && let Ok((key, exists)) =
+            receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
+        left -= 1;
+        if !exists {
+            gone.insert(key);
+        }
+    }
+    gone
+}
+
 /// Spotify music starts at its beginning, so it is never unfinished
 /// (`Application::playback_resume_position`).
 fn resumes(item: &MediaItem) -> bool {
     item.source != MediaSource::Spotify
         || item.metadata.get("kind").and_then(|kind| kind.as_str()) == Some("spotify_episode")
+}
+
+/// One universal search. The groups stay in place while their answers come:
+/// only their labels change.
+struct Search {
+    query: String,
+    names: Vec<String>,
+    found: Vec<Rows>,
+    files: Rows,
+    /// The folders to include, while they are read.
+    scan: Option<Job>,
+    scan_error: Option<String>,
+    jobs: Vec<Job>,
+    loading: String,
+    failed: String,
+}
+
+impl Search {
+    fn matching(items: &[MediaItem], query: &str) -> Rows {
+        items
+            .iter()
+            .filter(|item| matches_query(item, query))
+            .cloned()
+            .collect()
+    }
+
+    /// Takes the answers that came and labels every group with how much it
+    /// found, so empty ones can be passed.
+    fn labels(&mut self) -> Vec<String> {
+        if let Some(reply) = self.scan.as_mut().and_then(Job::get) {
+            match reply {
+                Ok(items) => {
+                    self.files.extend(items.iter().cloned());
+                    deduplicate(&mut self.files);
+                    self.found[FILES] = Self::matching(&self.files, &self.query);
+                }
+                Err(error) => self.scan_error = Some(error.clone()),
+            }
+            self.scan = None;
+        }
+        let local = self.found.iter().enumerate().map(|(index, items)| {
+            if index == FILES && self.scan.is_some() {
+                self.loading.clone()
+            } else if index == FILES && self.scan_error.is_some() {
+                format!("{}, {}", items.len(), self.failed)
+            } else {
+                items.len().to_string()
+            }
+        });
+        let online = self.jobs.iter_mut().map(|job| match job.get() {
+            Some(Ok(items)) => items.len().to_string(),
+            Some(Err(_)) => self.failed.clone(),
+            None => self.loading.clone(),
+        });
+        self.names
+            .iter()
+            .zip(local.chain(online))
+            .map(|(name, state)| format!("{name}, {state}"))
+            .collect()
+    }
+
+    /// The rows of a group, or what to say instead of opening it.
+    fn open(&mut self, group: usize) -> Result<Rows, (String, bool)> {
+        let Some(items) = self.found.get(group) else {
+            let index = group - self.found.len();
+            return match self.jobs.get_mut(index).and_then(Job::get) {
+                Some(Ok(items)) => Ok(items.clone()),
+                Some(Err(_)) => Err((format!("{}: {}", self.names[group], self.failed), true)),
+                None => Err((self.loading.clone(), false)),
+            };
+        };
+        if group == FILES {
+            if self.scan.is_some() {
+                return Err((self.loading.clone(), false));
+            }
+            if let Some(error) = self.scan_error.take() {
+                return Err((format!("{} {error}", self.failed), true));
+            }
+        }
+        Ok(items.clone())
+    }
 }
 
 /// The item of a copied link. A Spotify album or playlist is no single item
@@ -147,7 +270,12 @@ fn link_item(text: &str) -> Option<MediaItem> {
     use apricot_core::{SpotifyRef, spotify::SpotifyEntityKind};
     let text = text.trim();
     let Some(reference) = SpotifyRef::parse(text) else {
-        return MediaItem::from_direct_link(text);
+        // A login in the address would be kept as plain text.
+        return MediaItem::from_direct_link(text).filter(|item| {
+            item.url
+                .as_ref()
+                .is_some_and(|url| url.username().is_empty() && url.password().is_none())
+        });
     };
     matches!(
         reference.kind,
@@ -173,32 +301,43 @@ pub fn save_link(
     c: &TranslationCatalog,
     text: Option<&str>,
     config: YoutubeSessionConfig,
+    spotify: Option<&apricot_spotify::SpotifyService>,
 ) -> String {
     let item = text.and_then(link_item);
-    if let Some(item) = item
-        .clone()
-        .filter(|item| item.starts_through_resolver() && !item.has_private_address())
-    {
+    let (added, message) = keep(dir, c, item.as_ref());
+    if let Some(item) = item.filter(|_| added) {
         let dir = dir.to_owned();
+        let track = spotify
+            .filter(|_| item.source == MediaSource::Spotify)
+            .map(|service| service.describe(&item.id.0));
         thread::spawn(move || {
-            if let Some(found) =
+            let found = if let Some(track) = track {
+                track.recv().ok().map(|track| track.media_item())
+            } else if item.starts_through_resolver() {
                 crate::quick_preview::resolve(item.clone(), Some(config), &AtomicBool::new(false))
-            {
+            } else {
+                None
+            };
+            if let Some(found) = found {
                 let _ = listening::name_inbox_item(&dir, &item, &found);
             }
         });
     }
-    save(dir, c, item)
+    message
 }
 
-pub fn save(dir: &std::path::Path, c: &TranslationCatalog, item: Option<MediaItem>) -> String {
+pub fn save(dir: &std::path::Path, c: &TranslationCatalog, item: Option<&MediaItem>) -> String {
+    keep(dir, c, item).1
+}
+
+fn keep(dir: &std::path::Path, c: &TranslationCatalog, item: Option<&MediaItem>) -> (bool, String) {
     let Some(item) = item.filter(|i| i.is_playable() && !i.has_private_address()) else {
-        return c.text("listen_invalid").into();
+        return (false, c.text("listen_invalid").into());
     };
-    match listening::change_inbox(dir, &item, true) {
-        Ok(true) => c.text("listen_added").into(),
-        Ok(false) => c.text("listen_duplicate").into(),
-        Err(e) => format!("{} {e}", c.text("listen_error")),
+    match listening::change_inbox(dir, item, true) {
+        Ok(true) => (true, c.text("listen_added").into()),
+        Ok(false) => (false, c.text("listen_duplicate").into()),
+        Err(e) => (false, format!("{} {e}", c.text("listen_error"))),
     }
 }
 
@@ -223,7 +362,7 @@ impl Listening {
                     .or_else(|| v.as_str()?.parse().ok())
                     .filter(|t| t.is_finite() && *t >= 5.0)
                 {
-                    positions.insert(key.clone(), t);
+                    positions.insert(listening::plain_location(key), t);
                 }
             }
         }
@@ -336,6 +475,19 @@ impl Listening {
         actions: &[(&'static str, &str)],
         preview: Option<ListPreview>,
     ) -> Option<SourceSelection> {
+        self.choose_live(ui, title, rows, selected, actions, preview, None)
+    }
+    #[allow(clippy::too_many_arguments)] // One list with its options.
+    fn choose_live(
+        &self,
+        ui: &mut dyn SourcesUi,
+        title: &str,
+        rows: Vec<String>,
+        selected: usize,
+        actions: &[(&'static str, &str)],
+        preview: Option<ListPreview>,
+        refresh: Option<RowRefresh>,
+    ) -> Option<SourceSelection> {
         if rows.is_empty() {
             ui.status(self.t("listen_empty"), true);
             return None;
@@ -363,10 +515,17 @@ impl Listening {
             actions_button: self.t("sources_actions").into(),
             back_button: self.t("sources_back").into(),
             preview,
+            refresh,
         })
     }
+    /// The saved items after a change made in these lists.
+    fn reload_inbox(&mut self) {
+        if let Ok(items) = listening::inbox_items(&self.dir) {
+            self.groups[INBOX].1 = items;
+        }
+    }
     fn rows(
-        &self,
+        &mut self,
         ui: &mut dyn SourcesUi,
         title: &str,
         mut items: Rows,
@@ -383,8 +542,7 @@ impl Listening {
                         label.push_str(", ");
                         label.push_str(&i.channel);
                     }
-                    if resume
-                        && let Some(t) = i.copy_location().and_then(|k| self.positions.get(&k))
+                    if resume && let Some(t) = position_key(i).and_then(|k| self.positions.get(&k))
                     {
                         label.push_str(", ");
                         label.push_str(&self.progress(*t, i.duration_seconds));
@@ -415,16 +573,19 @@ impl Listening {
             match choice.action.as_str() {
                 "remove" => match listening::change_inbox(&self.dir, item, false) {
                     Ok(_) => {
+                        self.reload_inbox();
                         items.remove(index);
                         index = index.min(items.len().saturating_sub(1));
                     }
                     Err(e) => ui.error(&e),
                 },
-                "later" => ui.status(&save(&self.dir, &self.catalog, Some(item.clone())), true),
+                "later" => {
+                    ui.status(&save(&self.dir, &self.catalog, Some(item)), true);
+                    self.reload_inbox();
+                }
                 _ => {
                     let start = if resume {
-                        item.copy_location()
-                            .and_then(|k| self.positions.get(&k).copied())
+                        position_key(item).and_then(|k| self.positions.get(&k).copied())
                     } else {
                         None
                     };
@@ -452,10 +613,7 @@ impl Listening {
         let mut missing = self.positions.clone();
         for (_, items) in &self.groups {
             for i in items {
-                if i.copy_location()
-                    .is_some_and(|key| missing.remove(&key).is_some())
-                    && resumes(i)
-                {
+                if position_key(i).is_some_and(|key| missing.remove(&key).is_some()) && resumes(i) {
                     result.push(i.clone());
                 }
             }
@@ -464,11 +622,11 @@ impl Listening {
         // public links when no matching collection is available on this device.
         let mut missing: Vec<_> = missing.into_keys().collect();
         missing.sort_unstable();
+        let gone = gone_files(&missing);
         for key in &missing {
             let path = std::path::Path::new(key);
             if path.is_absolute() {
-                // A network share that is away would hold up the list.
-                if key.starts_with(r"\\") || path.is_file() {
+                if !gone.contains(key) {
                     result.push(crate::local_file_item(path));
                 }
             } else if key.contains("open.spotify.com") {
@@ -512,9 +670,15 @@ impl Listening {
                 .index;
             let pick = match selected {
                 0 => self.search(ui),
-                1 => self.rows(ui, self.t(keys[1]), self.unfinished(), false, true),
+                1 => {
+                    let title = self.t(keys[1]).to_owned();
+                    self.rows(ui, &title, self.unfinished(), false, true)
+                }
                 2 => match listening::inbox_items(&self.dir) {
-                    Ok(items) => self.rows(ui, self.t(keys[2]), items, true, false),
+                    Ok(items) => {
+                        let title = self.t(keys[2]).to_owned();
+                        self.rows(ui, &title, items, true, false)
+                    }
                     Err(e) => {
                         ui.error(&e);
                         None
@@ -684,19 +848,20 @@ impl Listening {
                     let mut prefs = self.prefs.clone();
                     prefs.rules.push(rule);
                     self.persist(ui, prefs);
+                    selected = self.prefs.rules.len() + 6;
                 }
-                selected = self.prefs.rules.len() + 6;
-                continue;
-            }
-            if !self.update_files(ui) {
-                ui.status(self.t("sources_loading"), true);
                 continue;
             }
             let rule = if selected < 6 {
-                &defaults[selected]
+                defaults[selected].clone()
             } else {
-                &self.prefs.rules.get(selected - 7)?.1
+                self.prefs.rules.get(selected - 7)?.1.clone()
             };
+            // Episodes never come from the folders.
+            if rule != Rule::UnplayedEpisodes && !self.update_files(ui) {
+                ui.status(self.t("sources_loading"), true);
+                continue;
+            }
             let items = if matches!(rule, Rule::UnplayedEpisodes) {
                 self.groups[EPISODES].1.clone()
             } else {
@@ -713,14 +878,14 @@ impl Listening {
     }
 
     /// The online searches of one query, each on its own thread.
-    fn online_jobs(&self, q: &str) -> Vec<(&'static str, Job)> {
+    fn online_jobs(&self, q: &str) -> Vec<(String, Job)> {
         let mut jobs = Vec::new();
         jobs.push((
-            "YouTube",
+            "YouTube".to_owned(),
             Job::online(self.config.clone(), q.to_owned(), YoutubeSearchKind::Video),
         ));
         jobs.push((
-            "SoundCloud",
+            "SoundCloud".to_owned(),
             Job::online(
                 self.config.clone(),
                 q.to_owned(),
@@ -728,12 +893,15 @@ impl Listening {
             ),
         ));
         if let Some(s) = self.spotify.as_ref() {
-            jobs.push(("Spotify", Job::new(s.listening_search(q.to_owned()))));
+            jobs.push((
+                "Spotify".to_owned(),
+                Job::new(s.listening_search(q.to_owned())),
+            ));
         }
         let proxy = self.proxy.clone();
         let query = q.to_owned();
         jobs.push((
-            "radio",
+            self.t("radio").to_owned(),
             Job::spawn(move |_| {
                 let client = RadioClient::new((!proxy.is_empty()).then_some(proxy.as_str()))
                     .map_err(|e| format!("{e:?}"))?;
@@ -756,20 +924,6 @@ impl Listening {
         jobs
     }
 
-    /// The local rows that match, group by group.
-    fn found(&self, query: &str) -> Vec<Rows> {
-        self.groups
-            .iter()
-            .map(|(_, items)| {
-                items
-                    .iter()
-                    .filter(|item| matches_query(item, query))
-                    .cloned()
-                    .collect()
-            })
-            .collect()
-    }
-
     fn search(&mut self, ui: &mut dyn SourcesUi) -> Option<Selection> {
         let title = self.t("shortcut_universal_search").to_owned();
         let mut form = FeatureForm::localized(
@@ -787,82 +941,80 @@ impl Listening {
             ui.error(self.t("enter_query"));
             return None;
         }
-        let mut jobs = if values["online"].checked()? {
+        let jobs = if values["online"].checked()? {
             self.online_jobs(&q)
         } else {
             Vec::new()
         };
         let query = q.to_lowercase();
-        let mut selected = 0;
-        loop {
-            self.update_files(ui);
-            // Every group says how much it found, so empty ones can be passed.
-            let found = self.found(&query);
-            let mut names: Vec<String> = self
+        let (online, jobs): (Vec<_>, Vec<_>) = jobs.into_iter().unzip();
+        let search = Rc::new(RefCell::new(Search {
+            names: self
                 .groups
                 .iter()
                 .map(|(key, _)| self.t(key).to_owned())
-                .collect();
-            let mut labels: Vec<String> = names
+                .chain(online)
+                .collect(),
+            found: self
+                .groups
                 .iter()
-                .zip(&found)
-                .enumerate()
-                .map(|(index, (name, items))| {
-                    if index == FILES && self.local.is_some() {
-                        format!("{name}, {}", self.t("sources_loading"))
-                    } else {
-                        format!("{name}, {}", items.len())
-                    }
-                })
-                .collect();
-            for (key, job) in &mut jobs {
-                let name = if *key == "radio" {
-                    self.t("radio")
-                } else {
-                    key
-                };
-                labels.push(match job.get() {
-                    Some(Ok(items)) => format!("{name}, {}", items.len()),
-                    Some(Err(_)) => format!("{name}, {}", self.t("listen_error")),
-                    None => format!("{name}, {}", self.t("sources_loading")),
-                });
-                names.push(name.to_owned());
-            }
+                .map(|(_, items)| Search::matching(items, &query))
+                .collect(),
+            query,
+            files: self.groups[FILES].1.clone(),
+            scan: self.local.take(),
+            scan_error: None,
+            jobs,
+            loading: self.t("sources_loading").into(),
+            failed: self.t("listen_error").into(),
+        }));
+        let pick = self.search_groups(ui, &format!("{title} – {q}"), &search);
+        // The other lists use the files this search read, or wait for them.
+        let mut search = search.borrow_mut();
+        self.groups[FILES].1 = std::mem::take(&mut search.files);
+        self.local = search.scan.take();
+        pick
+    }
+
+    fn search_groups(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        title: &str,
+        search: &Rc<RefCell<Search>>,
+    ) -> Option<Selection> {
+        let mut selected = 0;
+        loop {
+            let labels = search.borrow_mut().labels();
+            let live = Rc::clone(search);
             selected = self
-                .choose(
+                .choose_live(
                     ui,
-                    &format!("{title} – {q}"),
+                    title,
                     labels,
                     selected,
                     &[("open", "open")],
                     None,
+                    Some(RowRefresh::new(move || live.borrow_mut().labels())),
                 )?
                 .index;
-            let items = if selected < self.groups.len() {
-                if selected == FILES && self.local.is_some() {
-                    if !self.update_files(ui) {
-                        ui.status(self.t("sources_loading"), true);
-                    }
+            let opened = search.borrow_mut().open(selected);
+            let items = match opened {
+                Ok(items) => items,
+                Err((message, true)) => {
+                    ui.error(&message);
                     continue;
                 }
-                found.into_iter().nth(selected)?
-            } else {
-                let (_, job) = jobs.get_mut(selected - self.groups.len())?;
-                match job.get() {
-                    Some(Ok(items)) => items.clone(),
-                    Some(Err(_)) => {
-                        ui.error(&format!("{}: {}", names[selected], self.t("listen_error")));
-                        continue;
-                    }
-                    None => {
-                        ui.status(self.t("sources_loading"), true);
-                        continue;
-                    }
+                Err((message, false)) => {
+                    ui.status(&message, true);
+                    continue;
                 }
             };
-            if let Some(play) = self.rows(ui, &names[selected], items, false, false) {
+            let name = search.borrow().names[selected].clone();
+            if let Some(play) = self.rows(ui, &name, items, false, false) {
                 return Some(play);
             }
+            let mut search = search.borrow_mut();
+            search.found[INBOX] = Search::matching(&self.groups[INBOX].1, &search.query);
         }
     }
 }
@@ -885,7 +1037,41 @@ mod tests {
         assert!(link_item("https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC").is_none());
         assert!(link_item("https://example.org/a.mp3").is_some());
         assert!(link_item("C:/music/a.mp3").is_none());
+        assert!(link_item("https://me:secret@example.org/a.mp3").is_none());
         assert!(link_item("hello").is_none());
+    }
+    #[test]
+    fn group_labels_change_when_their_answers_come() {
+        let mut found = crate::local_file_item(std::path::Path::new("C:/music/Time.mp3"));
+        found.title = "Time".into();
+        let (files, scan) = mpsc::channel();
+        let (web, online) = mpsc::channel();
+        let search = Rc::new(RefCell::new(Search {
+            query: "time".into(),
+            names: ["a", "b", "c", "d", "e", "Files", "Web"]
+                .map(String::from)
+                .into(),
+            found: vec![Rows::new(); 6],
+            files: Rows::new(),
+            scan: Some(Job::new(scan)),
+            scan_error: None,
+            jobs: vec![Job::new(online)],
+            loading: "Loading".into(),
+            failed: "Error".into(),
+        }));
+        let mut rows = search.borrow_mut().labels();
+        assert_eq!(rows[4..], ["e, 0", "Files, Loading", "Web, Loading"]);
+        assert!(matches!(search.borrow_mut().open(FILES), Err((_, false))));
+        let live = Rc::clone(&search);
+        let refresh = RowRefresh::new(move || live.borrow_mut().labels());
+        assert!(refresh.changes(&mut rows).is_empty());
+        files.send(Ok(vec![found])).unwrap();
+        assert_eq!(refresh.changes(&mut rows), [(FILES, "Files, 1".to_owned())]);
+        web.send(Err("offline".into())).unwrap();
+        assert_eq!(refresh.changes(&mut rows), [(6, "Web, Error".to_owned())]);
+        // One Enter opens the files that came while the list was open.
+        assert_eq!(search.borrow_mut().open(FILES).unwrap().len(), 1);
+        assert!(matches!(search.borrow_mut().open(6), Err((_, true))));
     }
     #[test]
     fn every_label_exists_in_the_catalog() {

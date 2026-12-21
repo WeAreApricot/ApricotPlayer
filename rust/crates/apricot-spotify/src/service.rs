@@ -811,16 +811,50 @@ impl SpotifyService {
         });
     }
 
+    /// The session, also right after start while the saved account is still
+    /// connecting.
+    async fn connected_session(slot: &Mutex<Option<(String, ActiveSession)>>) -> Option<Session> {
+        for _ in 0..80 {
+            let session = slot
+                .lock()
+                .ok()
+                .and_then(|slot| slot.as_ref().map(|(_, active)| active.session.clone()));
+            if session.is_some() {
+                return session;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        None
+    }
+
+    /// Title, artists and length of a copied track or episode link. The
+    /// channel closes without an answer when they are not to be had.
+    pub fn describe(&self, uri: &str) -> std::sync::mpsc::Receiver<crate::SpotifyTrack> {
+        let slot = Arc::clone(&self.session);
+        let uri = librespot_core::SpotifyUri::from_uri(uri);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.runtime().spawn(async move {
+            if let Ok(uri) = uri
+                && let Some(session) = Self::connected_session(&slot).await
+                && let Ok(item) =
+                    librespot_metadata::audio::AudioItem::get_file(&session, uri).await
+            {
+                let _ = sender.send(crate::SpotifyTrack::from_audio_item(&item));
+            }
+        });
+        receiver
+    }
+
     /// Search without replacing or cancelling the Spotify browser's current page.
     pub fn listening_search(
         &self,
         query: String,
     ) -> std::sync::mpsc::Receiver<Result<Vec<apricot_core::MediaItem>, String>> {
-        let session = self.active_session();
+        let slot = Arc::clone(&self.session);
         let api = self.api.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         self.runtime().spawn(async move {
-            let Some(session) = session else {
+            let Some(session) = Self::connected_session(&slot).await else {
                 let _ = sender.send(Err("Spotify".into()));
                 return;
             };

@@ -204,10 +204,11 @@ fn unix_timestamp() -> f64 {
 
 fn check_package_catalogs() {
     assert_eq!(SettingId::ALL.len(), 129);
-    // Google Drive adds two shortcuts and one customizable menu item in 2.3.
+    // Google Drive adds two shortcuts and one customizable menu item in 2.3,
+    // Listening and the spoken audio tools six more shortcuts and one item.
     assert_eq!(apricot_core::PYTHON_BASELINE_ACTIONS, 91);
-    assert_eq!(ACTIONS.len(), 236);
-    assert_eq!(CUSTOMIZABLE_MAIN_MENU.len(), 26);
+    assert_eq!(ACTIONS.len(), 242);
+    assert_eq!(CUSTOMIZABLE_MAIN_MENU.len(), 27);
     assert_eq!(LANGUAGES.len(), 27);
 }
 

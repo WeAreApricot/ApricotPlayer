@@ -373,9 +373,11 @@ fn edit_speech(app: &mut Application, ui: &mut dyn PlaybackFeatureUi) -> Vec<Pla
     let mut commands = Vec::new();
     if processing.silence.enabled != silence {
         processing.silence.enabled = silence;
+        let before = app.rewind_seconds();
         app.set_feature_settings(REWIND_KEY, serde_json::json!(rewind));
         commands = apply_processing(app, &processing, ui);
         if commands.is_empty() {
+            app.set_feature_settings(REWIND_KEY, serde_json::json!(before));
             return commands;
         }
     } else if (rewind - app.rewind_seconds()).abs() > f64::EPSILON
