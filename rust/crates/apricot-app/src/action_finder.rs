@@ -103,6 +103,8 @@ impl ActionFinderModel {
                 action_id: "open_search",
                 label: labels.with_shortcut(search_label, "open_search"),
             },
+            labels.item("listening", "open_listening"),
+            labels.item("shortcut_universal_search", "universal_search"),
             labels.item("audiovault", "open_audiovault"),
             // Spotify (`docs/SPOTIFY_PLAN.md` 5.2), not in Python 1.0.21.
             labels.item("spotify", "open_spotify"),
@@ -210,6 +212,8 @@ fn player_items(labels: &Labels<'_>, player: ActionFinderPlayer) -> Vec<ActionFi
         labels.item("chapters", "player_chapters"),
         labels.item("transcript", "player_transcript"),
         labels.item("lyrics", "player_lyrics"),
+        labels.item("shortcut_player_undo_seek", "player_undo_seek"),
+        labels.item("shortcut_player_speech", "player_speech"),
         // Python `close_current_player`, labelled with the Back shortcut.
         ActionFinderItem {
             action_id: "close_player",
@@ -272,6 +276,8 @@ mod tests {
                 "open_search",
                 "trending",
                 "resume_last_session",
+                "open_listening",
+                "universal_search",
                 "open_audiovault",
                 "open_spotify",
                 "spotify_accounts",
@@ -326,8 +332,9 @@ mod tests {
         ] {
             assert!(!ids.contains(&id), "{id}");
         }
-        // 2.3: Sync and backups and Sync now (Google Drive).
-        assert_eq!(ids.len(), 27);
+        // 2.3: Sync and backups, Sync now (Google Drive), Listening and
+        // Universal search.
+        assert_eq!(ids.len(), 29);
     }
 
     #[test]
@@ -400,6 +407,8 @@ mod tests {
                 "player_chapters",
                 "player_transcript",
                 "player_lyrics",
+                "player_undo_seek",
+                "player_speech",
                 "player_comments",
                 "close_player",
             ]
@@ -459,8 +468,8 @@ mod tests {
             "search ctrl"
         };
         let filtered = model.filtered_items(query);
-        // Spotify search (not in Python) matches too, after the Python items.
+        // Universal and Spotify search (not in Python) match too.
         let ids: Vec<_> = filtered.iter().map(|item| item.action_id).collect();
-        assert_eq!(ids, ["open_search", "spotify_search"]);
+        assert_eq!(ids, ["open_search", "universal_search", "spotify_search"]);
     }
 }

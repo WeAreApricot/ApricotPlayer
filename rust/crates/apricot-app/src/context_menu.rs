@@ -157,6 +157,23 @@ impl ContextMenuContext<'_> {
         }
     }
 
+    #[must_use]
+    pub fn listen_later(&self) -> ContextMenuEntry {
+        self.command_with_shortcut(
+            "shortcut_listen_later",
+            "listen_later",
+            ContextCommand::PlayerAction("listen_later"),
+        )
+    }
+
+    pub fn quick_preview(&self) -> ContextMenuEntry {
+        self.command_with_shortcut(
+            "shortcut_quick_preview",
+            "quick_preview",
+            ContextCommand::PlayerAction("quick_preview"),
+        )
+    }
+
     fn command_with_shortcut(
         &self,
         key: &str,
@@ -1025,6 +1042,12 @@ pub fn player_context_menu_with_spotify(
         entries.push(context.add_to_playlist_entry());
     }
     context.youtube_actions(&mut entries, Some(item));
+    for (key, action) in [
+        ("shortcut_player_undo_seek", "player_undo_seek"),
+        ("shortcut_player_speech", "player_speech"),
+    ] {
+        entries.push(context.command_with_shortcut(key, action, C::PlayerAction(action)));
+    }
     // 2.1 player tools, after the Python entries.
     entries.push(context.command_with_shortcut(
         "audio_processing",
@@ -1628,6 +1651,8 @@ mod tests {
                 "Close",
                 "Add to playlist",
                 "My YouTube > [Like on YouTube, Remove YouTube like, Add to YouTube playlist]",
+                "Undo seek",
+                "Spoken audio settings",
                 "Audio processing",
                 "Playback transitions",
             ]
@@ -1690,6 +1715,8 @@ mod tests {
                 "player_transcript",
                 "player_lyrics",
                 "player_comments",
+                "player_undo_seek",
+                "player_speech",
                 "player_audio_processing",
                 "player_transition_settings",
             ]

@@ -35,10 +35,11 @@ use crate::{ChoiceDialog, FeatureForm, FormField, FormValue, FormValues};
 pub const TICK_SECONDS: f64 = 1.0;
 
 /// The profile files whose changes start a sync after the quiet period.
-const WATCHED: [&str; 12] = [
+const WATCHED: [&str; 13] = [
     "settings.json",
     "playback_positions.json",
     "favorites.json",
+    "listen-later.json",
     "bookmarks.json",
     "history.json",
     "playlists.json",
@@ -228,6 +229,13 @@ fn legacy_folder(root: &Path) -> Option<PathBuf> {
     (paths.app_data == root).then_some(paths.legacy_app_data)
 }
 
+/// Writes what a job brought. A link saved for later at the same moment
+/// waits, so neither replaces the other.
+fn commit(outcome: Outcome, root: &Path) -> Result<State, apricot_sync::engine::Failed> {
+    let _inbox = apricot_app::listening::hold_inbox();
+    outcome.commit(root)
+}
+
 fn signature(root: &Path) -> Signature {
     WATCHED
         .iter()
@@ -269,6 +277,7 @@ fn category_label(catalog: &TranslationCatalog, category: Category) -> String {
     let key = match category {
         Category::Settings => "drive_cat_settings",
         Category::Favorites => "drive_cat_favorites",
+        Category::ListenLater => "listen_inbox",
         Category::Playlists => "drive_cat_playlists",
         Category::Bookmarks => "drive_cat_bookmarks",
         Category::Positions => "drive_cat_positions",
@@ -560,7 +569,7 @@ impl DriveSync {
             Ok(outcome) => {
                 let files: Vec<String> = outcome.changes.names().map(str::to_owned).collect();
                 let message = outcome.message;
-                match outcome.commit(&self.root) {
+                match commit(outcome, &self.root) {
                     Ok(state) => Ok((state, files, message)),
                     Err(failed) => {
                         // Google Drive already has this result (a new
@@ -883,7 +892,7 @@ impl DriveSync {
 
     /// `true` when the result was written as it is.
     fn commit_at_exit(&mut self, outcome: Outcome) -> bool {
-        let (state, written) = match outcome.commit(&self.root) {
+        let (state, written) = match commit(outcome, &self.root) {
             Ok(state) => (state, true),
             Err(failed) => match failed.state {
                 Some(state) => (*state, false),

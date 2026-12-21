@@ -115,6 +115,9 @@ mod audiovault;
 mod backups;
 #[path = "drive_sync_win32.rs"]
 mod drive_sync;
+#[path = "transcript_library_win32.rs"]
+mod transcript_library;
+use transcript_library::show_transcript_library;
 #[path = "file_operations_win32.rs"]
 mod file_operations;
 #[path = "playback_features_win32.rs"]
@@ -262,6 +265,7 @@ const RELATED_TIMER_ID: usize = 9;
 /// visible start.
 const AUDIO_DEVICE_CHECK_TIMER_ID: usize = 10;
 const AUDIO_DEVICE_CHECK_DELAY_MS: u32 = 6_500;
+const PREVIEW_TIMER_ID: usize = 93;
 const BPM_TIMER_ID: usize = 11;
 const BPM_TIMER_INTERVAL_MS: u32 = 100;
 const EDIT_SAVE_TIMER_ID: usize = 12;
@@ -717,6 +721,7 @@ struct WindowState {
     quiet_next_resume: bool,
     next_youtube_operation_token: u64,
     playback: Option<PlaybackRuntime>,
+    quick_preview: Option<(MainView, apricot_shell::quick_preview::Preview)>,
     controlled_repeat: Option<ControlledRepeatState>,
     clip_preview: Option<ClipPreview>,
     pending_local_folder_scan: Option<PendingLocalFolderScan>,
@@ -806,6 +811,7 @@ struct WindowState {
     my_youtube: youtube_account::MyYoutubeState,
     /// Google Drive sync; taken out while one of its dialogs runs.
     drive_sync: Option<apricot_shell::drive_sync::DriveSync>,
+    transcript_library: Option<apricot_shell::transcript_library::Library>,
     spotify: spotify::SpotifyState,
     spotify_browse: spotify_browse::BrowseState,
 }
@@ -1329,6 +1335,7 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == drive_sync::TIMER_ID => {
+            transcript_library::tick(window);
             drive_sync::tick(window);
             LRESULT(0)
         }
@@ -1416,6 +1423,18 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam.0 == AUDIO_DEVICE_CHECK_TIMER_ID => {
             check_saved_audio_device(window);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == PREVIEW_TIMER_ID => {
+            poll_quick_preview(window);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == sources_panel::REFRESH_TIMER_ID => {
+            sources_panel::refresh_rows(window);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == sources_panel::PREVIEW_TIMER_ID => {
+            sources_panel::poll_preview(window);
             LRESULT(0)
         }
         WM_TIMER if wparam.0 == BPM_TIMER_ID => {
@@ -2355,6 +2374,7 @@ unsafe fn create_controls(
         announcer: crate::announcement_win32::WindowsAnnouncer::new(status),
         model,
         drive_sync: Some(drive_sync::new_state(&application)),
+        transcript_library: Some(apricot_shell::transcript_library::Library::default()),
         application,
         settings_open: false,
         source_tools: apricot_shell::sources::SourcesController::default(),
@@ -2400,6 +2420,7 @@ unsafe fn create_controls(
         next_youtube_operation_token: 0,
         playback: None,
         controlled_repeat: None,
+        quick_preview: None,
         clip_preview: None,
         pending_local_folder_scan: None,
         next_local_folder_generation: 0,
@@ -2685,7 +2706,7 @@ fn model_context_entries(
         user_playlist_titles: &user_playlist_titles,
         queued_download_count: state.application.downloads().queued().len(),
     };
-    Some(match view {
+    let mut entries = match view {
         // Python `open_context_menu` also opens on the empty result list.
         MainView::Search | MainView::Results | MainView::Trending | MainView::YoutubeCollection => {
             context_menu::results_context_menu(&context, item)
@@ -2719,7 +2740,12 @@ fn model_context_entries(
             context_menu::spotify_browse_context_menu(&context, menu)
         }
         _ => return None,
-    })
+    };
+    if item.is_some_and(apricot_core::MediaItem::is_playable) {
+        entries.push(context.quick_preview());
+        entries.push(context.listen_later());
+    }
+    Some(entries)
 }
 
 unsafe fn append_context_model_entries(
@@ -4110,6 +4136,10 @@ unsafe fn activate_main_menu_item(window: HWND) {
         return;
     };
     remember_menu_item(window, item_id);
+    if item_id == "listening" {
+        sources_ui::listening_action(window, "open_listening");
+        return;
+    }
     if let Some(action) = match item_id {
         "radio" => Some("open_radio"),
         "iptv" => Some("open_iptv"),
@@ -5393,6 +5423,8 @@ unsafe fn start_player_at(
         session_shuffle,
         start_position_seconds,
     );
+    let initial = state.application.player_session().position_seconds();
+    let start_position_seconds = start_position_seconds.or((initial > 0.0).then_some(initial));
     if let Some(speed) = podcast_speed {
         state.application.set_player_speed(speed);
     }
@@ -14463,6 +14495,13 @@ unsafe fn activate_action(window: HWND, action_id: &str) {
     if spotify::transport(window, action_id) {
         return;
     }
+    if matches!(
+        action_id,
+        "open_listening" | "universal_search" | "listen_later" | "inbox_clipboard"
+    ) {
+        sources_ui::listening_action(window, action_id);
+        return;
+    }
     leave_player_for_global_navigation(window, action_id);
     match action_id {
         "open_main_menu" => show_main_menu(window),
@@ -14502,6 +14541,7 @@ unsafe fn activate_action(window: HWND, action_id: &str) {
         "player_previous" => navigate_player_relative(window, -1),
         "player_next" => navigate_player_relative(window, 1),
         "player_time" => announce_player_time(window),
+        "quick_preview" => toggle_quick_preview(window),
         "player_bpm" => announce_bpm(window),
         "player_edit_mode" => toggle_player_edit_mode(window),
         "player_save_edit_copy" => save_edited_local_file(window, false),
@@ -15630,6 +15670,7 @@ unsafe fn play_bookmark(window: HWND, id: &str) {
     {
         // A saved excerpt plays once and pauses at its end.
         if let Some(state) = state_mut(window) {
+            state.application.remember_seek(false);
             apricot_app::playback_features::arm_saved_range(&mut state.application, &bookmark);
         }
         if excerpt {
@@ -16300,6 +16341,15 @@ unsafe fn execute_player_command(window: HWND, command: PlaybackCommand) -> bool
 
 unsafe fn toggle_player_pause(window: HWND) {
     if let Some(state) = state_mut(window) {
+        // The paused music goes on by itself when its preview stops.
+        if let Some((_, preview)) = state.quick_preview.as_mut()
+            && preview.stop()
+        {
+            return;
+        }
+        if sources_panel::stop_preview(state) {
+            return;
+        }
         state.clip_preview = None;
     }
     let Some(state) = state(window) else {
@@ -16313,6 +16363,17 @@ unsafe fn toggle_player_pause(window: HWND) {
             let _ = execute_player_command(window, PlaybackCommand::SetPaused(true));
         }
         PlayAction::Resume => {
+            if let Some(seconds) =
+                state_mut(window).and_then(|state| state.application.explicit_resume_target())
+            {
+                let _ = execute_player_command(
+                    window,
+                    PlaybackCommand::SeekAbsolute {
+                        seconds,
+                        exact: true,
+                    },
+                );
+            }
             let _ = execute_player_command(window, PlaybackCommand::SetPaused(false));
         }
         PlayAction::RestartFromStart => {
@@ -16339,7 +16400,7 @@ unsafe fn toggle_player_pause(window: HWND) {
 
 unsafe fn seek_player(window: HWND, seconds: f64) {
     if let Some(state) = state_mut(window) {
-        state.application.playback_features_mut().note_manual_seek();
+        state.application.remember_seek(true);
         let wanted = state.application.player_session().position_seconds() + seconds;
         // A CUE track keeps its seeks inside itself (review 2.1).
         if let Some(target) =
@@ -16388,7 +16449,7 @@ unsafe fn seek_player(window: HWND, seconds: f64) {
 /// localized jump announcement.
 unsafe fn seek_player_absolute(window: HWND, seconds: f64, announcement_key: &str) {
     let seconds = if let Some(state) = state_mut(window) {
-        state.application.playback_features_mut().note_manual_seek();
+        state.application.remember_seek(false);
         let seconds = state
             .application
             .playback_features()
@@ -16484,7 +16545,10 @@ unsafe fn announce_player_time(window: HWND) {
         "time_announcement",
         &[
             ("elapsed", &format_duration(elapsed)),
-            ("remaining", &format_duration((duration - elapsed).max(0.0))),
+            (
+                "remaining",
+                &format_duration(state.application.remaining_seconds(elapsed, duration)),
+            ),
             ("total", &format_duration(duration)),
         ],
     );
@@ -16626,6 +16690,9 @@ unsafe fn poll_bpm_analyses(window: HWND) {
     for (still_current, bpm) in finished {
         if !still_current {
             continue;
+        }
+        if let Some(value) = bpm {
+            state.application.remember_bpm(value);
         }
         let message = match bpm.filter(|bpm| *bpm != 0) {
             Some(bpm) => catalog_text(&state.application, "bpm_announcement")
@@ -17251,6 +17318,9 @@ unsafe fn handle_media_key(window: HWND, code: usize, milliseconds: isize) {
                 &state.application,
                 milliseconds as f64 / 1000.0,
             );
+            if let Some(state) = state_mut(window) {
+                state.application.remember_seek(false);
+            }
             let _ = execute_player_command(
                 window,
                 PlaybackCommand::SeekAbsolute {
@@ -18670,6 +18740,7 @@ unsafe fn seek_relative_player_chapter(window: HWND, next: bool) {
 
 unsafe fn seek_player_chapter(window: HWND, seconds: f64) -> bool {
     if let Some(state) = state_mut(window) {
+        state.application.remember_seek(false);
         state.clip_preview = None;
     }
     execute_player_command(
@@ -20208,8 +20279,77 @@ unsafe fn play_local_file(window: HWND, path: &std::path::Path) {
     );
 }
 
+unsafe fn toggle_quick_preview(window: HWND) {
+    let Some(state) = state_mut(window) else {
+        return;
+    };
+    if state.quick_preview.take().is_some() {
+        let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
+        set_status(
+            state,
+            &catalog_text(&state.application, "quick_preview_off"),
+            true,
+        );
+        return;
+    }
+    let preview =
+        apricot_shell::quick_preview::Preview::new(&state.application, state.playback.as_ref());
+    state.quick_preview = Some((state.view, preview));
+    set_status(
+        state,
+        &catalog_text(&state.application, "quick_preview_on"),
+        true,
+    );
+    let _ = SetTimer(Some(window), PREVIEW_TIMER_ID, 80, None);
+    poll_quick_preview(window);
+}
+
+unsafe fn poll_quick_preview(window: HWND) {
+    let Some((view, mut preview)) = state_mut(window).and_then(|state| state.quick_preview.take())
+    else {
+        let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
+        return;
+    };
+    // The buttons of the background player are no row.
+    let row = view == MainView::Player
+        || !state(window).is_some_and(|state| focus_in_background_player(state));
+    let item = active_media_item(window).filter(|item| row && item.is_playable());
+    let Some(state) = state_mut(window) else {
+        return;
+    };
+    if state.view != view {
+        let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
+        return;
+    }
+    preview.follow(&state.application, state.playback.as_ref());
+    if preview.changed(item.as_ref())
+        && let Some(item) = item
+    {
+        let config = item
+            .starts_through_resolver()
+            .then(|| youtube_session_config(state));
+        let spotify = (item.source == apricot_core::MediaSource::Spotify)
+            .then(|| state.spotify.service_ref()?.bpm_analyzer())
+            .flatten();
+        preview.play(item, true, spotify, config);
+    }
+    if preview.failed() {
+        set_status(
+            state,
+            &catalog_text(&state.application, "quick_preview_failed"),
+            true,
+        );
+    }
+    if view == MainView::Player && !preview.pending() {
+        let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
+        return;
+    }
+    state.quick_preview = Some((view, preview));
+}
+
 unsafe fn open_media_file(window: HWND) {
     remember_menu_item(window, "play_file");
+    stop_controlled_repeat(window);
     let title = state(window).map_or_else(
         || "Play file".to_owned(),
         |state| {
@@ -20218,7 +20358,20 @@ unsafe fn open_media_file(window: HWND) {
                 .to_owned()
         },
     );
-    match crate::file_dialog_win32::choose_media_file(window, &title) {
+    let Some(owner) = state_mut(window) else {
+        return;
+    };
+    owner.quick_preview = None;
+    let preview =
+        apricot_shell::quick_preview::Preview::new(&owner.application, owner.playback.as_ref());
+    let label = catalog_text(&owner.application, "file_preview");
+    owner.modal_open = true;
+    let choice = crate::file_dialog_win32::choose_media_file(window, &title, &label, preview);
+    if let Some(state) = state_mut(window) {
+        state.modal_open = false;
+    }
+    resume_deferred_window_work(window);
+    match choice {
         Ok(Some(path)) => {
             if let Some(state) = state_mut(window) {
                 state

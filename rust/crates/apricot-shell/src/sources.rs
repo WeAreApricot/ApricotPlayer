@@ -53,6 +53,41 @@ pub struct SourceBrowser {
     /// Labels of the button that lists the actions and of the Back button.
     pub actions_button: String,
     pub back_button: String,
+    /// Plays a sample of the focused row while quick preview is on; its
+    /// action (`quick_preview`) stays in the list.
+    pub preview: Option<crate::quick_preview::ListPreview>,
+    /// Rows whose text changes while the list is open.
+    pub refresh: Option<RowRefresh>,
+}
+
+/// The current text of every row of an open list, such as how much a search
+/// found so far. The number and order of the rows never change.
+#[derive(Clone)]
+pub struct RowRefresh(std::rc::Rc<dyn Fn() -> Vec<String>>);
+
+impl RowRefresh {
+    pub fn new(rows: impl Fn() -> Vec<String> + 'static) -> Self {
+        Self(std::rc::Rc::new(rows))
+    }
+
+    /// The rows that differ from `shown`, which then holds them.
+    #[must_use]
+    pub fn changes(&self, shown: &mut [String]) -> Vec<(usize, String)> {
+        let mut changes = Vec::new();
+        for (index, (old, new)) in shown.iter_mut().zip((self.0)()).enumerate() {
+            if *old != new {
+                old.clone_from(&new);
+                changes.push((index, new));
+            }
+        }
+        changes
+    }
+}
+
+impl std::fmt::Debug for RowRefresh {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RowRefresh")
+    }
 }
 #[derive(Clone, Debug)]
 pub struct SourceSelection {
@@ -77,6 +112,14 @@ pub trait SourcesUi {
     fn cue(&mut self, started: bool);
     /// A warning with Yes and No, No being the default.
     fn ask_yes_no(&mut self, message: &str) -> bool;
+    /// Quick preview for the rows of a list, where the player has it: the
+    /// one the last list used, or a new one.
+    fn list_preview(
+        &mut self,
+        last: Option<crate::quick_preview::ListPreview>,
+    ) -> Option<crate::quick_preview::ListPreview> {
+        last
+    }
     /// A number that changes whenever the main window shows another screen,
     /// so work that finishes after the user moved on is dropped instead of
     /// opening a window over the new screen (review 2.1).
@@ -144,6 +187,8 @@ pub struct SourcesController {
     blocked: BTreeSet<String>,
     radio: RadioLibrary,
     station_rows: Vec<Station>,
+    /// Quick preview of the station lists.
+    station_preview: Option<crate::quick_preview::ListPreview>,
     /// Pages in a row that the filters left empty (review 2.1).
     radio_empty_pages: u8,
     /// `Some(true)` while the list shows the radio favorites, `Some(false)`
@@ -220,6 +265,7 @@ impl Default for SourcesController {
             },
             radio,
             station_rows: Vec::new(),
+            station_preview: None,
             radio_empty_pages: 0,
             radio_personal: None,
             station_selected: 0,
@@ -939,6 +985,8 @@ impl SourcesController {
                 .collect(),
             actions_button: catalog.text("sources_actions").to_owned(),
             back_button: catalog.text("sources_back").to_owned(),
+            preview: None,
+            refresh: None,
         }
     }
 
@@ -975,6 +1023,7 @@ impl SourcesController {
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
     ) -> Option<RadioScreen> {
+        self.station_preview = None;
         let catalog = environment.catalog();
         let rows = RADIO_HUB
             .iter()
@@ -1097,6 +1146,8 @@ impl SourcesController {
             ui.error(environment.catalog().text("radio_no_stream"));
             return false;
         };
+        // Back in the list, a sample does not cut into the station.
+        self.station_preview = None;
         let previous = self.radio.clone();
         self.radio.played(&station);
         if let Err(error) = self.save_radio(environment) {
@@ -1215,6 +1266,8 @@ impl SourcesController {
             );
             catalog.text("radio_title").clone_into(&mut browser.title);
             self.label_favorite_rows(&mut browser, &catalog, &self.station_rows);
+            let stations = self.station_rows.clone();
+            self.preview_stations(ui, environment, &mut browser, &stations);
             let Some(choice) = ui.browse(&browser) else {
                 // Back returns to the radio menu.
                 return Some(RadioScreen::Menu);
@@ -1329,6 +1382,37 @@ impl SourcesController {
         }
     }
 
+    /// F8 plays a sample of the focused station, as in the other lists. It
+    /// stays on from one station list to the next.
+    fn preview_stations(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        browser: &mut SourceBrowser,
+        stations: &[Station],
+    ) {
+        self.station_preview = ui.list_preview(self.station_preview.take());
+        let Some(preview) = &self.station_preview else {
+            return;
+        };
+        // A station without a stream keeps its row and has no sample.
+        preview.set_rows(stations.iter().map(Station::media).collect());
+        browser.actions.push(SourceAction {
+            id: "quick_preview",
+            label: environment
+                .catalog()
+                .text("shortcut_quick_preview")
+                .to_owned(),
+            shortcut: environment
+                .shortcuts
+                .get("quick_preview")
+                .cloned()
+                .unwrap_or_else(|| "F8".into()),
+            row_labels: Vec::new(),
+        });
+        browser.preview = Some(preview.clone());
+    }
+
     /// The menu says what the favorite command does to each station.
     fn label_favorite_rows(
         &self,
@@ -1415,6 +1499,7 @@ impl SourcesController {
             );
             catalog.text("radio_title").clone_into(&mut browser.title);
             self.label_favorite_rows(&mut browser, &catalog, &stations);
+            self.preview_stations(ui, environment, &mut browser, &stations);
             let Some(choice) = ui.browse(&browser) else {
                 return Some(RadioScreen::Menu);
             };

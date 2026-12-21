@@ -1,3 +1,30 @@
+# v2.3.0-beta.4 - Listening and quick preview
+
+## Listening
+
+- Open Listening from the main menu or with Ctrl+Alt+Shift+5. It brings together universal search, unfinished items, Listen later, smart playlists and transcript search.
+- Universal search (Ctrl+Alt+Shift+6) looks through your history, favorites, playlists, podcasts and chosen music folders at once. Results from YouTube, SoundCloud, Spotify and Radio arrive while you read the others.
+- Listen later (Ctrl+Alt+Shift+7) keeps the selected item for another time. Copy a link in any program and press Win+Ctrl+Alt+I to save it while ApricotPlayer is in the background. In Listening you can choose to remove items when they finish.
+- Smart playlists collect music you have not played for a while, your most played items of the month, recent downloads, unplayed podcast episodes, songs by tempo or a random surprise. You can also make your own.
+- Search transcripts finds a phrase in your SRT and VTT files and starts playback there. To transcribe recordings on your computer, choose your own copy of whisper.cpp and a model.
+
+## Quick preview
+
+- Press F8 in a list to hear a random part of each item as you move through it. Your music pauses and then continues from the same place. The queue, history and saved positions do not change.
+- Set how long each item plays, from 5 to 60 seconds, with Quick preview length in Settings, Playback.
+- When you choose a file with Play file, select File preview to hear each file as you move through the folder. These previews play to the end.
+
+## Playback
+
+- Ctrl+Z in the player returns to where you were before the last jump.
+- Ctrl+Shift+Z in the player opens settings for spoken audio: go back a few seconds after a longer pause, remove silence, and skip the intro and outro of a podcast.
+- Remaining time now takes the playback speed into account.
+
+## Google Drive sync
+
+- Listen later now syncs between your devices. It is on if you already sync Favorites; you can change this in Sync settings. A local file appears as unavailable on a device that does not have it.
+- Update ApricotPlayer on every device that syncs. Earlier 2.3 betas cannot read the updated sync data. They report that the data could not be read and change nothing until you update them.
+
 # v2.3.0-beta.3 - Sync settings and history
 
 ## Google Drive sync and backups

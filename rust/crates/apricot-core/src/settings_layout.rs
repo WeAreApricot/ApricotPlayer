@@ -123,6 +123,7 @@ const PLAYBACK: &[SettingId] = &[
     SettingId::CustomSeekSeconds,
     SettingId::OpenFileMode,
     SettingId::VideoPlaylistLinkChoice,
+    SettingId::QuickPreviewSeconds,
     SettingId::VolumeStep,
     SettingId::DefaultVolume,
     SettingId::VolumeBoostByDefault,
@@ -324,10 +325,10 @@ mod tests {
                 .flat_map(|section| section.reset_fields)
                 .count(),
             // 112 Python placements, eight 2.1 settings, three of 2.1.3,
-            // the playback pitch of 2.1.8 and My YouTube's history choice of
-            // 2.2.0, without the resume menu setting that 2.2.0 folds into
+            // the playback pitch of 2.1.8, My YouTube's history choice of
+            // 2.2.0 and the quick preview length of 2.3.0, without the resume menu setting that 2.2.0 folds into
             // Customize main menu.
-            124
+            125
         );
         assert!(
             SETTINGS_SECTIONS
@@ -346,7 +347,7 @@ mod tests {
         {
             *placement_counts.entry(*id).or_default() += 1;
         }
-        assert_eq!(placement_counts.len(), 123);
+        assert_eq!(placement_counts.len(), 124);
         assert_eq!(
             placement_counts.get(&SettingId::AppUpdateNotifications),
             Some(&2)

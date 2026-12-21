@@ -1,6 +1,7 @@
 //! Thin shell adapter for the shared Radio, IPTV and recording controller.
 use crate::{
     FeatureForm, FormValues, Shell, ShellUi,
+    quick_preview::ListPreview,
     sources::{SourceBrowser, SourceSelection, SourcesEnvironment, SourcesUi},
 };
 use apricot_core::MediaItem;
@@ -78,6 +79,20 @@ impl SourcesUi for Ui<'_> {
             .generation()
             .hash(&mut hasher);
         hasher.finish()
+    }
+    fn list_preview(&mut self, last: Option<ListPreview>) -> Option<ListPreview> {
+        let config = self.shell.youtube_session_config();
+        let playback = self.shell.player.playback.as_ref();
+        if let Some(last) = last {
+            last.follow(&self.shell.application, playback);
+            return Some(last);
+        }
+        Some(ListPreview::new(
+            &self.shell.application,
+            playback,
+            config,
+            None,
+        ))
     }
     fn ask_yes_no(&mut self, message: &str) -> bool {
         let catalog = self.shell.catalog();
@@ -243,5 +258,61 @@ impl Shell {
     #[must_use]
     pub fn recording_is_active(&self) -> bool {
         self.sources.is_recording()
+    }
+}
+
+impl Shell {
+    pub(crate) fn listening_action(&mut self, ui: &mut dyn ShellUi, action: &str) {
+        use crate::listening::{Listening, Selection, save, save_link};
+        let dir = self.application.app_data_folder();
+        if action == "listen_later" {
+            let item = self.active_media_item(ui);
+            ui.set_status(&save(&dir, &self.catalog(), item.as_ref()), true);
+            return;
+        }
+        if action == "inbox_clipboard" {
+            let link = ui.listening_clipboard();
+            let config = self.youtube_session_config();
+            ui.set_status(
+                &save_link(
+                    &dir,
+                    &self.catalog(),
+                    link.as_deref(),
+                    config,
+                    self.spotify_service_ref(),
+                ),
+                true,
+            );
+            return;
+        }
+        // The lists have their own preview.
+        self.player.quick_preview = None;
+        let config = self.youtube_session_config();
+        let spotify = if self.spotify_service_ref().is_some() {
+            self.spotify_service()
+        } else {
+            None
+        };
+        let mut browser = match Listening::new(
+            &self.application,
+            config,
+            spotify,
+            self.player.playback.as_ref(),
+        ) {
+            Ok(value) => value,
+            Err(e) => {
+                ui.show_error(&e);
+                return;
+            }
+        };
+        match browser.open(&mut Ui { shell: self, ui }, action == "universal_search") {
+            Some(Selection::Transcripts) => self.open_transcript_library(ui),
+            Some(Selection::Play(items, i, start)) => {
+                self.application
+                    .set_player_sequence_items(&items, &items[i]);
+                self.start_media_item_with_options(ui, items[i].clone(), None, None, true, start);
+            }
+            None => {}
+        }
     }
 }

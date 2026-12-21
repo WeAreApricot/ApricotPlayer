@@ -44,6 +44,7 @@ pub(crate) struct PendingQueuedStart {
 #[derive(Default)]
 pub(crate) struct PlayerRuntime {
     pub(crate) playback: Option<PlaybackRuntime>,
+    pub(crate) quick_preview: Option<(View, crate::quick_preview::Preview)>,
     /// Python `restart_current_playback` announces only the restart.
     quiet_next_resume: bool,
     pub(crate) pending_queued_start: Option<PendingQueuedStart>,
@@ -211,7 +212,10 @@ impl Shell {
     pub fn open_media_file(&mut self, ui: &mut dyn ShellUi) {
         self.remember_menu_item("play_file");
         let title = self.text("play_file");
-        match ui.choose_media_file(&title) {
+        self.player.quick_preview = None;
+        let preview =
+            crate::quick_preview::Preview::new(&self.application, self.player.playback.as_ref());
+        match ui.choose_media_file(&title, &self.text("file_preview"), preview) {
             Ok(Some(path)) => {
                 self.application
                     .enqueue_activation(ActivationRequest::OpenFile(path));
@@ -310,6 +314,8 @@ impl Shell {
             session_shuffle,
             start_position_seconds,
         );
+        let initial = self.application.player_session().position_seconds();
+        let start_position_seconds = start_position_seconds.or((initial > 0.0).then_some(initial));
         if let Some(speed) = podcast_speed {
             self.application.set_player_speed(speed);
         }
@@ -618,6 +624,7 @@ impl Shell {
         self.tick_playback_tools(ui);
         self.run_media_keys(ui);
         if crate::playback_features::automatic_crossfade_due(&mut self.application) {
+            apricot_app::listening::finish_inbox_item(&self.application);
             self.navigate_player_relative(ui, 1, true);
         }
         loop {
@@ -811,6 +818,12 @@ impl Shell {
 
     /// Windows `toggle_player_pause`.
     pub(crate) fn toggle_player_pause(&mut self, ui: &mut dyn ShellUi) {
+        // The paused music goes on by itself when its preview stops.
+        if let Some((_, preview)) = self.player.quick_preview.as_mut()
+            && preview.stop()
+        {
+            return;
+        }
         self.player.clip_preview = None;
         if !self.application.player_session().is_open() {
             return;
@@ -820,6 +833,15 @@ impl Shell {
                 let _ = self.execute_player_command(ui, PlaybackCommand::SetPaused(true));
             }
             PlayAction::Resume => {
+                if let Some(seconds) = self.application.explicit_resume_target() {
+                    let _ = self.execute_player_command(
+                        ui,
+                        PlaybackCommand::SeekAbsolute {
+                            seconds,
+                            exact: true,
+                        },
+                    );
+                }
                 let _ = self.execute_player_command(ui, PlaybackCommand::SetPaused(false));
             }
             PlayAction::RestartFromStart => {
@@ -854,7 +876,7 @@ impl Shell {
     /// Windows `seek_player`.
     pub(crate) fn seek_player(&mut self, ui: &mut dyn ShellUi, seconds: f64) {
         self.player.clip_preview = None;
-        self.application.playback_features_mut().note_manual_seek();
+        self.application.remember_seek(true);
         let wanted = self.application.player_session().position_seconds() + seconds;
         if let Some(target) =
             apricot_app::playback_features::segment_target(&self.application, wanted)
@@ -894,6 +916,7 @@ impl Shell {
 
     /// Windows `seek_player_absolute`.
     fn seek_player_absolute(&mut self, ui: &mut dyn ShellUi, seconds: f64, key: &str) {
+        self.application.remember_seek(false);
         self.player.clip_preview = None;
         let seconds = self
             .application
@@ -965,7 +988,10 @@ impl Shell {
             "time_announcement",
             &[
                 ("elapsed", &format_duration(elapsed)),
-                ("remaining", &format_duration((duration - elapsed).max(0.0))),
+                (
+                    "remaining",
+                    &format_duration(self.application.remaining_seconds(elapsed, duration)),
+                ),
                 ("total", &format_duration(duration)),
             ],
         );

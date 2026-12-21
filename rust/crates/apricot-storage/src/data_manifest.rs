@@ -78,6 +78,14 @@ pub const DATA_ENTRIES: &[DataEntry] = &[
         legacy_path_from_app_data_parent: Some("UrhasaurusYouTubePlayer/favorites.json"),
     },
     DataEntry {
+        id: "listen_later",
+        relative_path: "listen-later.json",
+        class: DataClass::DurableUserData,
+        shape: DataShape::JsonArray,
+        recovery: RecoveryPolicy::Atomic,
+        legacy_path_from_app_data_parent: None,
+    },
+    DataEntry {
         id: "bookmarks",
         relative_path: "bookmarks.json",
         class: DataClass::DurableUserData,
@@ -236,7 +244,7 @@ mod tests {
             .iter()
             .map(|entry| entry.relative_path)
             .collect();
-        assert_eq!(DATA_ENTRIES.len(), 20);
+        assert_eq!(DATA_ENTRIES.len(), 21);
         assert_eq!(ids.len(), DATA_ENTRIES.len());
         assert_eq!(paths.len(), DATA_ENTRIES.len());
     }
@@ -274,7 +282,7 @@ mod tests {
             .iter()
             .filter(|entry| entry.is_compatibility_snapshot_candidate())
             .collect();
-        assert_eq!(candidates.len(), 14);
+        assert_eq!(candidates.len(), 15);
         assert!(
             candidates
                 .iter()

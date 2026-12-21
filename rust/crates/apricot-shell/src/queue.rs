@@ -397,9 +397,20 @@ impl Shell {
         } else {
             self.context_entries(ui, item.as_ref(), self.view)
         };
-        let Some(entries) = entries else {
+        let Some(mut entries) = entries else {
             return;
         };
+        if item.as_ref().is_some_and(MediaItem::is_playable) {
+            let catalog = self.catalog();
+            let context = ContextMenuContext {
+                catalog: &catalog,
+                settings: self.application.settings(),
+                user_playlist_titles: &[],
+                queued_download_count: 0,
+            };
+            entries.push(context.quick_preview());
+            entries.push(context.listen_later());
+        }
         self.stop_key_repeat(ui);
         if let Some(command) = ui.show_context_menu(&entries) {
             let label = find_label(&entries, command).unwrap_or_default();

@@ -14,7 +14,8 @@ pub const GLOBAL_SHORTCUTS_KEY: &str = "global_shortcuts_v1";
 /// The commands that can have a global shortcut, with their Windows
 /// defaults. Win with Alt alone is often taken by other programs on these
 /// keys; Win, Ctrl and Alt together is free.
-pub const GLOBAL_ACTIONS: [(&str, &str); 10] = [
+pub const GLOBAL_ACTIONS: [(&str, &str); 11] = [
+    ("inbox_clipboard", "Win+Ctrl+Alt+I"),
     ("player_play_pause", "Win+Ctrl+Alt+Space"),
     ("player_seek_back", "Win+Ctrl+Alt+Left"),
     ("player_seek_forward", "Win+Ctrl+Alt+Right"),
@@ -145,7 +146,7 @@ mod tests {
     #[test]
     fn defaults_are_on_and_a_cleared_chord_turns_one_off() {
         let mut settings = GlobalShortcutSettings::default();
-        let expected = if cfg!(target_os = "macos") { 0 } else { 10 };
+        let expected = if cfg!(target_os = "macos") { 0 } else { 11 };
         assert_eq!(settings.active().len(), expected);
         settings
             .bindings

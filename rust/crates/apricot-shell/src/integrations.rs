@@ -128,6 +128,7 @@ impl crate::Shell {
                         &self.application,
                         seconds,
                     );
+                    self.application.remember_seek(false);
                     let _ = self.execute_player_command(
                         ui,
                         apricot_playback::PlaybackCommand::SeekAbsolute {

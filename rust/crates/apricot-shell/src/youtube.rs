@@ -328,7 +328,7 @@ fn stream_preference(value: &str) -> YoutubeStreamPreference {
 }
 
 /// Windows `media_resolve_backend`.
-fn media_resolve_backend(item: &MediaItem) -> YoutubeBackend {
+pub(crate) fn media_resolve_backend(item: &MediaItem) -> YoutubeBackend {
     if item.source == MediaSource::Soundcloud
         || (item.source == MediaSource::Direct && item.youtube_url_at_timestamp(0.0).is_none())
     {

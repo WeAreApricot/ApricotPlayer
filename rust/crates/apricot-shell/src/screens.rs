@@ -231,7 +231,7 @@ impl Shell {
         let playlists = self.poll_playlist_resolution(ui);
         let device = self.poll_saved_audio_device_check(ui);
         let chapters = self.poll_external_chapters(ui);
-        let bpm = self.poll_bpm_analyses(ui);
+        let bpm = self.poll_bpm_analyses(ui) | self.poll_quick_preview(ui);
         let edits = self.poll_edit_saves(ui);
         let podcasts =
             self.poll_podcast_work(ui) | self.poll_subscription_check(ui) | self.poll_updates(ui);

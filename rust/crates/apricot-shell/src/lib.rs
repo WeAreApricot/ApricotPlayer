@@ -27,6 +27,7 @@ pub mod global_shortcuts;
 pub mod integrations;
 mod keyboard;
 mod library;
+pub mod listening;
 mod lyrics;
 mod main_menu;
 pub mod my_youtube;
@@ -54,6 +55,7 @@ mod spotify_panels;
 pub mod spotify_subscriptions;
 mod subscriptions;
 mod transcript;
+pub mod transcript_library;
 mod transcript_loader;
 mod trending;
 mod type_ahead;
@@ -79,6 +81,7 @@ pub use feature_form::{FeatureForm, FormField, FormFieldKind, FormValue, FormVal
 pub use keyboard::{FocusKind, KeyRoute};
 pub use library::media_collection_label;
 pub use lyrics::{LyricsDialog, LyricsHighlight, LyricsLoaded};
+pub mod quick_preview;
 pub use player::{format_duration, local_file_item, save_recording_notice, take_recording_notice};
 pub use player_extras::DetailsLabels;
 pub use podcasts::{rss_episode_label, rss_feed_label};
@@ -187,6 +190,7 @@ pub struct Shell {
     my_youtube: my_youtube::MyYoutubeState,
     /// Google Drive sync; taken out while one of its dialogs runs.
     drive_sync: Option<drive_sync::DriveSync>,
+    transcript_library: transcript_library::Library,
     /// A Settings browser export runs.
     settings_cookie_export_running: bool,
     actions: shell_actions::ActionState,
@@ -204,6 +208,7 @@ impl Shell {
         let drive_sync = Some(drive_sync::DriveSync::new(application.app_data_folder()));
         Self {
             drive_sync,
+            transcript_library: transcript_library::Library::default(),
             application,
             sources: sources::SourcesController::default(),
             pending_saved_iptv: None,
@@ -383,6 +388,10 @@ impl Shell {
             return;
         }
         match item.id {
+            "listening" => {
+                self.listening_action(ui, "open_listening");
+                return;
+            }
             "sleep_timer" => {
                 self.activate_playback_feature(ui, "open_sleep_timer");
                 return;
@@ -513,6 +522,13 @@ impl Shell {
     #[allow(clippy::too_many_lines)] // One arm per action, as on Windows.
     pub fn activate_action(&mut self, ui: &mut dyn ShellUi, action_id: &str) {
         if self.windows_import_committed {
+            return;
+        }
+        if matches!(
+            action_id,
+            "open_listening" | "universal_search" | "listen_later" | "inbox_clipboard"
+        ) {
+            self.listening_action(ui, action_id);
             return;
         }
         self.leave_player_for_global_navigation(ui, action_id);
@@ -725,6 +741,10 @@ impl Shell {
             }
             "open_playback_queue" => {
                 self.show_playback_queue(ui);
+                return;
+            }
+            "quick_preview" => {
+                self.toggle_quick_preview(ui);
                 return;
             }
             "add_to_playback_queue" => {

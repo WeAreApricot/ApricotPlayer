@@ -6,6 +6,7 @@ use super::{
 };
 use apricot_shell::{
     FeatureForm, FormValues,
+    quick_preview::ListPreview,
     sources::{SourceBrowser, SourceSelection, SourcesEnvironment, SourcesUi},
 };
 pub(super) const TIMER: usize = 8501;
@@ -26,6 +27,20 @@ impl Ui {
     const fn owner(&self) -> HWND {
         self.window
     }
+    /// Shows a dialog. Global shortcuts and messages from the background
+    /// wait for it, as for every other dialog of the main window.
+    fn modal<T>(&self, show: impl FnOnce(HWND) -> T) -> T {
+        let before = unsafe { state_mut(self.window) }
+            .map(|state| std::mem::replace(&mut state.modal_open, true));
+        let answer = show(self.owner());
+        if let Some(state) = unsafe { state_mut(self.window) } {
+            state.modal_open = before.unwrap_or(false);
+        }
+        if before == Some(false) {
+            unsafe { super::resume_deferred_window_work(self.window) };
+        }
+        answer
+    }
 }
 impl Drop for Ui {
     fn drop(&mut self) {
@@ -40,7 +55,7 @@ impl SourcesUi for Ui {
         unsafe { super::sources_panel::browse(self.window, browser) }
     }
     fn form(&mut self, form: &FeatureForm) -> Option<FormValues> {
-        crate::feature_form_win32::show(self.owner(), form)
+        self.modal(|owner| crate::feature_form_win32::show(owner, form))
     }
     fn status(&mut self, message: &str, announce: bool) {
         if !message.is_empty() {
@@ -52,7 +67,7 @@ impl SourcesUi for Ui {
         }
     }
     fn error(&mut self, message: &str) {
-        unsafe { show_error_message(self.owner(), message) }
+        self.modal(|owner| unsafe { show_error_message(owner, message) });
     }
     fn play(&mut self, item: apricot_core::MediaItem) {
         // The player takes the place of the list.
@@ -94,22 +109,24 @@ impl SourcesUi for Ui {
         unsafe { start_media_item(self.window, item, None) }
     }
     fn choose_file(&mut self, title: &str) -> Option<PathBuf> {
-        crate::file_dialog_win32::choose_file_with_filters(
-            self.owner(),
-            title,
-            &[
-                (
-                    "Playlists and programme guides".into(),
-                    "*.m3u;*.m3u8;*.xml".into(),
-                ),
-                ("All files".into(), "*.*".into()),
-            ],
-        )
+        self.modal(|owner| {
+            crate::file_dialog_win32::choose_file_with_filters(
+                owner,
+                title,
+                &[
+                    (
+                        "Playlists and programme guides".into(),
+                        "*.m3u;*.m3u8;*.xml".into(),
+                    ),
+                    ("All files".into(), "*.*".into()),
+                ],
+            )
+        })
         .ok()
         .flatten()
     }
     fn choose_folder(&mut self, title: &str) -> Option<PathBuf> {
-        crate::folder_dialog_win32::choose_media_folder(self.owner(), title)
+        self.modal(|owner| crate::folder_dialog_win32::choose_media_folder(owner, title))
     }
     fn copy(&mut self, text: &str) -> bool {
         crate::clipboard_win32::copy_text(self.window, text).is_ok()
@@ -118,7 +135,21 @@ impl SourcesUi for Ui {
         apricot_platform::recording_cue::play(started);
     }
     fn ask_yes_no(&mut self, message: &str) -> bool {
-        unsafe { super::ask_yes_no(self.owner(), message) }
+        self.modal(|owner| unsafe { super::ask_yes_no(owner, message) })
+    }
+    fn list_preview(&mut self, last: Option<ListPreview>) -> Option<ListPreview> {
+        let state = unsafe { state_mut(self.window) }?;
+        if let Some(last) = last {
+            last.follow(&state.application, state.playback.as_ref());
+            return Some(last);
+        }
+        let config = super::youtube_session_config(state);
+        Some(ListPreview::new(
+            &state.application,
+            state.playback.as_ref(),
+            config,
+            None,
+        ))
     }
     /// The screen, every screen opened (also leaving and coming back) and
     /// the playing item: a late answer does not open over another screen
@@ -285,7 +316,7 @@ pub(super) unsafe fn action(window: HWND, id: &str) -> bool {
         .filter(|state| state.source_tools_out == 0)
         .and_then(|state| state.pending_source_action.take());
     if let Some(next) = next {
-        return action(window, &next);
+        return run_pending(window, &next);
     }
     handled
 }
@@ -412,7 +443,7 @@ pub(super) unsafe fn poll(window: HWND) {
         .filter(|state| state.source_tools_out == 0)
         .and_then(|state| state.pending_source_action.take());
     if let Some(next) = next {
-        let _ = action(window, &next);
+        let _ = run_pending(window, &next);
     }
 }
 pub(super) unsafe fn metadata(window: HWND) {
@@ -456,4 +487,107 @@ pub(super) unsafe fn playback_started(window: HWND) {
     if let Some(state) = state_mut(window) {
         give_back(window, state, controller);
     }
+}
+
+/// The Listening screens. They use the same list as Radio and IPTV, so they
+/// also lend the controller: a shortcut that opens another screen, or Exit,
+/// then closes the lists first.
+pub(super) unsafe fn listening_action(window: HWND, action: &str) {
+    use apricot_shell::listening::{Listening, Selection, save, save_link};
+    let Some(state) = state_mut(window) else {
+        return;
+    };
+    let dir = state.application.app_data_folder();
+    let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
+    if action == "listen_later" {
+        let item = super::active_media_item(window);
+        Ui::new(window).status(&save(&dir, &catalog, item.as_ref()), true);
+        return;
+    }
+    let config = super::youtube_session_config(state);
+    if action == "inbox_clipboard" {
+        let paths = crate::clipboard_win32::read_paths(window);
+        let link = paths.first().and_then(|path| path.to_str());
+        Ui::new(window).status(
+            &save_link(
+                &dir,
+                &catalog,
+                link,
+                config,
+                state.spotify.service_ref().map(std::sync::Arc::as_ref),
+            ),
+            true,
+        );
+        return;
+    }
+    if state.source_tools_out > 0 {
+        state.pending_source_action = Some(action.to_owned());
+        state.leave_sources = true;
+        return;
+    }
+    // The lists have their own preview.
+    state.quick_preview = None;
+    let mut ui = Ui::new(window);
+    let browser = Listening::new(
+        &state.application,
+        config,
+        state.spotify.service_ref().cloned(),
+        state.playback.as_ref(),
+    );
+    let choice = match browser {
+        Ok(mut browser) => {
+            let controller = lend(state);
+            let choice = browser.open(&mut ui, action == "universal_search");
+            drop(ui);
+            let busy = controller.is_busy();
+            if let Some(state) = state_mut(window) {
+                give_back(window, state, controller);
+            }
+            // The timer stopped on the empty stand-in; a recording or a list
+            // that loads needs it again.
+            if busy {
+                SetTimer(Some(window), TIMER, 50, None);
+            }
+            choice
+        }
+        Err(error) => {
+            ui.error(&error);
+            return;
+        }
+    };
+    match choice {
+        Some(Selection::Transcripts) => super::show_transcript_library(window),
+        Some(Selection::Play(items, index, start)) => {
+            if let Some(state) = state_mut(window) {
+                state
+                    .application
+                    .set_player_sequence_items(&items, &items[index]);
+                super::start_media_item_with_options(
+                    window,
+                    items[index].clone(),
+                    None,
+                    None,
+                    true,
+                    start,
+                );
+            }
+        }
+        None => {}
+    }
+    // Another list was asked for from these (review 5, B13).
+    let next = state_mut(window)
+        .filter(|state| state.source_tools_out == 0)
+        .and_then(|state| state.pending_source_action.take());
+    if let Some(next) = next {
+        run_pending(window, &next);
+    }
+}
+
+/// Opens the source or the Listening list asked for while lists were open.
+unsafe fn run_pending(window: HWND, id: &str) -> bool {
+    if matches!(id, "open_listening" | "universal_search") {
+        listening_action(window, id);
+        return true;
+    }
+    action(window, id)
 }

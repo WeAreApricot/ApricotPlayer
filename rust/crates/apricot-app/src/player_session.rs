@@ -62,6 +62,7 @@ pub struct PlayerSessionDefaults {
 
 #[derive(Debug, Default)]
 pub struct PlayerSession {
+    pub(crate) speech: crate::speech::SpeechSession,
     generation: u64,
     phase: PlaybackPhase,
     current_item: Option<MediaItem>,
@@ -235,6 +236,7 @@ impl PlayerSession {
         } else {
             PlaybackPhase::Starting
         };
+        self.speech = crate::speech::SpeechSession::default();
         self.current_item = Some(item);
         self.transcript = None;
         self.position_seconds = initial_position_seconds
@@ -257,6 +259,7 @@ impl PlayerSession {
         if !self.is_open() || self.current_item.is_none() {
             return false;
         }
+        self.speech = crate::speech::SpeechSession::default();
         self.current_item = Some(item);
         self.transcript = None;
         self.clip_start_seconds = None;
@@ -275,6 +278,8 @@ impl PlayerSession {
             PlaybackEvent::Started if self.phase == PlaybackPhase::Paused => {}
             PlaybackEvent::Started => self.phase = PlaybackPhase::Playing,
             PlaybackEvent::Paused(paused) => {
+                self.speech
+                    .paused(self.phase, paused, std::time::Instant::now());
                 self.phase = if paused {
                     PlaybackPhase::Paused
                 } else {

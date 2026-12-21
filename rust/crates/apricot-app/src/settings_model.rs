@@ -605,6 +605,7 @@ fn playback_groups() -> GroupTable {
                 Setting(SettingId::PreferBrowserPlayback),
                 Setting(SettingId::OpenFileMode),
                 Setting(SettingId::VideoPlaylistLinkChoice),
+                Setting(SettingId::QuickPreviewSeconds),
             ],
         ),
         (
@@ -1330,6 +1331,14 @@ fn playback_controls(
                 ("video", "link_choice_always_video"),
                 ("playlist", "link_choice_always_playlist"),
             ],
+            catalog,
+        ),
+        choice_raw(
+            SettingId::QuickPreviewSeconds,
+            "quick_preview_seconds",
+            &settings.quick_preview_seconds.to_string(),
+            &["5", "10", "15", "20", "30", "45", "60"],
+            SettingsValueType::Integer,
             catalog,
         ),
         choice_raw(
@@ -2649,14 +2658,15 @@ mod tests {
                 28 + usize::from(cfg!(target_os = "macos")),
             ),
             // 19 Python items, Spotify, My YouTube (2.2.0), the four 2.1
-            // entries, Sync and backups (2.3) and the reset button.
-            (SettingsSection::MainMenu, 27),
+            // entries, Sync and backups and Listening (2.3) and the reset
+            // button.
+            (SettingsSection::MainMenu, 28),
             // 2.1 adds "Custom seek amount" and "Open a file from the
             // system with" and appends "Audio processing" and "Playback
             // transitions".
             // 2.1.8 adds "Playback pitch" after "Playback speed"; 2.2.0
             // moves the resume menu choice to Customize main menu.
-            (SettingsSection::Playback, 40),
+            (SettingsSection::Playback, 41),
             // 2.1 appends "Bass boost intensity".
             (SettingsSection::Equalizer, 4),
             // 2.1 adds chapters and SponsorBlock and appends "Converter
