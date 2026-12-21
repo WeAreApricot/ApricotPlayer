@@ -842,7 +842,9 @@ mod tests {
     #[test]
     fn a_mapped_folder_leaves_one_row_for_a_file_saved_on_both_devices() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
+        // Folder pickers give the plain form of the path.
+        let root = dir.path().canonicalize().unwrap();
+        let root = plain(&root);
         let file = root.join("song.mp3");
         fs::write(&file, b"").unwrap();
         let file = file.canonicalize().unwrap();
