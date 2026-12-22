@@ -2,14 +2,6 @@
 
 Ta datoteka vsebuje samo potrjeno prihodnje delo. Stare ideje iz chatov niso avtomatsko del backloga.
 
-## Velikost in hitrost programa (2.3)
-
-Status: potrjeno 2026-12-22; na vrsti po novih funkcijah različice 2.3.
-
-Zmanjšaj velikost programa in paketov ter pospeši zagon in delovanje. Najprej
-izmeri, kaj zavzame prostor in čas, nato predlagaj spremembe. Dostopnost in
-obstoječe funkcije se pri tem ne smejo poslabšati.
-
 ## Razvrščanje možnosti v menijih
 
 Status: potrjeno 2026-12-22, po `2.3.0-beta.5`; obseg je treba še določiti z uporabnikom.
