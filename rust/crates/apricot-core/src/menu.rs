@@ -20,12 +20,12 @@ pub const CUSTOMIZABLE_MAIN_MENU: &[MainMenuDefinition] = &[
         label_key: "main_menu_search",
     },
     MainMenuDefinition {
-        action_id: "listening",
-        label_key: "listening",
-    },
-    MainMenuDefinition {
         action_id: "resume_last_session",
         label_key: "resume_last_session",
+    },
+    MainMenuDefinition {
+        action_id: "listening",
+        label_key: "listening",
     },
     MainMenuDefinition {
         action_id: "trending",

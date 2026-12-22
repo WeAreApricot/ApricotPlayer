@@ -492,6 +492,7 @@ impl SettingsWindow {
             return;
         }
         self.update_slider_name(index);
+        self.refresh_default_rates(&binding);
         let gains = self.visible_gains();
         if let SettingsBinding::EqualizerBand { preset_id, .. } = &binding {
             let preview = self
@@ -509,6 +510,42 @@ impl SettingsWindow {
         if let Some(setting) = binding.dependent_setting() {
             self.render_controls();
             self.focus_setting(setting);
+        }
+    }
+
+    /// Windows `refresh_default_rates`: a new speed or pitch step changes
+    /// the choices of the default speed or pitch above it.
+    fn refresh_default_rates(&self, changed: &SettingsBinding) {
+        let SettingsBinding::Choice { setting, .. } = changed else {
+            return;
+        };
+        let Some(target) = apricot_app::default_rate_of_step(*setting) else {
+            return;
+        };
+        let Some((options, value)) = self.with_shell(|shell, _| {
+            apricot_app::default_rate_options(target, shell.application.settings())
+        }) else {
+            return;
+        };
+        for bound in self.ivars().controls.borrow_mut().iter_mut() {
+            if let (
+                SettingsBinding::Choice {
+                    setting, values, ..
+                },
+                ControlKind::Choice(popup),
+            ) = (&mut bound.binding, &bound.kind)
+                && *setting == target
+            {
+                let labels: Vec<String> =
+                    options.iter().map(|option| option.label.clone()).collect();
+                let position = options
+                    .iter()
+                    .position(|option| option.value == value)
+                    .unwrap_or_default();
+                popup.set_items(&labels, position);
+                *values = options.into_iter().map(|option| option.value).collect();
+                return;
+            }
         }
     }
 

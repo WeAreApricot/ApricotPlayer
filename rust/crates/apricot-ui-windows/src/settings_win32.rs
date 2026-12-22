@@ -615,16 +615,7 @@ unsafe fn finish_audio_device_refresh(window: HWND) {
             .and_then(|index| values.get(index).cloned())
             .unwrap_or(saved);
         let options = apricot_app::audio_devices::refreshed_options_keeping(options, &selected);
-        SendMessageW(bound.control, CB_RESETCONTENT, None, None);
-        for option in &options {
-            add_combo_string(bound.control, &option.label);
-        }
-        let position = options
-            .iter()
-            .position(|option| option.value == selected)
-            .unwrap_or_default();
-        SendMessageW(bound.control, CB_SETCURSEL, Some(WPARAM(position)), None);
-        *values = options.into_iter().map(|option| option.value).collect();
+        show_choice_options(bound.control, values, options, &selected);
         return;
     }
 }
@@ -1315,6 +1306,7 @@ unsafe fn activate_dynamic_control(window: HWND, id: usize) {
         show_error(window, &error.to_string());
         return;
     }
+    refresh_default_rates(state, &bound.binding);
     equalizer_setting_changed(window, &bound.binding);
     if let Some(setting) = dependent_setting(&bound.binding) {
         if let Err(error) = render_controls(window) {
@@ -1323,6 +1315,48 @@ unsafe fn activate_dynamic_control(window: HWND, id: usize) {
         }
         focus_setting(window, setting);
     }
+}
+
+/// A new speed or pitch step changes the choices of the default speed or
+/// pitch above it. The focus stays where it is.
+unsafe fn refresh_default_rates(state: &mut SettingsWindowState, changed: &ControlBinding) {
+    let ControlBinding::Choice { setting, .. } = changed else {
+        return;
+    };
+    let Some(target) = apricot_app::default_rate_of_step(*setting) else {
+        return;
+    };
+    let (options, value) =
+        apricot_app::default_rate_options(target, (&*state.application).settings());
+    for bound in &mut state.controls {
+        if let ControlBinding::Choice {
+            setting, values, ..
+        } = &mut bound.binding
+            && *setting == target
+        {
+            show_choice_options(bound.control, values, options, &value);
+            return;
+        }
+    }
+}
+
+/// Replaces the rows of a drop-down list and selects `selected`.
+unsafe fn show_choice_options(
+    control: HWND,
+    values: &mut Vec<String>,
+    options: Vec<apricot_app::SettingsChoiceOption>,
+    selected: &str,
+) {
+    SendMessageW(control, CB_RESETCONTENT, None, None);
+    for option in &options {
+        add_combo_string(control, &option.label);
+    }
+    let position = options
+        .iter()
+        .position(|option| option.value == selected)
+        .unwrap_or_default();
+    SendMessageW(control, CB_SETCURSEL, Some(WPARAM(position)), None);
+    *values = options.into_iter().map(|option| option.value).collect();
 }
 
 fn dependent_setting(binding: &ControlBinding) -> Option<SettingId> {

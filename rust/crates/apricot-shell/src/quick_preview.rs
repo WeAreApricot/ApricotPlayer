@@ -8,10 +8,12 @@ use apricot_media::{
 };
 use apricot_platform::{YoutubeSearchService, YoutubeSearchServiceUpdate};
 use apricot_playback::{
-    InitialPlaybackState, LibMpvEngine, MpvLaunchOptions, MpvVideoMode, PlaybackCommand,
+    InitialPlaybackState, LibMpvEngine, MpvLaunchOptions, MpvVideoMode, PitchMode, PlaybackCommand,
     PlaybackCommandSender, PlaybackEngine, PlaybackEvent, PlaybackHold, PlaybackRuntime,
+    SpeedAudioMode, audio_filter_chain, is_default_rate, mpv_pitch_property,
 };
 use apricot_spotify::bpm::SpotifyBpmAnalyzer;
+use apricot_storage::SettingsDocument;
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -85,8 +87,8 @@ impl Preview {
         preview
     }
 
-    /// The next sound uses the player's current device and volume, and holds
-    /// a player that opened meanwhile.
+    /// The next sound uses the player's current device and volume and the
+    /// default speed and pitch, and holds a player that opened meanwhile.
     pub fn follow(&mut self, app: &Application, playback: Option<&PlaybackRuntime>) {
         self.main = playback.map(PlaybackRuntime::command_sender);
         let seconds = app.settings().quick_preview_seconds.clamp(5, 60);
@@ -103,6 +105,7 @@ impl Preview {
             || f64::from(u8::try_from(app.settings().default_volume.clamp(0, 100)).unwrap_or(100)),
             |audio| audio.volume.min(100.0),
         );
+        set_default_rates(options, app.settings());
     }
 
     /// The picker only accepts actual media files. A folder, empty selection
@@ -172,10 +175,12 @@ impl Preview {
                 {
                     return None;
                 }
-                let mut engine = LibMpvEngine::load(&options?).ok()?;
+                let options = options?;
+                let speed = options.initial_speed;
+                let mut engine = LibMpvEngine::load(&options).ok()?;
                 if item.source == MediaSource::Spotify {
                     let source = item.url.as_ref()?.as_str();
-                    let seconds = sample?;
+                    let seconds = sample? * speed;
                     let start = sample_start(&item, item.duration_seconds, seconds);
                     let pcm = spotify?.preview(source, start, seconds, &stop)?;
                     engine.load_preview_audio(pcm).ok()?;
@@ -187,7 +192,7 @@ impl Preview {
                         })
                         .ok()?;
                 }
-                listen(&mut engine, &item, sample, &stop, &hold, || {
+                listen(&mut engine, &item, sample, speed, &stop, &hold, || {
                     // The sample is ready: a slow or dead stream never
                     // silences the player.
                     let exclusive = output.lock().ok()?;
@@ -359,6 +364,23 @@ impl ListPreview {
     }
 }
 
+/// A preview sounds as the item will when it is played: with the default
+/// speed and pitch, made the way the player makes them.
+fn set_default_rates(options: &mut MpvLaunchOptions, settings: &SettingsDocument) {
+    let speed = apricot_app::player_start_speed(&settings.player_speed);
+    let pitch = apricot_app::player_start_pitch(&settings.player_pitch);
+    let speed_mode = SpeedAudioMode::from_setting(&settings.speed_audio_mode);
+    let pitch_mode = PitchMode::from_setting(&settings.pitch_mode);
+    options.initial_speed = speed;
+    options.initial_pitch = mpv_pitch_property(pitch_mode, pitch);
+    // At 1.0 there is nothing to stretch.
+    let changed = !is_default_rate(speed) || !is_default_rate(pitch);
+    options.audio_pitch_correction = !changed || speed_mode.audio_pitch_correction();
+    options.initial_audio_filter = changed
+        .then(|| audio_filter_chain(speed_mode, None, pitch_mode, pitch))
+        .flatten();
+}
+
 pub(crate) fn resolve(
     mut item: MediaItem,
     config: Option<YoutubeSessionConfig>,
@@ -441,12 +463,13 @@ fn wait_until(
     Some(false)
 }
 
-/// Plays the loaded item. `silence` runs when it is ready to sound; what it
+/// Plays the loaded item, `sample` seconds of it at `speed`. `silence` runs when it is ready to sound; what it
 /// returns lasts until the sound has stopped.
 fn listen<Silence>(
     engine: &mut LibMpvEngine,
     item: &MediaItem,
     sample: Option<f64>,
+    speed: f64,
     stop: &AtomicBool,
     hold: &PlaybackHold,
     silence: impl FnOnce() -> Option<Silence>,
@@ -468,7 +491,8 @@ fn listen<Silence>(
     if let Some(length) = sample
         && item.source != MediaSource::Spotify
     {
-        let seconds = sample_start(item, engine.preview_duration().or(duration), length);
+        let duration = engine.preview_duration().or(duration);
+        let seconds = sample_start(item, duration, length * speed);
         if seconds > 0.0 {
             engine
                 .execute(PlaybackCommand::SeekAbsolute {
@@ -657,9 +681,50 @@ mod tests {
         let since = Instant::now();
         wait("the short sample ends", &mut || !hold.is_holding());
         assert!((0.8..3.0).contains(&since.elapsed().as_secs_f64()));
+        // At double speed the same second takes two of the recording, and a
+        // file that plays to its end is over in half the time.
+        let settings = SettingsDocument {
+            player_speed: "2.0".into(),
+            player_pitch: "1.5".into(),
+            ..SettingsDocument::default()
+        };
+        set_default_rates(preview.options.as_mut().expect("options"), &settings);
+        preview.select_file(Some(recording(folder.path(), "fast.wav", 4)));
+        let hold = preview.pending.as_ref().expect("pending").hold.clone();
+        wait("the fast file is ready", &mut || hold.is_holding());
+        let since = Instant::now();
+        wait("the fast file ends", &mut || !hold.is_holding());
+        assert!((1.0..3.2).contains(&since.elapsed().as_secs_f64()));
+        assert!(!preview.failed());
         // A dead file never touches the music.
         preview.select_file(Some(folder.path().join("missing.mp3")));
         wait("the failure is told", &mut || preview.failed());
+    }
+
+    #[test]
+    fn a_preview_uses_the_default_speed_and_pitch() {
+        let mut options = MpvLaunchOptions::new("mpv");
+        let plain = options.clone();
+        let mut settings = SettingsDocument::default();
+        set_default_rates(&mut options, &settings);
+        assert_eq!(options.initial_audio_filter, None);
+        assert_eq!(options.audio_pitch_correction, plain.audio_pitch_correction);
+        settings.player_speed = "1.07".into();
+        settings.player_pitch = "0.9".into();
+        set_default_rates(&mut options, &settings);
+        let rates = (options.initial_speed, options.initial_pitch);
+        assert_eq!(rates, (1.07, 0.9));
+        assert!(options.initial_audio_filter.is_some());
+        // Rubberband makes the pitch in its own filter.
+        settings.pitch_mode = "Independent pitch - advanced (Rubberband)".into();
+        set_default_rates(&mut options, &settings);
+        assert!((options.initial_pitch - 1.0).abs() < f64::EPSILON);
+        assert!(
+            options
+                .initial_audio_filter
+                .as_ref()
+                .is_some_and(|filter| filter.contains("pitch-scale=0.9000"))
+        );
     }
 
     #[test]

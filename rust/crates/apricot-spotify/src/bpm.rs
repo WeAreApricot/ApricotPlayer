@@ -109,7 +109,7 @@ impl SpotifyBpmAnalyzer {
         let capture = Arc::new(Capture {
             audio: Mutex::new(Vec::new()),
             ready: Condvar::new(),
-            limit: (duration.clamp(0.0, 72.0) * 44_100.0) as usize * 4,
+            limit: (duration.clamp(0.0, 240.0) * 44_100.0) as usize * 4,
         });
         let _entered = self.runtime.enter();
         let sink = capture.clone();
