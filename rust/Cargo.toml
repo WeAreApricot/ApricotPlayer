@@ -3,7 +3,6 @@ resolver = "3"
 exclude = ["vendor"]
 members = [
     "apps/apricot-player",
-    "apps/apricot-youtube-helper",
     "crates/apricot-app",
     "crates/apricot-core",
     "crates/apricot-media",

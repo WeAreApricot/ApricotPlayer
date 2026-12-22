@@ -1,4 +1,4 @@
-//! Runs Python `save_edited_local_file_worker`: mpv renders the edited audio,
+//! Runs Python `save_edited_local_file_worker`: libmpv renders the edited audio,
 //! ffmpeg writes the output, and a replaced original is swapped in only after
 //! the new file is complete.
 
@@ -15,17 +15,17 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// mpv renders the audio chain to a WAV file that ffmpeg then encodes.
-#[derive(Clone, Debug, PartialEq)]
+/// Renders the audio chain to a WAV file. libmpv lives in another crate.
+pub type RenderAudio = Box<dyn Fn(&Path) -> Result<(), String> + Send>;
+
+/// libmpv renders the audio chain to a WAV file that ffmpeg then encodes.
 pub struct LocalEditRender {
-    pub mpv: PathBuf,
-    pub mpv_arguments: Vec<OsString>,
+    pub render: RenderAudio,
     pub pcm: PathBuf,
     pub ffmpeg: PathBuf,
     pub mux_arguments: Vec<OsString>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
 pub struct LocalEditJob {
     /// The file that is played.
     pub source: PathBuf,
@@ -33,9 +33,9 @@ pub struct LocalEditJob {
     pub output: PathBuf,
     /// Where ffmpeg writes. A hidden sibling of the source when it is replaced.
     pub temporary_output: PathBuf,
-    /// Used when both mpv and ffmpeg are available.
+    /// Used when both libmpv and ffmpeg are available.
     pub render: Option<LocalEditRender>,
-    /// ffmpeg alone (Python `local_edit_ffmpeg_args`) when mpv is missing.
+    /// ffmpeg alone (Python `local_edit_ffmpeg_args`) when libmpv is missing.
     pub fallback: Option<(PathBuf, Vec<OsString>)>,
 }
 
@@ -84,9 +84,9 @@ fn run(job: &LocalEditJob) -> Result<(), String> {
 }
 
 fn render_with_mpv(render: &LocalEditRender, output: &Path) -> Result<(), String> {
-    let mpv = run_program(&render.mpv, &render.mpv_arguments)?;
-    if !mpv.success || !non_empty_file(&render.pcm) {
-        return Err(program_error(&mpv, "mpv"));
+    (render.render)(&render.pcm)?;
+    if !non_empty_file(&render.pcm) {
+        return Err("libmpv did not write the edited audio".to_owned());
     }
     let ffmpeg = run_program(&render.ffmpeg, &render.mux_arguments)?;
     if !ffmpeg.success || !non_empty_file(output) {

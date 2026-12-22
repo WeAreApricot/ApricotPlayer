@@ -34,7 +34,7 @@ mod main_menu;
 pub mod my_youtube;
 pub mod playback_features;
 mod player;
-mod player_edit;
+pub mod player_edit;
 mod player_extras;
 mod player_tools;
 pub mod playlist_editor;

@@ -17,11 +17,10 @@ use crate::soundcloud_search::{SoundcloudCollectionSearch, search_soundcloud_col
 use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
 use apricot_media::cookie_errors::{is_age_or_js_playback_error, is_cookie_auth_error};
 use apricot_media::{
-    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeBackend, YoutubeCapability,
-    YoutubeCollectionKind, YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode,
-    YoutubeFormat, YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload,
-    YoutubeRuntime, YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig,
-    YoutubeStreamPreference,
+    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeCapability, YoutubeCollectionKind,
+    YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode, YoutubeFormat,
+    YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload, YoutubeRuntime,
+    YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
 };
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -1363,37 +1362,21 @@ fn collection_kind_accepts(kind: YoutubeCollectionKind, item: MediaKind) -> bool
     }
 }
 
-/// Creates the selected backend lazily. Neither helper nor `yt-dlp` is started
+/// Creates the engine lazily: `yt-dlp` is not started
 /// during application startup.
 ///
 /// # Errors
 ///
 /// Returns an error only when the bounded runtime worker cannot be created.
 pub fn spawn_youtube_runtime(
-    backend: YoutubeBackend,
     components_directory: &Path,
 ) -> Result<YoutubeRuntime, YoutubeRuntimeError> {
-    let executable = match backend {
-        YoutubeBackend::YtDlp => {
-            crate::app_update::preferred_ytdlp_executable(components_directory)
-        }
-        YoutubeBackend::RustyYtdl => components_directory.join(component_executable(backend)),
-    };
-    YoutubeRuntime::spawn(Box::new(move || match backend {
-        YoutubeBackend::YtDlp => YtDlpYoutubeEngine::new(&executable)
+    let executable = crate::app_update::preferred_ytdlp_executable(components_directory);
+    YoutubeRuntime::spawn(Box::new(move || {
+        YtDlpYoutubeEngine::new(&executable)
             .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default())),
-        YoutubeBackend::RustyYtdl => super::YoutubeHelperProcess::start(&executable)
-            .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| YoutubeEngineError::new(error.to_string(), true)),
+            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default()))
     }))
-}
-
-fn component_executable(backend: YoutubeBackend) -> String {
-    crate::executable_name(match backend {
-        YoutubeBackend::YtDlp => "yt-dlp",
-        YoutubeBackend::RustyYtdl => "apricot-youtube-helper",
-    })
 }
 
 fn validate_config(config: &YoutubeSessionConfig) -> Result<(), YtDlpError> {

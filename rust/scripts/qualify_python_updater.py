@@ -99,7 +99,7 @@ def main() -> None:
             downloaded = work / "ApricotPlayer.zip"
             downloaded.hardlink_to(package)
             assert run_update(legacy, downloaded, target, work).returncode == 0
-            for flag in ["--qualification-smoke", "--qualification-youtube-helper", "--qualification-ytdlp", "--qualification-playback"]:
+            for flag in ["--qualification-smoke", "--qualification-ytdlp", "--qualification-playback"]:
                 result = subprocess.run([str(target / "ApricotPlayer.exe"), flag],
                                         env={**os.environ, "TEMP": str(work), "TMP": str(work)},
                                         creationflags=subprocess.CREATE_NO_WINDOW)

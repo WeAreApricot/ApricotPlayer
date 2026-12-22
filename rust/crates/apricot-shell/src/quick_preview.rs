@@ -68,9 +68,8 @@ pub struct Preview {
 impl Preview {
     #[must_use]
     pub fn new(app: &Application, playback: Option<&PlaybackRuntime>) -> Self {
-        let options = apricot_platform::mpv_locations().map(|(exe, library)| {
-            let mut options = MpvLaunchOptions::new(exe);
-            options.library = Some(library);
+        let options = apricot_platform::mpv_library().map(|library| {
+            let mut options = MpvLaunchOptions::new(library);
             options.video_mode = MpvVideoMode::AudioOnly;
             options.initial_playback_state = InitialPlaybackState::Paused;
             options
@@ -396,7 +395,6 @@ pub(crate) fn resolve(
     let preference = YoutubeStreamPreference::PreferAudio;
     service
         .start_resolve(
-            crate::youtube::media_resolve_backend(&item),
             &crate::youtube::components_directory()?,
             config?,
             1,

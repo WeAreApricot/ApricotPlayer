@@ -596,7 +596,8 @@ pub(crate) mod tests {
         let good = [
             member("Contents/Info.plist"),
             member("Contents/MacOS/ApricotPlayer2Beta"),
-            member("Contents/MacOS/components/yt-dlp"),
+            // Empty since 2.3; yt-dlp lives in Resources.
+            member("Contents/MacOS/components/"),
             member("Contents/MacOS/mpv/libmpv.2.dylib"),
         ];
         let entries: Vec<(&str, &[u8])> = good

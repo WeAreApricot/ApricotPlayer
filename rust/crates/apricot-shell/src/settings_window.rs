@@ -742,7 +742,7 @@ impl Shell {
         if !self.application.audio_device_refresh_due() {
             return None;
         }
-        let library = apricot_platform::mpv_locations().map(|(_, library)| library);
+        let library = apricot_platform::mpv_library();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let devices = library

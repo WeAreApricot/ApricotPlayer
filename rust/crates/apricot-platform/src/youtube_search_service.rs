@@ -4,9 +4,8 @@ use std::path::Path;
 
 use apricot_core::MediaItem;
 use apricot_media::{
-    YoutubeBackend, YoutubeCollectionKind, YoutubeCommand, YoutubeFormat, YoutubeResponsePayload,
-    YoutubeRuntime, YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig,
-    YoutubeStreamPreference,
+    YoutubeCollectionKind, YoutubeCommand, YoutubeFormat, YoutubeResponsePayload, YoutubeRuntime,
+    YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
 };
 use thiserror::Error;
 
@@ -62,7 +61,6 @@ enum OperationStage {
 #[derive(Default)]
 pub struct YoutubeSearchService {
     runtime: Option<YoutubeRuntime>,
-    backend: Option<YoutubeBackend>,
     next_runtime_generation: u64,
     pending: Option<PendingOperation>,
     /// The configuration the runtime confirmed last; `None` while one is on
@@ -81,7 +79,6 @@ impl YoutubeSearchService {
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
@@ -90,7 +87,6 @@ impl YoutubeSearchService {
         limit: u32,
     ) -> Result<(), YoutubeSearchServiceError> {
         self.start_operation(
-            backend,
             components_directory,
             config,
             token,
@@ -111,7 +107,6 @@ impl YoutubeSearchService {
     /// Returns an error under the same bounded-runtime conditions as [`Self::start`].
     pub fn start_resolve(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
@@ -119,7 +114,6 @@ impl YoutubeSearchService {
         preference: YoutubeStreamPreference,
     ) -> Result<(), YoutubeSearchServiceError> {
         self.start_operation(
-            backend,
             components_directory,
             config,
             token,
@@ -135,7 +129,6 @@ impl YoutubeSearchService {
     #[allow(clippy::too_many_arguments)]
     pub fn start_collection(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
@@ -144,7 +137,6 @@ impl YoutubeSearchService {
         limit: u32,
     ) -> Result<(), YoutubeSearchServiceError> {
         self.start_operation(
-            backend,
             components_directory,
             config,
             token,
@@ -159,7 +151,6 @@ impl YoutubeSearchService {
     /// Returns an error under the same conditions as [`Self::start`].
     pub fn start_collection_all(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
@@ -167,7 +158,6 @@ impl YoutubeSearchService {
         kind: YoutubeCollectionKind,
     ) -> Result<(), YoutubeSearchServiceError> {
         self.start_operation(
-            backend,
             components_directory,
             config,
             token,
@@ -182,14 +172,12 @@ impl YoutubeSearchService {
     /// Returns an error under the same conditions as [`Self::start`].
     pub fn start_metadata(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
         urls: Vec<String>,
     ) -> Result<(), YoutubeSearchServiceError> {
         self.start_operation(
-            backend,
             components_directory,
             config,
             token,
@@ -199,7 +187,6 @@ impl YoutubeSearchService {
 
     fn start_operation(
         &mut self,
-        backend: YoutubeBackend,
         components_directory: &Path,
         config: YoutubeSessionConfig,
         token: u64,
@@ -208,13 +195,8 @@ impl YoutubeSearchService {
         if self.pending.is_some() {
             return Err(YoutubeSearchServiceError::Busy);
         }
-        if self.backend != Some(backend) {
-            self.runtime = None;
-            self.backend = None;
-        }
         if self.runtime.is_none() {
-            self.runtime = Some(spawn_youtube_runtime(backend, components_directory)?);
-            self.backend = Some(backend);
+            self.runtime = Some(spawn_youtube_runtime(components_directory)?);
             self.configured = None;
         }
         let runtime = self.runtime.as_ref().ok_or(YoutubeRuntimeError::Stopped)?;
@@ -338,10 +320,9 @@ impl YoutubeSearchService {
     }
 
     #[cfg(test)]
-    fn with_runtime(backend: YoutubeBackend, runtime: YoutubeRuntime) -> Self {
+    fn with_runtime(runtime: YoutubeRuntime) -> Self {
         Self {
             runtime: Some(runtime),
-            backend: Some(backend),
             next_runtime_generation: 0,
             pending: None,
             configured: None,
@@ -359,8 +340,8 @@ mod tests {
 
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
     use apricot_media::{
-        YoutubeBackend, YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeResponsePayload,
-        YoutubeRuntime, YoutubeSessionConfig,
+        YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeResponsePayload, YoutubeRuntime,
+        YoutubeSessionConfig,
     };
 
     use super::{YoutubeSearchService, YoutubeSearchServiceUpdate};
@@ -449,10 +430,9 @@ mod tests {
             }))
         }))
         .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
+        let mut service = YoutubeSearchService::with_runtime(runtime);
         service
             .start(
-                YoutubeBackend::YtDlp,
                 Path::new("unused"),
                 YoutubeSessionConfig::default(),
                 7,
@@ -500,7 +480,7 @@ mod tests {
             }))
         }))
         .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
+        let mut service = YoutubeSearchService::with_runtime(runtime);
         let proxy = YoutubeSessionConfig {
             proxy_url: Some("http://proxy.test:8080".to_owned()),
             ..YoutubeSessionConfig::default()
@@ -508,7 +488,6 @@ mod tests {
         let search = |service: &mut YoutubeSearchService, config, token| {
             service
                 .start(
-                    YoutubeBackend::YtDlp,
                     Path::new("unused"),
                     config,
                     token,
@@ -553,10 +532,9 @@ mod tests {
             }))
         }))
         .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
+        let mut service = YoutubeSearchService::with_runtime(runtime);
         service
             .start(
-                YoutubeBackend::YtDlp,
                 Path::new("unused"),
                 YoutubeSessionConfig::default(),
                 9,
@@ -585,10 +563,9 @@ mod tests {
             }))
         }))
         .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
+        let mut service = YoutubeSearchService::with_runtime(runtime);
         let start = |service: &mut YoutubeSearchService, token: u64, query: &str| {
             service.start(
-                YoutubeBackend::YtDlp,
                 Path::new("unused"),
                 YoutubeSessionConfig::default(),
                 token,
@@ -658,10 +635,9 @@ mod tests {
 
         let runtime =
             YoutubeRuntime::spawn(Box::new(|| Ok(Box::new(ResolveEngine)))).expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
+        let mut service = YoutubeSearchService::with_runtime(runtime);
         service
             .start_resolve(
-                YoutubeBackend::YtDlp,
                 Path::new("unused"),
                 YoutubeSessionConfig::default(),
                 41,

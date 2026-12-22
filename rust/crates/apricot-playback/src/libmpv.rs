@@ -1235,6 +1235,101 @@ pub fn probe_audio_output_devices(
     }
 }
 
+/// Plays `source` without an audio device into the PCM WAV file `output`, as
+/// fast as it decodes, with the given libmpv options (speed, pitch, filters).
+///
+/// # Errors
+///
+/// Returns the errors libmpv logged, or why it could not render the file.
+pub fn render_audio_file(
+    library: &Path,
+    source: &Path,
+    options: &[(&str, String)],
+    output: &Path,
+) -> Result<(), PlaybackError> {
+    // SAFETY: The renderer owns its client handle and destroys it before
+    // returning, which also completes the WAV file.
+    unsafe {
+        let api = MpvApi::load(library)?;
+        let handle = (api.create)();
+        if handle.is_null() {
+            return Err(PlaybackError::Operation(
+                "libmpv could not create a player instance".to_owned(),
+            ));
+        }
+        let result = render_file(&api, handle, source, options, output);
+        (api.terminate_destroy)(handle);
+        result
+    }
+}
+
+unsafe fn render_file(
+    api: &MpvApi,
+    handle: *mut MpvHandle,
+    source: &Path,
+    options: &[(&str, String)],
+    output: &Path,
+) -> Result<(), PlaybackError> {
+    for (name, value) in [
+        ("config", "no"),
+        ("terminal", "no"),
+        ("idle", "yes"),
+        ("vid", "no"),
+        ("sid", "no"),
+        ("ao", "pcm"),
+        ("ao-pcm-file", &*output.to_string_lossy()),
+    ] {
+        api.set_option(handle, name, value)?;
+    }
+    for (name, value) in options {
+        api.set_option(handle, name, value)?;
+    }
+    api.check((api.initialize)(handle), "libmpv initialization failed")?;
+    let level = c_string("error", "libmpv log level")?;
+    api.check(
+        (api.request_log_messages)(handle, level.as_ptr()),
+        "could not read the libmpv log",
+    )?;
+    api.run_command(
+        handle,
+        &["loadfile".to_owned(), source.to_string_lossy().into_owned()],
+    )?;
+    let mut log = String::new();
+    loop {
+        let event = (api.wait_event)(handle, -1.0);
+        if event.is_null() {
+            return Err(PlaybackError::InvalidData(
+                "libmpv returned a null event".to_owned(),
+            ));
+        }
+        let failure = match (*event).event_id {
+            MPV_EVENT_LOG_MESSAGE if !(*event).data.is_null() => {
+                let message = &*(*event).data.cast::<MpvEventLogMessage>();
+                if !message.text.is_null() {
+                    log.push_str(&CStr::from_ptr(message.text).to_string_lossy());
+                }
+                continue;
+            }
+            MPV_EVENT_END_FILE if !(*event).data.is_null() => {
+                let end = &*(*event).data.cast::<MpvEventEndFile>();
+                match end.reason {
+                    MPV_END_FILE_REASON_EOF => return Ok(()),
+                    MPV_END_FILE_REASON_ERROR => api.error_detail(end.error),
+                    _ => "libmpv stopped before the end of the file".to_owned(),
+                }
+            }
+            MPV_EVENT_SHUTDOWN => "libmpv shut down while it rendered the file".to_owned(),
+            _ => continue,
+        };
+        let log = log.trim();
+        return Err(PlaybackError::Operation(if log.is_empty() {
+            failure
+        } else {
+            log.to_owned()
+        }));
+    }
+}
+
 unsafe fn probe_devices(
     api: &MpvApi,
     handle: *mut MpvHandle,
@@ -1952,6 +2047,53 @@ mod tests {
             devices.first().map(|device| device.name.as_str()),
             Some("auto")
         );
+    }
+
+    #[test]
+    #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
+    fn real_libmpv_renders_speed_and_filters_into_a_wav_file() {
+        let folder = tempfile::tempdir().expect("folder");
+        let source = folder.path().join("zvok č.wav");
+        assert!(
+            std::process::Command::new(
+                std::env::var_os("APRICOT_TEST_FFMPEG").expect("ffmpeg path")
+            )
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=4"
+            ])
+            .args(["-ac", "2", "-ar", "44100"])
+            .arg(&source)
+            .status()
+            .expect("ffmpeg")
+            .success()
+        );
+        let library = library_path(&MpvLaunchOptions::new(std::path::PathBuf::from(
+            std::env::var_os("APRICOT_TEST_MPV").expect("mpv path"),
+        )));
+        let options = [
+            ("speed", "2.000000".to_owned()),
+            ("audio-pitch-correction", "yes".to_owned()),
+            (
+                "af",
+                "@apricot_speed:rubberband,@apricot_eq:lavfi=[equalizer=f=1000:t=q:w=2:g=-3.0]"
+                    .to_owned(),
+            ),
+        ];
+        let output = folder.path().join("urejeno č.wav");
+        super::render_audio_file(&library, &source, &options, &output).expect("render");
+        let bytes = std::fs::read(&output).expect("rendered file");
+        let written = u32::from_le_bytes(bytes[4..8].try_into().expect("RIFF size"));
+        assert_eq!(written as usize + 8, bytes.len(), "finished WAV header");
+        let bytes_per_second = u32::from_le_bytes(bytes[28..32].try_into().expect("byte rate"));
+        let seconds = f64::from(written) / f64::from(bytes_per_second);
+        assert!((seconds - 2.0).abs() < 0.1, "{seconds} seconds");
+        let missing = folder.path().join("missing.wav");
+        assert!(super::render_audio_file(&library, &missing, &options, &output).is_err());
     }
 
     #[test]

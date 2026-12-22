@@ -58,6 +58,10 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "ApricotPlayer.exe"; Flags: 
 #endif
 
 [InstallDelete]
+; Programs that earlier versions carried and nothing uses any more.
+Type: files; Name: "{app}\components\apricot-youtube-helper.exe"
+Type: files; Name: "{app}\mpv\mpv.exe"
+Type: files; Name: "{app}\mpv\d3dcompiler_43.dll"
 Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{userdesktop}\ApricotPlayer.lnk"
 Type: files; Name: "{userdesktop}\apricotplayer.lnk"

@@ -11,7 +11,7 @@ use apricot_app::{
     listening::{self, Preferences, Rule},
 };
 use apricot_core::{MediaItem, MediaSource, TranslationCatalog};
-use apricot_media::{YoutubeBackend, YoutubeSearchKind, YoutubeSessionConfig};
+use apricot_media::{YoutubeSearchKind, YoutubeSessionConfig};
 use apricot_platform::{
     YoutubeSearchService, YoutubeSearchServiceUpdate,
     radio::{RadioCategory, RadioClient, RadioFilters, RadioRequest},
@@ -108,7 +108,7 @@ impl Job {
             let path = crate::youtube::components_directory().ok_or_else(String::new)?;
             let mut service = YoutubeSearchService::default();
             service
-                .start(YoutubeBackend::YtDlp, &path, config, 1, query, kind, 25)
+                .start(&path, config, 1, query, kind, 25)
                 .map_err(|e| e.to_string())?;
             let start = Instant::now();
             while !cancel.load(Ordering::Acquire) && start.elapsed() < Duration::from_secs(60) {

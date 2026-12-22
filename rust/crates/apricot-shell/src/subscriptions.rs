@@ -10,7 +10,6 @@ use apricot_app::{
     SubscriptionRemoveOutcome, YoutubeCollectionKind,
 };
 use apricot_core::{MediaItem, Route, RouteFrame};
-use apricot_media::YoutubeBackend;
 use apricot_platform::{YoutubeSearchService, YoutubeSearchServiceUpdate};
 
 use crate::podcasts::format_timestamp;
@@ -773,7 +772,6 @@ impl Shell {
                     .subscriptions
                     .search
                     .start_collection(
-                        YoutubeBackend::YtDlp,
                         &components,
                         config,
                         token,

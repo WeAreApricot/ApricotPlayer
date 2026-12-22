@@ -49,8 +49,8 @@ use apricot_core::{
     },
 };
 use apricot_media::{
-    PodcastDirectoryItem, YoutubeBackend, YoutubeFormat, YoutubeSessionConfig,
-    YoutubeStreamPreference, select_youtube_playback_formats,
+    PodcastDirectoryItem, YoutubeFormat, YoutubeSessionConfig, YoutubeStreamPreference,
+    select_youtube_playback_formats,
 };
 use apricot_platform::{
     DownloadEvent, DownloadMode, DownloadOptions, DownloadPhase, DownloadRequest,
@@ -4470,7 +4470,6 @@ unsafe fn load_all_youtube_collection(
     };
     let config = youtube_session_config(state);
     match state.youtube_search.start_collection_all(
-        collection_backend(YOUTUBE_BACKEND, kind),
         &components,
         config,
         token,
@@ -4516,14 +4515,12 @@ unsafe fn play_youtube_playlist(window: HWND, item: &apricot_core::MediaItem, sh
     };
     state.next_youtube_operation_token = state.next_youtube_operation_token.wrapping_add(1).max(1);
     let token = state.next_youtube_operation_token;
-    let backend = collection_backend(YOUTUBE_BACKEND, YoutubeCollectionKind::PlaylistVideos);
     let Some(components) = application_directory().map(|path| path.join("components")) else {
         show_error_message(window, "Application path is unavailable");
         return;
     };
     let config = youtube_session_config(state);
     match state.youtube_search.start_collection_all(
-        backend,
         &components,
         config,
         token,
@@ -4874,7 +4871,6 @@ unsafe fn start_youtube_resolve_with_options(
     }
     state.next_youtube_operation_token = state.next_youtube_operation_token.wrapping_add(1).max(1);
     let token = state.next_youtube_operation_token;
-    let backend = media_resolve_backend(item, YOUTUBE_BACKEND.setting_value());
     let Some(components) = application_directory().map(|path| path.join("components")) else {
         report_youtube_resolve_start_error(
             window,
@@ -4889,7 +4885,7 @@ unsafe fn start_youtube_resolve_with_options(
     let config = youtube_session_config(state);
     match state
         .youtube_search
-        .start_resolve(backend, &components, config, token, url, preference)
+        .start_resolve(&components, config, token, url, preference)
     {
         Ok(()) => {
             let pending = PendingYoutubeResolve {
@@ -5014,7 +5010,6 @@ unsafe fn schedule_stream_prefetch(window: HWND, state: &mut WindowState) {
                 | apricot_core::MediaSource::Soundcloud
                 | apricot_core::MediaSource::Direct
         )
-        || media_resolve_backend(&item, YOUTUBE_BACKEND.setting_value()) != YoutubeBackend::YtDlp
     {
         return;
     }
@@ -5096,20 +5091,6 @@ unsafe fn finish_stream_prefetches(window: HWND) {
                 .map(|format| format.url.clone()),
         };
         stream_cache(state).insert(&result.key, &stream, minutes, unix_now());
-    }
-}
-
-fn media_resolve_backend(
-    item: &apricot_core::MediaItem,
-    configured_backend: &str,
-) -> YoutubeBackend {
-    if item.source == apricot_core::MediaSource::Soundcloud
-        || (item.source == apricot_core::MediaSource::Direct
-            && item.youtube_url_at_timestamp(0.0).is_none())
-    {
-        YoutubeBackend::YtDlp
-    } else {
-        YoutubeBackend::from_setting_value(configured_backend)
     }
 }
 
@@ -8155,14 +8136,12 @@ unsafe fn start_next_subscription_check(window: HWND) {
             if let Some(pending) = state.pending_subscription_check.as_mut() {
                 pending.current = Some((token, url.clone(), title));
             }
-            let backend = collection_backend(YOUTUBE_BACKEND, YoutubeCollectionKind::ChannelVideos);
             match application_directory().map(|path| path.join("components")) {
                 Some(components) => {
                     let config = youtube_session_config(state);
                     state
                         .youtube_subscriptions
                         .start_collection(
-                            backend,
                             &components,
                             config,
                             token,
@@ -10824,7 +10803,6 @@ unsafe fn start_youtube_work(window: HWND, work: SearchWork) {
     let Some(state) = state_mut(window) else {
         return;
     };
-    let backend = YOUTUBE_BACKEND;
     let generation = work.generation;
     let query = work.query.clone();
     let kind = work.kind;
@@ -10838,7 +10816,7 @@ unsafe fn start_youtube_work(window: HWND, work: SearchWork) {
     let config = youtube_session_config(state);
     match state
         .youtube_search
-        .start(backend, &components, config, generation, query, kind, limit)
+        .start(&components, config, generation, query, kind, limit)
     {
         Ok(()) => {
             let _ = SetTimer(
@@ -10935,7 +10913,6 @@ unsafe fn start_public_trending_work(window: HWND) {
     };
     let config = youtube_session_config(state);
     let start_result = state.youtube_search.start_collection(
-        YoutubeBackend::YtDlp,
         &components,
         config,
         pending.work.generation,
@@ -10967,7 +10944,6 @@ unsafe fn start_youtube_collection_work(window: HWND, work: YoutubeCollectionWor
     let Some(state) = state_mut(window) else {
         return;
     };
-    let backend = collection_backend(YOUTUBE_BACKEND, work.kind);
     let Some(components) = application_directory().map(|directory| directory.join("components"))
     else {
         report_youtube_collection_start_error(
@@ -10980,7 +10956,6 @@ unsafe fn start_youtube_collection_work(window: HWND, work: YoutubeCollectionWor
     };
     let config = youtube_session_config(state);
     match state.youtube_search.start_collection(
-        backend,
         &components,
         config,
         work.generation,
@@ -11030,18 +11005,6 @@ unsafe fn report_youtube_collection_start_error(
     set_status(state, message, true);
     show_error_message(window, message);
     let _ = SetFocus(Some(active_primary_control(state)));
-}
-
-/// Python always uses yt-dlp. The Rusty YTDL helper path stays in the code but
-/// is no longer selectable in Settings.
-const YOUTUBE_BACKEND: YoutubeBackend = YoutubeBackend::YtDlp;
-
-fn collection_backend(selected: YoutubeBackend, kind: YoutubeCollectionKind) -> YoutubeBackend {
-    if selected == YoutubeBackend::RustyYtdl && kind != YoutubeCollectionKind::PlaylistVideos {
-        YoutubeBackend::YtDlp
-    } else {
-        selected
-    }
 }
 
 unsafe fn poll_youtube_runtime(window: HWND) {
@@ -12186,11 +12149,10 @@ unsafe fn start_result_metadata_hydration(window: HWND) {
     let Some(components) = application_directory().map(|path| path.join("components")) else {
         return;
     };
-    let backend = YOUTUBE_BACKEND;
     let config = youtube_session_config(state);
     if state
         .youtube_metadata
-        .start_metadata(backend, &components, config, token, urls.clone())
+        .start_metadata(&components, config, token, urls.clone())
         .is_ok()
     {
         state.hydrated_youtube_urls.extend(urls);
@@ -13337,12 +13299,7 @@ fn playback_launch_options(
     state: &WindowState,
     start_position_seconds: Option<f64>,
 ) -> Option<MpvLaunchOptions> {
-    let directory = application_directory()?;
-    let executable = directory.join("mpv").join("mpv.exe");
-    let library = directory.join("mpv").join("libmpv-2.dll");
-    if !executable.is_file() || !library.is_file() {
-        return None;
-    }
+    let library = apricot_platform::mpv_library()?;
     let settings = state.application.settings();
     let session = state.application.player_session();
     let audio = session.audio()?;
@@ -13350,8 +13307,7 @@ fn playback_launch_options(
         .enabled_toggles()
         .contains(&SessionToggle::VolumeBoost)
         || audio.volume > 100.0;
-    let mut options = MpvLaunchOptions::new(executable);
-    options.library = Some(library);
+    let mut options = MpvLaunchOptions::new(library);
     options.video_mode = MpvVideoMode::Embedded(state.video_host.0 as isize);
     options.initial_volume = audio.volume;
     options.volume_max = if boosted { 300 } else { 100 };
@@ -13395,10 +13351,7 @@ unsafe fn copy_diagnostic_report(window: HWND) {
         return;
     }
     let directory = application_directory();
-    let mpv_library = directory
-        .as_ref()
-        .map(|directory| directory.join("mpv").join("libmpv-2.dll"))
-        .filter(|path| path.is_file());
+    let mpv_library = apricot_platform::mpv_library();
     let ffmpeg = apricot_platform::ffmpeg_executable(
         &state.application.settings().ffmpeg_location,
         directory.as_deref(),
@@ -16790,40 +16743,10 @@ unsafe fn save_edited_local_file(window: HWND, replace_original: bool) {
     let Some(audio) = state.application.local_edit_audio() else {
         return;
     };
-    let output = apricot_app::local_edit::edited_output_path(&source, replace_original);
-    let temporary_output = if replace_original {
-        apricot_app::local_edit::temporary_conversion_path(&output)
-    } else {
-        output.clone()
-    };
-    let directory = application_directory();
-    let mpv = directory
-        .as_ref()
-        .map(|directory| directory.join("mpv").join("mpv.exe"))
-        .filter(|path| path.is_file());
     let ffmpeg = apricot_platform::ffmpeg_executable(
         &state.application.settings().ffmpeg_location,
-        directory.as_deref(),
+        application_directory().as_deref(),
     );
-    let render = mpv.zip(ffmpeg.clone()).map(|(mpv, ffmpeg)| {
-        let pcm = apricot_app::local_edit::pcm_render_path(&temporary_output);
-        apricot_platform::LocalEditRender {
-            mpv,
-            mpv_arguments: audio.mpv_render_arguments(&source, &pcm),
-            ffmpeg,
-            mux_arguments: audio.mux_arguments(&source, &pcm, &temporary_output),
-            pcm,
-        }
-    });
-    let fallback =
-        ffmpeg.map(|ffmpeg| (ffmpeg, audio.ffmpeg_arguments(&source, &temporary_output)));
-    let job = apricot_platform::LocalEditJob {
-        source,
-        output,
-        temporary_output,
-        render,
-        fallback,
-    };
     let message = catalog_text(&state.application, "edit_save_started");
     set_status(state, &message, true);
     if replace_original {
@@ -16831,10 +16754,8 @@ unsafe fn save_edited_local_file(window: HWND, replace_original: bool) {
         // player page open.
         close_player_runtime(window, state);
     }
-    let (sender, receiver) = mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let _ = sender.send(apricot_platform::save_local_edit(&job));
-    });
+    let receiver =
+        apricot_shell::player_edit::start_edited_save(source, audio, replace_original, ffmpeg);
     state.pending_edit_saves.push(PendingEditSave {
         replace_original,
         receiver,
@@ -19878,8 +19799,7 @@ unsafe fn show_output_devices(window: HWND) {
 /// a failed probe reports no devices.
 pub(crate) fn spawn_audio_device_probe() -> Receiver<Vec<apricot_playback::AudioOutputDevice>> {
     let (sender, receiver) = std::sync::mpsc::channel();
-    let library =
-        application_directory().map(|directory| directory.join("mpv").join("libmpv-2.dll"));
+    let library = apricot_platform::mpv_library();
     std::thread::spawn(move || {
         let devices = library
             .and_then(|library| {
@@ -20984,9 +20904,8 @@ mod tests {
         MainView, SEARCH_PROVIDER_KEYS, collection_download_url, copy_wide_array,
         details_text_navigation_key, direct_link_with_scheme, download_folder_for_item,
         download_progress_presentation, item_needs_youtube_metadata,
-        main_menu_last_activated_index, main_menu_preserved_index, media_resolve_backend,
-        resolved_playback_item, safe_path_component, search_type_definitions,
-        user_playlist_download_folder,
+        main_menu_last_activated_index, main_menu_preserved_index, resolved_playback_item,
+        safe_path_component, search_type_definitions, user_playlist_download_folder,
     };
     use super::{clip_http_headers, clip_video_extension};
     use apricot_app::{
@@ -20994,7 +20913,7 @@ mod tests {
         context_menu,
     };
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource, action::ActionScope};
-    use apricot_media::{YoutubeBackend, YoutubeSearchKind};
+    use apricot_media::YoutubeSearchKind;
     use apricot_storage::SettingsDocument;
 
     #[test]
@@ -21285,28 +21204,6 @@ mod tests {
             entries
                 .iter()
                 .any(|entry| entry.label() == catalog.text("download_user_playlist"))
-        );
-    }
-
-    #[test]
-    fn generic_direct_links_use_ytdlp_but_youtube_links_honor_the_setting() {
-        let generic = MediaItem::from_direct_link("https://media.example/song.mp3")
-            .expect("generic direct link");
-        assert_eq!(generic.source, MediaSource::Direct);
-        assert_eq!(
-            media_resolve_backend(&generic, "rusty_ytdl"),
-            YoutubeBackend::YtDlp
-        );
-
-        let youtube = MediaItem::from_direct_link("https://youtu.be/dQw4w9WgXcQ")
-            .expect("YouTube direct link");
-        assert_eq!(
-            media_resolve_backend(&youtube, "rusty_ytdl"),
-            YoutubeBackend::RustyYtdl
-        );
-        assert_eq!(
-            media_resolve_backend(&youtube, "yt_dlp"),
-            YoutubeBackend::YtDlp
         );
     }
 

@@ -411,7 +411,7 @@ impl Shell {
         ui: &dyn ShellUi,
         start_position_seconds: Option<f64>,
     ) -> Option<MpvLaunchOptions> {
-        let (executable, library) = apricot_platform::mpv_locations()?;
+        let library = apricot_platform::mpv_library()?;
         let settings = self.application.settings();
         let session = self.application.player_session();
         let audio = session.audio()?;
@@ -419,8 +419,7 @@ impl Shell {
             .enabled_toggles()
             .contains(&SessionToggle::VolumeBoost)
             || audio.volume > 100.0;
-        let mut options = MpvLaunchOptions::new(executable);
-        options.library = Some(library);
+        let mut options = MpvLaunchOptions::new(library);
         options.video_mode = ui.video_mode();
         options.initial_volume = audio.volume;
         options.volume_max = if boosted { 300 } else { 100 };

@@ -7,7 +7,10 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
-use apricot_app::PlaybackPhase;
+use apricot_app::{
+    PlaybackPhase,
+    local_edit::{self, LocalEditAudio},
+};
 
 use crate::{Shell, ShellUi, format_duration};
 
@@ -20,6 +23,56 @@ struct PendingEditSave {
 #[derive(Default)]
 pub(crate) struct EditSaves {
     pending: Vec<PendingEditSave>,
+}
+
+/// Renders the player's speed, pitch and equalizer into a copy of `source`
+/// ("name - edited") or over it (Python `save_edited_local_file`). The result
+/// arrives from a worker.
+#[must_use]
+pub fn start_edited_save(
+    source: PathBuf,
+    audio: LocalEditAudio,
+    replace_original: bool,
+    ffmpeg: Option<PathBuf>,
+) -> Receiver<Result<PathBuf, String>> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let output = local_edit::edited_output_path(&source, replace_original);
+        let temporary_output = if replace_original {
+            local_edit::temporary_conversion_path(&output)
+        } else {
+            output.clone()
+        };
+        let render =
+            apricot_platform::mpv_library()
+                .zip(ffmpeg.clone())
+                .map(|(library, ffmpeg)| {
+                    let pcm = local_edit::pcm_render_path(&temporary_output);
+                    let options = audio.render_options();
+                    let played = source.clone();
+                    apricot_platform::LocalEditRender {
+                        render: Box::new(move |pcm| {
+                            apricot_playback::render_audio_file(&library, &played, &options, pcm)
+                                .map_err(|error| error.to_string())
+                        }),
+                        ffmpeg,
+                        mux_arguments: audio.mux_arguments(&source, &pcm, &temporary_output),
+                        pcm,
+                    }
+                });
+        let fallback =
+            ffmpeg.map(|ffmpeg| (ffmpeg, audio.ffmpeg_arguments(&source, &temporary_output)));
+        let _ = sender.send(apricot_platform::save_local_edit(
+            &apricot_platform::LocalEditJob {
+                source,
+                output,
+                temporary_output,
+                render,
+                fallback,
+            },
+        ));
+    });
+    receiver
 }
 
 impl Shell {
@@ -65,48 +118,17 @@ impl Shell {
         let Some(audio) = self.application.local_edit_audio() else {
             return;
         };
-        let output = apricot_app::local_edit::edited_output_path(&source, replace_original);
-        let temporary_output = if replace_original {
-            apricot_app::local_edit::temporary_conversion_path(&output)
-        } else {
-            output.clone()
-        };
-        let mpv = apricot_platform::mpv_locations()
-            .map(|(executable, _)| executable)
-            .filter(|path| path.is_file());
         let ffmpeg = apricot_platform::ffmpeg_executable(
             &self.application.settings().ffmpeg_location,
             crate::player_tools::application_directory().as_deref(),
         );
-        let render = mpv.zip(ffmpeg.clone()).map(|(mpv, ffmpeg)| {
-            let pcm = apricot_app::local_edit::pcm_render_path(&temporary_output);
-            apricot_platform::LocalEditRender {
-                mpv,
-                mpv_arguments: audio.mpv_render_arguments(&source, &pcm),
-                ffmpeg,
-                mux_arguments: audio.mux_arguments(&source, &pcm, &temporary_output),
-                pcm,
-            }
-        });
-        let fallback =
-            ffmpeg.map(|ffmpeg| (ffmpeg, audio.ffmpeg_arguments(&source, &temporary_output)));
-        let job = apricot_platform::LocalEditJob {
-            source,
-            output,
-            temporary_output,
-            render,
-            fallback,
-        };
         ui.set_status(&self.text("edit_save_started"), true);
         if replace_original {
             // Python `stop_player(silent=True)` releases the file and keeps
             // the player page open.
             self.close_player_runtime(ui);
         }
-        let (sender, receiver) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let _ = sender.send(apricot_platform::save_local_edit(&job));
-        });
+        let receiver = start_edited_save(source, audio, replace_original, ffmpeg);
         self.edit_saves.pending.push(PendingEditSave {
             replace_original,
             receiver,

@@ -21,10 +21,8 @@ pub use podcast_opml::{MAX_OPML_BYTES, OpmlFeed, OpmlParseError, parse_opml, wri
 pub use xml_text::{XmlTextError, decode_xml};
 
 pub use youtube_protocol::{
-    MAX_YOUTUBE_MESSAGE_BYTES, MAX_YOUTUBE_METADATA_ITEMS, RUSTY_YTDL_REVISION,
-    YOUTUBE_HELPER_PROTOCOL_VERSION, YoutubeAccountFeed, YoutubeBackend, YoutubeCapability,
-    YoutubeCollectionKind, YoutubeCommand, YoutubeErrorCode, YoutubeFormat, YoutubeFormatTracks,
-    YoutubeFormatTransport, YoutubeHelperError, YoutubeRequest, YoutubeResponse,
+    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeCapability, YoutubeCollectionKind,
+    YoutubeCommand, YoutubeErrorCode, YoutubeFormat, YoutubeFormatTracks, YoutubeFormatTransport,
     YoutubeResponsePayload, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
     select_youtube_playback_formats,
 };

@@ -25,7 +25,7 @@ pub use equalizer::{
     clipping_headroom_db, equalizer_band_width, equalizer_filter_graph, equalizer_filters,
     protected_volume, tagged_equalizer_filter,
 };
-pub use libmpv::{LibMpvEngine, probe_audio_output_devices};
+pub use libmpv::{LibMpvEngine, probe_audio_output_devices, render_audio_file};
 pub use options::{
     InitialPlaybackState, MpvCacheConfig, MpvLaunchOptions, MpvVideoMode,
     PlaybackTransitionOptions, RepeatMode,
