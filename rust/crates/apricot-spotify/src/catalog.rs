@@ -1803,6 +1803,13 @@ pub fn remember_shown_songs(context: &str, rows: &[CatalogItem]) {
     }
 }
 
+/// The list `context` plays in its own order again.
+pub fn forget_shown_songs(context: &str) {
+    if let Ok(mut lists) = SHOWN_SONGS.lock() {
+        lists.remove(context);
+    }
+}
+
 /// The songs of `context` as the user saw them, from its start.
 pub(crate) fn shown_songs(context: &str) -> Option<Vec<librespot_connect::ShownTrack>> {
     Some(SHOWN_SONGS.lock().ok()?.get(context)?.to_vec())

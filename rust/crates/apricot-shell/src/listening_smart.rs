@@ -152,7 +152,7 @@ impl SmartRows {
         } else {
             let sections = known_file_sections(item).unwrap_or_default();
             let named =
-                listening::known_tempo(item, true).or_else(|| listening::known_tempo(item, false));
+                listening::known_tempo(item, false).or_else(|| listening::known_tempo(item, true));
             let tempo = other_tempo(&sections, named, now);
             if let Some(tempo) = tempo {
                 chosen.keep(&key, tempo)?;

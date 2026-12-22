@@ -285,7 +285,10 @@ async fn whole_list(
         return Ok(collection);
     }
     log::info!("a list changed while it loaded, once more");
-    Ok(all_pages(&api, &session, &list).await?.0)
+    match all_pages(&api, &session, &list).await? {
+        (collection, false) => Ok(collection),
+        _ => Err("the list keeps changing".into()),
+    }
 }
 
 /// The pages after the first load a few at a time. `true` when the length of
@@ -409,12 +412,17 @@ pub struct MeasuringCost {
 
 impl SpotifyService {
     /// Whether to ask before a list of `songs` is sorted by tempo. The rows
-    /// that are loaded tell how many of all are measured already.
+    /// that are loaded tell how many of all are measured already; the others
+    /// cannot all be when fewer songs were ever measured.
     #[must_use]
     pub fn measuring_cost(&self, songs: u64, rows: &[CatalogItem]) -> Option<MeasuringCost> {
         let loaded = rows.len() as u64;
         let unmeasured = self.unmeasured(rows.iter().map(|row| row.uri.as_str()));
-        cost((songs * unmeasured).checked_div(loaded).unwrap_or(songs))
+        if loaded >= songs {
+            return cost(unmeasured);
+        }
+        let likely = (songs * unmeasured).checked_div(loaded).unwrap_or(songs);
+        cost(likely.max(songs.saturating_sub(self.measured_count())))
     }
 
     /// The same for songs that are all known.

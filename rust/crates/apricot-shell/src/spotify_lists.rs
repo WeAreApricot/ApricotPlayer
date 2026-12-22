@@ -325,7 +325,8 @@ impl Frame {
         let before = self.items.len();
         self.items.retain(keep);
         let removed = before - self.items.len();
-        if removed > 0 {
+        // A list that is being sorted may have read the removed song.
+        if removed > 0 || self.sorting.is_some() {
             self.next_offset = self
                 .next_offset
                 .map(|offset| offset.saturating_sub(removed as u64));
@@ -840,18 +841,21 @@ impl Shell {
         let Some(order) = choice.and_then(|index| SongOrder::ALL.get(index).copied()) else {
             return;
         };
-        if order == SongOrder::Original {
-            if before != order {
-                self.browse_sort_original(ui);
-            }
-            return;
-        }
         // The answer may have come while the dialog was open.
         let Some(frame) = self.browse_top() else {
             return;
         };
         let running = frame.sorting.as_ref().map(|sorting| sorting.order);
         if frame.source != source || running == Some(order) {
+            return;
+        }
+        // Before its rows are known, nobody can say what measuring the list
+        // costs: it opens in its own order first.
+        let unknown = order.by_tempo() && !before.by_tempo() && frame.items.is_empty();
+        if order == SongOrder::Original || unknown {
+            if before != SongOrder::Original {
+                self.browse_sort_original(ui);
+            }
             return;
         }
         let rows = frame.items.len() as u64;
@@ -930,14 +934,19 @@ impl Shell {
         }
         let selected = self.shown_song(ui, top);
         let frame = &mut self.spotify.browse.frames[top];
-        frame.sorting = None;
-        frame.loading = None;
-        frame.refresh = None;
-        frame.error = None;
+        // A page of the list in its own order may be on its way already.
+        if frame.sorting.take().is_some() || frame.order != SongOrder::Original {
+            frame.loading = None;
+            frame.refresh = None;
+            frame.error = None;
+        }
         if frame.order != SongOrder::Original {
             frame.order = SongOrder::Original;
             if frame.items.is_empty() {
                 frame.loaded = false;
+                if let Some(context) = self.shown_context(top) {
+                    apricot_spotify::catalog::forget_shown_songs(&context);
+                }
                 self.browse_request(0);
             } else {
                 apricot_spotify::sorted_lists::restore_order(&mut frame.items, &frame.original);
