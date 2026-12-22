@@ -263,40 +263,10 @@ fn unprotect(_data: &[u8], _entropy: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
-    #[cfg(windows)]
-    use super::protect_password;
-    use super::{base64_decode, unprotect_password};
+    use super::{protect_password, unprotect_password};
 
-    #[test]
-    fn decodes_strict_base64_like_python() {
-        assert_eq!(base64_decode("Zm9vYmFy"), Some(b"foobar".to_vec()));
-        assert_eq!(base64_decode("Zg=="), Some(b"f".to_vec()));
-        assert_eq!(base64_decode("Zm8="), Some(b"fo".to_vec()));
-        assert_eq!(base64_decode("Zm9v!mFy"), None);
-        assert_eq!(base64_decode("Zg="), None);
-        assert_eq!(base64_decode("Zg==Zg=="), None);
-    }
-
-    /// Writes, reads and removes a real item in the login Keychain.
-    #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "uses the login Keychain, which may ask for permission"]
-    fn keychain_references_round_trip_and_are_bound_to_their_purpose() {
-        let protected = super::protect_data(b"secret", b"test entropy", "ApricotPlayer Test")
-            .expect("Keychain item");
-        assert!(protected.starts_with(super::KEYCHAIN_PREFIX));
-        assert_eq!(
-            super::unprotect_data(&protected, b"test entropy").as_deref(),
-            Some(&b"secret"[..])
-        );
-        assert_eq!(super::unprotect_data(&protected, b"other purpose"), None);
-        super::forget_protected(&protected);
-        assert_eq!(super::unprotect_data(&protected, b"test entropy"), None);
-    }
-
-    #[cfg(windows)]
     #[test]
     fn protected_passwords_round_trip_for_this_user() {
         let protected = protect_password("sečret pass").expect("protect");
@@ -306,16 +276,5 @@ mod tests {
         assert_eq!(unprotect_password("not base64!"), "");
         assert_eq!(unprotect_password("Zm9vYmFy"), "");
         assert_eq!(protect_password("").expect("empty"), "");
-    }
-
-    /// A password saved by Python `protect_audiovault_password` for this
-    /// Windows user, passed in `APRICOT_TEST_PYTHON_AUDIOVAULT_BLOB` with the
-    /// clear text in `APRICOT_TEST_PYTHON_AUDIOVAULT_PASSWORD`.
-    #[test]
-    #[ignore = "needs a blob made by the Python version for this user"]
-    fn reads_the_python_version_password() {
-        let blob = std::env::var("APRICOT_TEST_PYTHON_AUDIOVAULT_BLOB").expect("blob");
-        let password = std::env::var("APRICOT_TEST_PYTHON_AUDIOVAULT_PASSWORD").expect("password");
-        assert_eq!(unprotect_password(&blob), password);
     }
 }

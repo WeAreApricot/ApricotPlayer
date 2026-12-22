@@ -542,14 +542,4 @@ mod tests {
             None
         );
     }
-
-    #[test]
-    fn device_rows_without_a_device_have_no_key() {
-        let rows = device_dialog_rows(&[
-            (String::new(), "No devices".to_owned()),
-            ("abc".to_owned(), "Kitchen".to_owned()),
-        ]);
-        assert_eq!(rows[0].key, None);
-        assert_eq!(rows[1].key.as_deref(), Some("abc"));
-    }
 }

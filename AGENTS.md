@@ -53,6 +53,7 @@ Prioritete po vrstnem redu:
 - `rust/vendor/`: prilagojeni LibreSpot. Vsako spremembo opiši v pripadajoči datoteki `APRICOT-PATCH.md` ali `LISTENING-PATCH.md`.
 - `apricot/locales/`: prevodi, ki jih Rust vgradi v program. Zato te mape ne briši skupaj s Pythonom.
 - `apricot/__init__.py`: številka različice, ki mora biti enaka kot v `rust/Cargo.toml`.
+- Kode za poskuse in enkratnih skript ne puščaj v repozitoriju, ko je delo končano.
 - `docs/DECISIONS.md` in `docs/BACKLOG.md`: trajne odločitve in potrjeno prihodnje delo. Drugi dokumenti so večinoma zgodovinski. Če se razlikujejo, veljajo trenutna koda, Git zgodovina, `CHANGELOG.md` in zadnje release notes.
 
 ## Pravila dela
@@ -84,13 +85,14 @@ Preverjanje prilagodi tveganju spremembe. V mapi `rust`, enako na obeh sistemih:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo test -p librespot-connect --locked
+cargo test --locked -p librespot-core -p librespot-playback -p librespot-connect
 git diff --check
 ```
 
 - Nov test dodaj, kadar varuje podatke, račune, posodobitve, fokus, bližnjice ali branje, ali kadar ponovi napako, ki se je res zgodila. Ne testiraj števil, konstant in celotnih izpisov. Raje dopolni obstoječi test.
 - Pri posodabljanju programa preveri uspešno zamenjavo in povrnitev po napaki.
 - CI in gradnja paketov porabljata omejeno kvoto Blacksmith. `rust-ci.yml` zaženi ročno enkrat, ko je sklop končan in lokalno preverjen, ne po vsakem commitu.
+- `rust-ci.yml` običajno preveri samo macOS. Windows preveri lokalno. V CI se Windows zažene na `main` ali z možnostjo `windows=true`; to izberi, kadar spremembe Windowsa niso preverjene lokalno, na primer pri delu na Macu.
 
 ## PR-ji, verzije in objave
 

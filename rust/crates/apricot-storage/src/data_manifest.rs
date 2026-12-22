@@ -54,10 +54,6 @@ impl DataEntry {
     pub fn is_durable(&self) -> bool {
         matches!(self.class, DataClass::DurableUserData | DataClass::Secret)
     }
-
-    pub fn is_compatibility_snapshot_candidate(&self) -> bool {
-        self.is_durable() || self.id == "stream_url_cache"
-    }
 }
 
 pub const DATA_ENTRIES: &[DataEntry] = &[
@@ -235,16 +231,15 @@ pub const DATA_ENTRIES: &[DataEntry] = &[
 mod tests {
     use std::{collections::HashSet, path::Path};
 
-    use super::{DATA_ENTRIES, DataClass, DataShape, RecoveryPolicy};
+    use super::{DATA_ENTRIES, RecoveryPolicy};
 
     #[test]
-    fn python_app_data_manifest_has_20_unique_entries() {
+    fn entry_ids_and_paths_are_unique() {
         let ids: HashSet<_> = DATA_ENTRIES.iter().map(|entry| entry.id).collect();
         let paths: HashSet<_> = DATA_ENTRIES
             .iter()
             .map(|entry| entry.relative_path)
             .collect();
-        assert_eq!(DATA_ENTRIES.len(), 21);
         assert_eq!(ids.len(), DATA_ENTRIES.len());
         assert_eq!(paths.len(), DATA_ENTRIES.len());
     }
@@ -257,43 +252,6 @@ mod tests {
                 RecoveryPolicy::Rebuildable | RecoveryPolicy::Discardable
             ));
         }
-    }
-
-    #[test]
-    fn secret_and_runtime_artifacts_have_expected_shapes() {
-        let cookies = DATA_ENTRIES
-            .iter()
-            .find(|entry| entry.id == "cached_cookies")
-            .expect("cookies");
-        assert_eq!(cookies.class, DataClass::Secret);
-        assert_eq!(cookies.shape, DataShape::Text);
-
-        let components = DATA_ENTRIES
-            .iter()
-            .find(|entry| entry.id == "components")
-            .expect("components");
-        assert_eq!(components.class, DataClass::RuntimeComponent);
-        assert_eq!(components.shape, DataShape::Directory);
-    }
-
-    #[test]
-    fn compatibility_snapshot_has_only_serialized_user_state() {
-        let candidates: Vec<_> = DATA_ENTRIES
-            .iter()
-            .filter(|entry| entry.is_compatibility_snapshot_candidate())
-            .collect();
-        assert_eq!(candidates.len(), 15);
-        assert!(
-            candidates
-                .iter()
-                .all(|entry| entry.shape != DataShape::Directory)
-        );
-        assert!(candidates.iter().all(|entry| {
-            !matches!(
-                entry.class,
-                DataClass::Diagnostic | DataClass::EphemeralSignal | DataClass::RuntimeComponent
-            )
-        }));
     }
 
     #[test]

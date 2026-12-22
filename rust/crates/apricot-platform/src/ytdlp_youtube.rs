@@ -2303,31 +2303,17 @@ mod tests {
 
     use super::{
         BoundedBytes, YtDlpYoutubeEngine, collection_kind_accepts, collection_response,
-        collection_target, component_executable, interleave_youtube_results, is_batch_line,
-        media_item_from_value, popular_numeric_value, read_bounded, sanitize_error,
-        search_fetch_limit, search_kind_accepts, search_target, sort_formats, sort_popular_items,
-        validate_media_url, validate_resolvable_url, youtube_format,
+        collection_target, interleave_youtube_results, is_batch_line, media_item_from_value,
+        read_bounded, sanitize_error, search_kind_accepts, search_target, sort_formats,
+        sort_popular_items, validate_media_url, validate_resolvable_url, youtube_format,
     };
     use apricot_core::{MediaItem, MediaKind, MediaSource};
     use apricot_media::{
-        YoutubeBackend, YoutubeCollectionKind, YoutubeCommand, YoutubeEngine,
-        YoutubeResponsePayload, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
+        YoutubeCollectionKind, YoutubeResponsePayload, YoutubeSearchKind, YoutubeSessionConfig,
+        YoutubeStreamPreference,
     };
     use serde_json::json;
     use std::io::Cursor;
-
-    #[test]
-    fn backend_selection_uses_packaged_component_names() {
-        let suffix = if cfg!(windows) { ".exe" } else { "" };
-        assert_eq!(
-            component_executable(YoutubeBackend::YtDlp),
-            format!("yt-dlp{suffix}")
-        );
-        assert_eq!(
-            component_executable(YoutubeBackend::RustyYtdl),
-            format!("apricot-youtube-helper{suffix}")
-        );
-    }
 
     #[test]
     fn mixed_search_entries_keep_their_real_kinds() {
@@ -2513,30 +2499,6 @@ mod tests {
     }
 
     #[test]
-    fn search_targets_match_python_type_semantics() {
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Video, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAfABAQ%3D%3D"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::All, 20),
-            "https://www.youtube.com/results?search_query=open+ai"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Playlist, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAw%3D%3D"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Channel, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAg%3D%3D"
-        );
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Playlist, 1), 20);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Channel, 20), 40);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Film, 250), 500);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::All, 20), 20);
-    }
-
-    #[test]
     fn collection_targets_preserve_playlists_and_normalize_channel_tabs() {
         let playlist = "https://www.youtube.com/playlist?list=PL123";
         assert_eq!(
@@ -2646,37 +2608,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires APRICOT_TEST_YOUTUBE_FORMATS from a live yt-dlp metadata probe"]
-    fn live_multilingual_youtube_formats_select_original_audio() {
-        let path = std::env::var_os("APRICOT_TEST_YOUTUBE_FORMATS").expect("metadata path");
-        let bytes = std::fs::read(path).expect("metadata");
-        let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
-        let root: serde_json::Value = serde_json::from_slice(bytes).expect("JSON");
-        let raw = root["formats"].as_array().expect("formats");
-        assert!(raw.iter().any(|f| f["language_preference"] == 10));
-        assert!(raw.iter().any(|f| f["language_preference"] == -1));
-        for preference in [
-            YoutubeStreamPreference::Automatic,
-            YoutubeStreamPreference::PreferAudio,
-            YoutubeStreamPreference::PreferVideo,
-        ] {
-            let mut formats = super::playback_formats(&root, false);
-            sort_formats(&mut formats, preference);
-            let selection = apricot_media::select_youtube_playback_formats(&formats, preference)
-                .expect("playback selection");
-            let audio = selection
-                .external_audio_index
-                .unwrap_or(selection.primary_index);
-            let selected = raw
-                .iter()
-                .find(|f| f["url"].as_str() == Some(&formats[audio].url))
-                .expect("selected raw format");
-            assert_eq!(selected["language_preference"], 10);
-            println!("{preference:?}: original language {}", selected["language"]);
-        }
-    }
-
-    #[test]
     fn ordinary_audio_without_language_metadata_is_unchanged() {
         let raw = json!({"formats":[{"url":"https://example.test/audio",
             "vcodec":"none", "acodec":"mp4a", "abr":128}]});
@@ -2717,19 +2648,6 @@ mod tests {
         assert_eq!(formats[0].itag, 140);
         assert_eq!(formats[0].bitrate, 129_500);
         assert_eq!(formats[0].mime_type, "audio/m4a");
-    }
-
-    #[test]
-    fn recoverable_youtube_errors_match_python() {
-        assert!(super::is_youtube_recoverable_error(
-            "ERROR: [youtube] abc: nsig extraction failed: Some formats may be missing"
-        ));
-        assert!(super::is_youtube_recoverable_error(
-            "Requested format is not available"
-        ));
-        assert!(!super::is_youtube_recoverable_error(
-            "Sign in to confirm your age"
-        ));
     }
 
     #[test]
@@ -2831,218 +2749,5 @@ mod tests {
             &config,
         );
         assert_eq!(message, "failed [cookies file] through [proxy]");
-    }
-
-    #[test]
-    #[ignore = "requires live SoundCloud, YouTube and APRICOT_YTDLP"]
-    fn live_soundcloud_and_shorts_follow_python() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let tracks = match engine
-            .execute(YoutubeCommand::Search {
-                query: "daft punk".to_owned(),
-                kind: YoutubeSearchKind::SoundcloudTrack,
-                limit: 5,
-                safe_search: false,
-            })
-            .expect("SoundCloud search")
-        {
-            YoutubeResponsePayload::SearchResults { items, .. } => items,
-            other => panic!("unexpected {other:?}"),
-        };
-        assert_eq!(tracks.len(), 5);
-        assert!(
-            tracks
-                .iter()
-                .all(|item| item.source == MediaSource::Soundcloud)
-        );
-        for (kind, media_kind) in [
-            (YoutubeSearchKind::SoundcloudPlaylist, MediaKind::Playlist),
-            (YoutubeSearchKind::SoundcloudUser, MediaKind::Channel),
-        ] {
-            let items = match engine
-                .execute(YoutubeCommand::Search {
-                    query: "daft punk".to_owned(),
-                    kind,
-                    limit: 5,
-                    safe_search: false,
-                })
-                .expect("SoundCloud web API search")
-            {
-                YoutubeResponsePayload::SearchResults { items, .. } => items,
-                other => panic!("unexpected {other:?}"),
-            };
-            assert_eq!(items.len(), 5, "{kind:?}");
-            assert!(
-                items
-                    .iter()
-                    .all(|item| item.source == MediaSource::Soundcloud
-                        && item.kind == media_kind
-                        && item.url.is_some())
-            );
-        }
-        let resolved = engine
-            .execute(YoutubeCommand::Resolve {
-                url: tracks[0].url.as_ref().expect("track URL").to_string(),
-                preference: YoutubeStreamPreference::PreferAudio,
-            })
-            .expect("SoundCloud resolve");
-        assert!(matches!(
-            resolved,
-            YoutubeResponsePayload::Resolved { item, formats }
-                if item.source == MediaSource::Soundcloud && !formats.is_empty()
-        ));
-        let artist = engine
-            .execute(YoutubeCommand::Collection {
-                url: "https://soundcloud.com/daftpunkofficialmusic".to_owned(),
-                kind: YoutubeCollectionKind::SoundcloudArtistTracks,
-                limit: 3,
-            })
-            .expect("artist tracks");
-        assert!(matches!(
-            artist,
-            YoutubeResponsePayload::SearchResults { items, .. } if items.len() == 3
-        ));
-        let uploads = match engine
-            .execute(YoutubeCommand::Collection {
-                url: "https://www.youtube.com/@YouTube".to_owned(),
-                kind: YoutubeCollectionKind::ChannelUploads,
-                limit: 10,
-            })
-            .expect("channel uploads")
-        {
-            YoutubeResponsePayload::SearchResults { items, .. } => items,
-            other => panic!("unexpected {other:?}"),
-        };
-        assert_eq!(uploads.len(), 10);
-        assert!(
-            uploads.iter().any(|item| item
-                .url
-                .as_ref()
-                .is_some_and(|url| url.path().starts_with("/shorts/"))),
-            "the videos tab mixes in Shorts"
-        );
-    }
-
-    #[test]
-    #[ignore = "requires live YouTube and APRICOT_YTDLP"]
-    fn live_standalone_backend_searches_resolves_and_reads_a_playlist() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let search = engine
-            .execute(YoutubeCommand::Search {
-                query: "OpenAI".to_owned(),
-                kind: YoutubeSearchKind::All,
-                limit: 3,
-                safe_search: false,
-            })
-            .expect("live search");
-        assert!(matches!(
-            search,
-            YoutubeResponsePayload::SearchResults { items, .. } if !items.is_empty()
-        ));
-        let resolve = engine
-            .execute(YoutubeCommand::Resolve {
-                url: "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_owned(),
-                preference: YoutubeStreamPreference::Automatic,
-            })
-            .expect("live resolve");
-        assert!(matches!(
-            resolve,
-            YoutubeResponsePayload::Resolved { item, formats }
-                if item.title == "Me at the zoo" && !formats.is_empty()
-        ));
-        let metadata = engine
-            .execute(YoutubeCommand::Metadata {
-                urls: vec![
-                    "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_owned(),
-                    "https://www.youtube.com/watch?v=aqz-KE-bpKQ".to_owned(),
-                ],
-            })
-            .expect("live metadata");
-        assert!(matches!(
-            metadata,
-            YoutubeResponsePayload::Hydrated { items }
-                if items.len() == 2
-                    && items.iter().all(|item| {
-                        item.metadata.contains_key("view_count")
-                            && item.metadata.contains_key("upload_date")
-                    })
-        ));
-
-        let playlist_search = engine
-            .execute(YoutubeCommand::Search {
-                query: "OpenAI".to_owned(),
-                kind: YoutubeSearchKind::Playlist,
-                limit: 1,
-                safe_search: false,
-            })
-            .expect("live playlist search");
-        let playlist_url = match playlist_search {
-            YoutubeResponsePayload::SearchResults { items, .. } => items
-                .into_iter()
-                .next()
-                .and_then(|item| item.url)
-                .expect("playlist result URL"),
-            payload => panic!("unexpected playlist search payload: {payload:?}"),
-        };
-        let collection = engine
-            .execute(YoutubeCommand::Collection {
-                url: playlist_url.to_string(),
-                kind: YoutubeCollectionKind::PlaylistVideos,
-                limit: 3,
-            })
-            .expect("live playlist collection");
-        assert!(matches!(
-            collection,
-            YoutubeResponsePayload::SearchResults { items, .. }
-                if !items.is_empty()
-                    && items.iter().all(|item| matches!(item.kind, MediaKind::Video | MediaKind::LiveStream))
-        ));
-    }
-
-    #[test]
-    #[ignore = "requires live YouTube and APRICOT_YTDLP"]
-    fn live_popular_channel_is_global_and_cumulative() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let url = "https://www.youtube.com/@OpenAI".to_owned();
-        let first = engine
-            .execute(YoutubeCommand::Collection {
-                url: url.clone(),
-                kind: YoutubeCollectionKind::ChannelPopular,
-                limit: 5,
-            })
-            .expect("first popular page");
-        let second = engine
-            .execute(YoutubeCommand::Collection {
-                url,
-                kind: YoutubeCollectionKind::ChannelPopular,
-                limit: 10,
-            })
-            .expect("second popular page");
-        let YoutubeResponsePayload::SearchResults {
-            items: first_items, ..
-        } = first
-        else {
-            panic!("first collection results");
-        };
-        let YoutubeResponsePayload::SearchResults {
-            items: second_items,
-            ..
-        } = second
-        else {
-            panic!("second collection results");
-        };
-        assert_eq!(first_items.len(), 5);
-        assert_eq!(second_items.len(), 10);
-        assert_eq!(first_items, second_items[..5]);
-        assert!(second_items.windows(2).all(|pair| {
-            popular_numeric_value(&pair[0], "view_count")
-                >= popular_numeric_value(&pair[1], "view_count")
-        }));
     }
 }

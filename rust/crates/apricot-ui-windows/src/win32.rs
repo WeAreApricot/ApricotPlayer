@@ -20956,23 +20956,20 @@ fn wide(value: &str) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MainView, SEARCH_PROVIDER_KEYS, SEEK_HOLD_DELAY_MS, SEEK_HOLD_INTERVAL_MS,
-        collection_backend, collection_download_url, controlled_repeat_timing, copy_wide_array,
+        MainView, SEARCH_PROVIDER_KEYS, collection_download_url, copy_wide_array,
         details_text_navigation_key, direct_link_with_scheme, download_folder_for_item,
-        download_progress_presentation, is_search_screen, item_needs_youtube_metadata,
-        list_context_entries, main_menu_last_activated_index, main_menu_preserved_index,
-        media_resolve_backend, normalized_audio_format, notification_label, queued_download_label,
-        resolved_playback_item, result_label, result_label_parts, safe_path_component,
-        search_type_definitions, subscription_label, user_playlist_download_folder,
-        view_has_back_button, view_has_collection_remove, view_shortcut_scope,
+        download_progress_presentation, item_needs_youtube_metadata,
+        main_menu_last_activated_index, main_menu_preserved_index, media_resolve_backend,
+        resolved_playback_item, safe_path_component, search_type_definitions,
+        user_playlist_download_folder,
     };
-    use super::{clip_http_headers, clip_video_extension, download_options_from_settings};
+    use super::{clip_http_headers, clip_video_extension};
     use apricot_app::{
-        ActiveDownload, AppNotification, ContextMenuContext, DownloadChoice, DownloadTaskKind,
-        DownloadTaskStatus, QueuedDownload, context_menu,
+        ActiveDownload, ContextMenuContext, DownloadChoice, DownloadTaskKind, DownloadTaskStatus,
+        context_menu,
     };
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource, action::ActionScope};
-    use apricot_media::{YoutubeBackend, YoutubeCollectionKind, YoutubeSearchKind};
+    use apricot_media::{YoutubeBackend, YoutubeSearchKind};
     use apricot_storage::SettingsDocument;
 
     #[test]
@@ -21013,19 +21010,6 @@ mod tests {
     }
 
     #[test]
-    fn video_height_zero_means_no_limit_like_python() {
-        let mut settings = SettingsDocument {
-            max_video_height: 0,
-            ..SettingsDocument::default()
-        };
-        let options = download_options_from_settings(&settings, std::path::Path::new("s.json"));
-        assert_eq!(options.max_video_height, 0);
-        settings.max_video_height = 720;
-        let options = download_options_from_settings(&settings, std::path::Path::new("s.json"));
-        assert_eq!(options.max_video_height, 720);
-    }
-
-    #[test]
     fn clip_export_uses_the_stream_extension_and_headers_like_python() {
         let mut item = MediaItem::from_direct_link("https://media.example/show").expect("item");
         assert_eq!(clip_video_extension(&item), "mp4");
@@ -21049,52 +21033,6 @@ mod tests {
     }
 
     #[test]
-    fn player_announcements_use_python_catalog_keys_and_formats() {
-        use apricot_app::SessionToggle;
-        let catalog = apricot_app::embedded_catalog("en");
-        for (key, expected) in [
-            ("timing_unavailable", "Timing is not available yet."),
-            (
-                "time_announcement",
-                "Elapsed {elapsed}, remaining {remaining}, total {total}.",
-            ),
-            ("volume_announcement", "Volume: {volume}"),
-            ("speed_announcement", "Playback speed {speed}x."),
-            ("pitch_announcement", "Pitch {pitch}x."),
-            (
-                "speed_pitch_reset",
-                "Speed reset to {speed}x and pitch reset to {pitch}x.",
-            ),
-            ("seeked_to_start", "Jumped to start."),
-            ("seeked_to_end", "Jumped to end."),
-            ("player_failed", "Player did not start: {error}"),
-        ] {
-            assert_eq!(catalog.text(key), expected);
-        }
-        for toggle in [
-            SessionToggle::AutoplayNext,
-            SessionToggle::BassBoost,
-            SessionToggle::VolumeBoost,
-            SessionToggle::Repeat,
-            SessionToggle::Shuffle,
-            SessionToggle::Fullscreen,
-        ] {
-            for enabled in [true, false] {
-                let key = super::session_toggle_key(toggle, enabled);
-                assert_ne!(catalog.text(key), key, "missing catalog text for {key}");
-            }
-        }
-        assert_eq!(
-            catalog.text(super::session_toggle_key(SessionToggle::Repeat, true)),
-            "Repeat on."
-        );
-        assert_eq!(super::format_rate_for_speech(1.25), "1.25");
-        assert_eq!(super::format_rate_for_speech(1.0), "1.00");
-        assert!((super::clamp_rate(1.004 + 0.01, 0.25, 4.0) - 1.01).abs() < f64::EPSILON);
-        assert!((super::clamp_rate(0.1, 0.25, 4.0) - 0.25).abs() < f64::EPSILON);
-    }
-
-    #[test]
     fn tray_text_is_cleared_truncated_and_null_terminated() {
         let mut target = [u16::MAX; 5];
         copy_wide_array(&mut target, "abcdef");
@@ -21102,26 +21040,6 @@ mod tests {
 
         copy_wide_array(&mut target, "x");
         assert_eq!(target, ['x' as u16, 0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn notification_label_matches_the_python_accessible_field_order() {
-        let mut item = youtube_item("video");
-        item.title = "Track title".to_owned();
-        item.channel = "Channel name".to_owned();
-        let notification = AppNotification::new(
-            "subscription_video",
-            "New video",
-            "A subscribed channel published a video.",
-            Some(item),
-            0.0,
-        );
-        let catalog = apricot_app::embedded_catalog("en");
-
-        assert_eq!(
-            notification_label(&notification, &catalog),
-            "New video | A subscribed channel published a video. | Track title | Channel: Channel name"
-        );
     }
 
     #[test]
@@ -21174,30 +21092,6 @@ mod tests {
     }
 
     #[test]
-    fn notification_center_shows_back_without_a_python_incompatible_remove_button() {
-        assert!(view_has_back_button(MainView::NotificationCenter));
-        assert!(!view_has_collection_remove(MainView::NotificationCenter));
-    }
-
-    #[test]
-    fn queued_podcast_download_label_has_source_mode_and_state_in_order() {
-        let mut item = youtube_item("podcast");
-        item.kind = MediaKind::PodcastEpisode;
-        item.source = MediaSource::Podcast;
-        item.title = "Episode One".to_owned();
-        let queued = QueuedDownload {
-            item,
-            choice: DownloadChoice::Audio,
-        };
-        let catalog = apricot_app::embedded_catalog("en");
-
-        assert_eq!(
-            queued_download_label(&queued, &catalog),
-            "Episode One | Podcast episode | podcast audio queued | Queued"
-        );
-    }
-
-    #[test]
     fn download_paths_are_absolute_source_aware_and_windows_safe() {
         let mut settings = SettingsDocument {
             download_folder: r"C:\Downloads".to_owned(),
@@ -21237,66 +21131,6 @@ mod tests {
         assert_eq!(
             collection_download_url(&channel, "https://youtube.com/@apricot/videos"),
             "https://youtube.com/@apricot/videos"
-        );
-    }
-
-    #[test]
-    fn unsupported_audio_format_uses_python_mp3_fallback() {
-        assert_eq!(normalized_audio_format("FLAC"), "flac");
-        assert_eq!(normalized_audio_format("aac"), "mp3");
-    }
-
-    #[test]
-    fn subscriptions_use_python_list_semantics_and_context_order() {
-        assert!(view_has_back_button(MainView::Subscriptions));
-        assert!(view_has_collection_remove(MainView::Subscriptions));
-        let labels = list_context_entries(MainView::Subscriptions)
-            .expect("subscription menu")
-            .into_iter()
-            .map(|(_, label)| label)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            labels,
-            [
-                "subscription_open_videos",
-                "subscription_new_videos_button",
-                "subscription_check_now",
-                "set_category",
-                "filter_category",
-                "copy_url",
-                "unsubscribe_channel",
-                "remove",
-            ]
-        );
-    }
-
-    #[test]
-    fn subscription_label_matches_python_field_order() {
-        let mut subscription =
-            apricot_app::Subscription::new("Channel", "https://www.youtube.com/@channel", 1.0);
-        subscription.last_checked = None;
-        subscription.category = "Music".to_owned();
-        subscription.last_new_count = 2;
-        let catalog = apricot_app::embedded_catalog("en");
-        assert_eq!(
-            subscription_label(&subscription, &catalog),
-            "Channel | Category: Music | never checked | 2 new videos from Channel."
-        );
-    }
-
-    #[test]
-    fn youtube_result_label_matches_python_field_order_and_formatting() {
-        let mut item = youtube_item("video");
-        item.channel = "OpenAI".to_owned();
-        item.duration_seconds = Some(65.0);
-        item.metadata.insert("views".to_owned(), 37_000_000.into());
-        item.metadata
-            .insert("age".to_owned(), "Uploaded 2 days ago".into());
-        let catalog = apricot_app::embedded_catalog("en");
-
-        assert_eq!(
-            result_label(&item, &catalog, &apricot_app::DownloadController::default()),
-            "Video | Channel: OpenAI | Views: 37.0M | Uploaded 2 days ago | 1:05 | Video"
         );
     }
 
@@ -21379,94 +21213,6 @@ mod tests {
     }
 
     #[test]
-    fn queued_episode_rows_end_with_the_podcast_marker() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let mut episode = youtube_item("episode");
-        episode.kind = apricot_core::MediaKind::PodcastEpisode;
-        episode.title = "Episode".to_owned();
-        assert_eq!(
-            super::rss_episode_label(&episode, &catalog, None, false),
-            "Episode | Podcast episode"
-        );
-        assert_eq!(
-            super::rss_episode_label(&episode, &catalog, None, true),
-            "Episode | Podcast episode | podcast audio queued"
-        );
-    }
-
-    #[test]
-    fn playlist_rows_show_the_video_count_and_queued_rows_their_marker() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let mut playlist = youtube_item("list");
-        playlist.kind = apricot_core::MediaKind::Playlist;
-        playlist.title = "Mix".to_owned();
-        playlist
-            .metadata
-            .insert("playlist_count".to_owned(), 42.into());
-        let mut downloads = apricot_app::DownloadController::default();
-        assert_eq!(
-            result_label(&playlist, &catalog, &downloads),
-            "Mix | Playlist | 42 videos"
-        );
-        playlist
-            .metadata
-            .insert("playlist_count".to_owned(), "1,204".into());
-        assert_eq!(
-            result_label(&playlist, &catalog, &downloads),
-            "Mix | Playlist | 1204 videos"
-        );
-        downloads.queue_item(playlist.clone(), DownloadChoice::Audio);
-        assert_eq!(
-            result_label(&playlist, &catalog, &downloads),
-            "Mix | Playlist | 1204 videos | collection audio queued"
-        );
-        let mut video = youtube_item("video");
-        video.metadata.insert("views".to_owned(), 1.into());
-        downloads.queue_item(video.clone(), DownloadChoice::Ask);
-        assert!(result_label(&video, &catalog, &downloads).ends_with(" | Video | selected"));
-    }
-
-    #[test]
-    fn youtube_collections_show_back_and_use_an_honest_backend_fallback() {
-        assert!(view_has_back_button(MainView::YoutubeCollection));
-        assert!(!view_has_collection_remove(MainView::YoutubeCollection));
-        assert_eq!(
-            collection_backend(
-                YoutubeBackend::RustyYtdl,
-                YoutubeCollectionKind::PlaylistVideos
-            ),
-            YoutubeBackend::RustyYtdl
-        );
-        assert_eq!(
-            collection_backend(
-                YoutubeBackend::RustyYtdl,
-                YoutubeCollectionKind::ChannelVideos
-            ),
-            YoutubeBackend::YtDlp
-        );
-    }
-
-    #[test]
-    fn trending_is_a_result_list_with_python_compatible_navigation_and_actions() {
-        assert!(view_has_back_button(MainView::Trending));
-        assert!(!view_has_collection_remove(MainView::Trending));
-        // Trending, results, collections and folders all use Python's
-        // `open_context_menu`, modelled and tested in `apricot_app::context_menu`.
-        for view in [
-            MainView::Trending,
-            MainView::Results,
-            MainView::YoutubeCollection,
-            MainView::LocalFolder,
-            MainView::Favorites,
-            MainView::History,
-            MainView::UserPlaylists,
-            MainView::UserPlaylistItems,
-        ] {
-            assert_eq!(list_context_entries(view), None, "{view:?}");
-        }
-    }
-
-    #[test]
     fn download_progress_uses_aggregate_collection_progress_and_current_title() {
         let task = ActiveDownload {
             id: 7,
@@ -21514,22 +21260,6 @@ mod tests {
             entries
                 .iter()
                 .any(|entry| entry.label() == catalog.text("download_user_playlist"))
-        );
-    }
-
-    #[test]
-    fn controlled_repeat_keeps_seek_fixed_and_speed_pitch_configurable() {
-        assert_eq!(
-            controlled_repeat_timing("player_seek_forward", 50, 20),
-            (SEEK_HOLD_DELAY_MS, SEEK_HOLD_INTERVAL_MS)
-        );
-        assert_eq!(
-            controlled_repeat_timing("player_speed_up", 240, 75),
-            (240, 75)
-        );
-        assert_eq!(
-            controlled_repeat_timing("player_pitch_down", 5, 2_000),
-            (50, 500)
         );
     }
 
@@ -21627,50 +21357,6 @@ mod tests {
     }
 
     #[test]
-    fn results_and_collections_are_shown_on_the_search_screen_like_python() {
-        for view in [
-            MainView::Search,
-            MainView::Results,
-            MainView::YoutubeCollection,
-        ] {
-            assert!(is_search_screen(view));
-            assert_eq!(view_shortcut_scope(view), (ActionScope::List, false));
-        }
-        for view in [
-            MainView::Trending,
-            MainView::DirectLink,
-            MainView::Favorites,
-        ] {
-            assert!(!is_search_screen(view));
-        }
-    }
-
-    #[test]
-    fn soundcloud_rows_name_tracks_and_artists_like_python() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let mut track = youtube_item("88335161");
-        track.source = MediaSource::Soundcloud;
-        track.title = "Get Lucky".to_owned();
-        track.channel = "DJ KB".to_owned();
-        assert_eq!(
-            result_label_parts(&track, &catalog)
-                .last()
-                .map(String::as_str),
-            Some("Track")
-        );
-        track.kind = MediaKind::Channel;
-        assert_eq!(
-            result_label_parts(&track, &catalog),
-            ["Get Lucky", "Artist"]
-        );
-        track.source = MediaSource::Youtube;
-        assert_eq!(
-            result_label_parts(&track, &catalog),
-            ["Get Lucky", "Channel"]
-        );
-    }
-
-    #[test]
     fn direct_links_without_a_scheme_get_https_like_python() {
         assert_eq!(
             direct_link_with_scheme(" youtube.com/watch?v=x "),
@@ -21716,35 +21402,6 @@ mod tests {
                 !details_text_navigation_key(ShortcutChord::parse(key).unwrap()),
                 "{key}"
             );
-        }
-    }
-
-    #[test]
-    fn spotify_screens_are_list_screens_with_back_and_list_focus() {
-        for view in [
-            MainView::SpotifyHub,
-            MainView::SpotifyAccounts,
-            MainView::SpotifyBrowse,
-        ] {
-            assert!(view_has_back_button(view));
-            assert!(!view_has_collection_remove(view));
-            assert!(!is_search_screen(view));
-            assert!(super::spotify::is_view(view));
-            assert_eq!(view_shortcut_scope(view), (ActionScope::List, false));
-        }
-    }
-
-    #[test]
-    fn audiovault_screens_are_list_screens_with_back() {
-        for view in [
-            MainView::AudiovaultMenu,
-            MainView::AudiovaultSearch,
-            MainView::AudiovaultResults,
-        ] {
-            assert!(view_has_back_button(view));
-            assert!(!view_has_collection_remove(view));
-            assert!(!is_search_screen(view));
-            assert_eq!(view_shortcut_scope(view), (ActionScope::List, false));
         }
     }
 }

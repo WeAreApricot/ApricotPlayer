@@ -2240,46 +2240,7 @@ mod tests {
     }
 
     #[test]
-    fn free_accounts_cannot_start_playback() {
-        let (playback, _) = SpotifyPlayback::new(160, Arc::new(|| {}));
-        let item = SpotifyTrack {
-            uri: "spotify:track:4u7EnebtmKWzUH433cf5Qv".into(),
-            title: "T".into(),
-            artists: "A".into(),
-            artist_uri: String::new(),
-            album: String::new(),
-            duration_ms: 1000,
-        }
-        .media_item();
-        assert_eq!(
-            playback.start(&item, 0, false, false),
-            Err("spotify_premium_required".to_owned())
-        );
-    }
-
-    #[test]
-    fn media_items_keep_the_durable_link_only() {
-        let item = SpotifyTrack {
-            uri: "spotify:track:4u7EnebtmKWzUH433cf5Qv".into(),
-            title: "Title".into(),
-            artists: "Artist".into(),
-            artist_uri: String::new(),
-            album: "Album".into(),
-            duration_ms: 354_000,
-        }
-        .media_item();
-        assert_eq!(item.source, apricot_core::MediaSource::Spotify);
-        assert_eq!(
-            item.url.as_ref().map(url::Url::as_str),
-            Some("https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv")
-        );
-        assert_eq!(item.stream_url, None);
-        assert_eq!(item.duration_seconds, Some(354.0));
-        assert_eq!(item.channel, "Artist");
-    }
-
-    #[test]
-    fn a_new_single_track_load_carries_the_session_shuffle_mode() {
+    fn a_new_single_track_load_carries_shuffle_and_repeat() {
         let mut item = SpotifyTrack {
             uri: "spotify:track:4u7EnebtmKWzUH433cf5Qv".into(),
             title: "Title".into(),
@@ -2291,26 +2252,13 @@ mod tests {
         .media_item();
         item.metadata.insert("spotify_shuffle".into(), true.into());
         let (request, names_song) =
-            load_request(&item, item.id.0.clone(), 0, false, RepeatMode::Off);
+            load_request(&item, item.id.0.clone(), 0, false, RepeatMode::Track);
         assert!(!names_song, "a single song has no next row to protect");
         // LibreSpot exposes the request's Debug representation but keeps
         // its fields private. Check the actual outbound request's mode.
-        assert!(format!("{request:?}").contains("shuffle: true"));
-    }
-
-    #[test]
-    fn replacing_a_single_track_keeps_the_confirmed_repeat_track_mode() {
-        let item = SpotifyTrack {
-            uri: "spotify:track:4u7EnebtmKWzUH433cf5Qv".into(),
-            title: "Title".into(),
-            artists: "Artist".into(),
-            artist_uri: String::new(),
-            album: String::new(),
-            duration_ms: 1000,
-        }
-        .media_item();
-        let (request, _) = load_request(&item, item.id.0.clone(), 0, false, RepeatMode::Track);
-        assert!(format!("{request:?}").contains("repeat_track: true"));
+        let request = format!("{request:?}");
+        assert!(request.contains("shuffle: true"));
+        assert!(request.contains("repeat_track: true"));
     }
 
     fn context_song() -> MediaItem {

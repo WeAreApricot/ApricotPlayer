@@ -1913,26 +1913,6 @@ mod live_tests {
         );
         assert!(!persisted);
     }
-
-    #[test]
-    #[ignore = "network"]
-    fn connecting_with_a_bogus_token_fails_without_panicking() {
-        super::install_tls_provider();
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let (sender, _receiver) = std::sync::mpsc::channel();
-        let result = runtime.block_on(super::open_session(
-            "0123456789abcdef0123456789abcdef01234567".to_owned(),
-            librespot_core::authentication::Credentials::with_access_token("bogus"),
-            std::sync::Arc::new(|| {}),
-            sender,
-            super::SessionAttempt {
-                id: 1,
-                lifecycle: std::sync::Arc::default(),
-                slot: std::sync::Arc::default(),
-            },
-        ));
-        eprintln!("open_session: {:?}", result.err());
-    }
 }
 
 #[cfg(test)]

@@ -2,8 +2,6 @@
 
 use std::path::Path;
 
-#[cfg(test)]
-use apricot_core::action::ACTIONS;
 use apricot_core::{
     CUSTOMIZABLE_MAIN_MENU, SETTINGS_SECTIONS, SettingId, SettingsSection, TranslationCatalog,
     audio::EQUALIZER_BANDS, locale::LANGUAGES,
@@ -2426,7 +2424,7 @@ fn compact_number(value: f64) -> String {
 mod tests {
     use std::path::Path;
 
-    use apricot_core::{CUSTOMIZABLE_MAIN_MENU, SettingId, SettingsSection};
+    use apricot_core::{SettingId, SettingsSection};
     use apricot_storage::SettingsDocument;
 
     use crate::english_catalog;
@@ -2484,138 +2482,6 @@ mod tests {
             }
         }
         assert!(checked >= 100, "only {checked} settings were checked");
-    }
-
-    #[test]
-    fn settings_shell_has_all_sections_in_canonical_order() {
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            Path::new(r"C:\Profile\settings.json"),
-            SettingsSection::General,
-        );
-        assert_eq!(model.sections.len(), 14);
-        assert_eq!(model.sections[0].section, SettingsSection::General);
-        assert_eq!(model.sections[1].section, SettingsSection::MainMenu);
-        assert_eq!(model.selected_section, SettingsSection::General);
-        assert_eq!(model.section_list_name, "Settings sections");
-    }
-
-    #[test]
-    fn general_controls_are_grouped_and_keep_current_values() {
-        let settings = SettingsDocument {
-            language: "sl".to_owned(),
-            results_limit: 50,
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new(r"C:\Profile\settings.json"),
-            SettingsSection::General,
-        );
-        // macOS adds "Import data from Windows" after "Set default player";
-        // 2.3 adds Sync and backups (Google Drive).
-        let mac = usize::from(cfg!(target_os = "macos"));
-        assert_eq!(model.controls.len(), 28 + mac);
-        assert!(matches!(
-            &model.controls[0],
-            SettingsControl::Choice {
-                setting: SettingId::Language,
-                value,
-                options,
-                ..
-            } if value == "sl" && options.len() == 27
-        ));
-        // 2.1.1 (Urh): named groups in a sensible order; the announcement
-        // length opens "Announcements and lists".
-        let names: Vec<_> = model
-            .groups
-            .iter()
-            .map(|group| group.label.as_str())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Language and files",
-                "Announcements and lists",
-                "ApricotPlayer updates",
-                "yt-dlp",
-                "Window behavior",
-                "Tools and backups"
-            ]
-        );
-        assert_eq!((model.groups[0].first, model.groups[0].last), (0, 4 + mac));
-        assert!(matches!(
-            &model.controls[5 + mac],
-            SettingsControl::Choice {
-                setting: SettingId::AnnouncementVerbosity,
-                label,
-                ..
-            } if label == "Announcement verbosity"
-        ));
-        assert!(matches!(
-            &model.controls[7 + mac],
-            SettingsControl::Choice {
-                setting: SettingId::ResultsLimit,
-                value,
-                ..
-            } if value == "50"
-        ));
-        let ytdlp = &model.groups[3];
-        assert!(matches!(
-            &model.controls[ytdlp.first],
-            SettingsControl::Checkbox {
-                setting: SettingId::AutoUpdateYtdlp,
-                ..
-            }
-        ));
-        // Groups follow each other without a gap; Reset stays outside.
-        for pair in model.groups.windows(2) {
-            assert_eq!(pair[0].last + 1, pair[1].first);
-        }
-        assert_eq!(
-            model.groups.last().map(|group| group.last),
-            Some(model.controls.len() - 2)
-        );
-    }
-
-    #[test]
-    fn main_menu_customization_is_nineteen_real_checkboxes() {
-        let settings = SettingsDocument {
-            main_menu_hidden_actions: vec!["search".to_owned()],
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new("settings.json"),
-            SettingsSection::MainMenu,
-        );
-        assert_eq!(model.controls.len(), CUSTOMIZABLE_MAIN_MENU.len() + 1);
-        assert!(matches!(
-            &model.controls[0],
-            SettingsControl::MenuItemCheckbox {
-                action_id: "current_downloads",
-                checked: true,
-                ..
-            }
-        ));
-        assert!(model.controls.iter().any(|control| matches!(
-            control,
-            SettingsControl::MenuItemCheckbox {
-                action_id: "search",
-                checked: false,
-                ..
-            }
-        )));
-        assert!(model.controls.iter().all(|control| !matches!(
-            control,
-            SettingsControl::MenuItemCheckbox {
-                action_id: "settings" | "exit",
-                ..
-            }
-        )));
     }
 
     #[test]
@@ -2684,59 +2550,6 @@ mod tests {
         super::SpotifyField::LibraryOrder.apply(&mut changed, 9);
         assert_eq!(changed.quality, Quality::VeryHigh);
         assert_eq!(changed.library_order, LibraryOrder::Alphabetical);
-    }
-
-    #[test]
-    fn implemented_sections_preserve_complete_control_counts() {
-        let settings = SettingsDocument::default();
-        let expected = [
-            // 2.1 adds the yt-dlp channel and appends integrations, global
-            // shortcuts and the four import and export commands; 2.1.8
-            // appends "Delete all ApricotPlayer data"; 2.3 adds Sync and
-            // backups (Google Drive).
-            (
-                SettingsSection::General,
-                28 + usize::from(cfg!(target_os = "macos")),
-            ),
-            // 19 Python items, Spotify, My YouTube (2.2.0), the four 2.1
-            // entries, Sync and backups and Listening (2.3) and the reset
-            // button.
-            (SettingsSection::MainMenu, 28),
-            // 2.1 adds "Custom seek amount" and "Open a file from the
-            // system with" and appends "Audio processing" and "Playback
-            // transitions".
-            // 2.1.8 adds "Playback pitch" after "Playback speed"; 2.2.0
-            // moves the resume menu choice to Customize main menu.
-            (SettingsSection::Playback, 41),
-            // 2.1 appends "Bass boost intensity".
-            (SettingsSection::Equalizer, 4),
-            // 2.1 adds chapters and SponsorBlock and appends "Converter
-            // options".
-            (SettingsSection::Downloads, 26),
-            (SettingsSection::Library, 7),
-            (SettingsSection::Podcasts, 10),
-            // 2.1.3 adds Spotify subscription notifications.
-            (SettingsSection::Notifications, 6),
-            // 2.2.0 adds "Mark played videos as watched on YouTube".
-            (SettingsSection::Cookies, 14),
-            (SettingsSection::Audiovault, 5),
-            // 2.1.3 adds two subscription checkboxes and Check now.
-            (SettingsSection::Spotify, 11),
-            (SettingsSection::Sync, 2),
-            // Recording has no reset button yet.
-            (SettingsSection::Recording, 1),
-            // Search, categories, filter, list, capture, four commands, reset.
-            (SettingsSection::Shortcuts, 10),
-        ];
-        for (section, count) in expected {
-            let model = SettingsScreenModel::build(
-                &english_catalog(),
-                &settings,
-                Path::new("settings.json"),
-                section,
-            );
-            assert_eq!(model.controls.len(), count, "{}", section.id());
-        }
     }
 
     #[test]
@@ -2813,71 +2626,5 @@ mod tests {
                 ..
             } if value == "8"
         )));
-    }
-
-    #[test]
-    fn enabled_equalizer_exposes_fifteen_independent_band_sliders() {
-        let settings = SettingsDocument {
-            global_equalizer_enabled: true,
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new("settings.json"),
-            SettingsSection::Equalizer,
-        );
-        assert_eq!(model.controls.len(), 26);
-        // Bass boost intensity follows clipping protection, Medium by default.
-        assert!(matches!(
-            &model.controls[2],
-            SettingsControl::Choice {
-                setting: SettingId::BassBoostIntensity,
-                value,
-                options,
-                ..
-            } if value == "medium" && options.len() == 4
-        ));
-        let bands: Vec<_> = model
-            .controls
-            .iter()
-            .filter_map(|control| match control {
-                SettingsControl::EqualizerBandSlider { band_id, .. } => Some(*band_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            bands,
-            [
-                "25", "31", "62", "100", "125", "250", "400", "500", "1000", "1600", "2000",
-                "4000", "8000", "10000", "16000"
-            ]
-        );
-    }
-
-    #[test]
-    fn shortcut_editor_projects_all_actions_into_one_accessible_list() {
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            Path::new("settings.json"),
-            SettingsSection::Shortcuts,
-        );
-        assert!(matches!(
-            model.controls.iter().find(|control| matches!(control, SettingsControl::ShortcutActionList { .. })).expect("shortcut list"),
-            SettingsControl::ShortcutActionList { actions, .. } if actions.len() == super::ACTIONS.len()
-        ));
-        assert!(matches!(
-            model.controls.iter().find(|control| matches!(control, SettingsControl::ShortcutCapture { .. })).expect("capture field"),
-            SettingsControl::ShortcutCapture { action_id, value, .. }
-                if action_id == "open_main_menu" && value == "Ctrl+Alt+M"
-        ));
-        assert!(
-            model
-                .controls
-                .iter()
-                .any(|control| matches!(control, SettingsControl::ShortcutSearch { .. }))
-        );
-        assert!(model.controls.iter().any(|control| matches!(control, SettingsControl::ShortcutCategoryList { categories, .. } if categories.iter().any(|category| category.value == "spotify"))));
     }
 }

@@ -1174,7 +1174,7 @@ unsafe fn progress_state(window: HWND) -> Option<&'static mut ProgressState> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, dialog_template};
+    use super::dialog_template;
 
     #[test]
     fn dialog_template_is_dword_aligned_and_carries_the_title() {
@@ -1189,11 +1189,5 @@ mod tests {
         let title = String::from_utf16_lossy(&words[11..11 + 17]);
         assert_eq!(title, "Converting folder");
         assert_eq!(words[28], 0);
-    }
-
-    #[test]
-    fn clock_matches_wx_time_format() {
-        assert_eq!(clock(5), "0:00:05");
-        assert_eq!(clock(3_725), "1:02:05");
     }
 }

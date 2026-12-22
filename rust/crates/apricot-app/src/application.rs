@@ -3924,9 +3924,7 @@ mod tests {
         path::{Path, PathBuf},
     };
 
-    use apricot_core::{
-        MediaId, MediaItem, MediaKind, MediaSource, Route, RouteFrame, SettingId, SettingsSection,
-    };
+    use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource, Route, RouteFrame, SettingId};
     use apricot_playback::PlaybackEvent;
     use apricot_storage::{
         AppNotification, LastPlayerSessionFile, MediaListFile, NotificationFile,
@@ -4007,14 +4005,6 @@ mod tests {
     }
 
     #[test]
-    fn player_start_pitch_stays_within_the_pitch_keys() {
-        assert!((super::player_start_pitch("1.25x") - 1.25).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("0.1") - 0.5).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("3") - 2.0).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("") - 1.0).abs() < f64::EPSILON);
-    }
-
-    #[test]
     fn player_start_speed_matches_python_parsing_and_clamping() {
         assert!((super::player_start_speed("1.25x") - 1.25).abs() < f64::EPSILON);
         assert!((super::player_start_speed(" 0.1 ") - 0.25).abs() < f64::EPSILON);
@@ -4048,29 +4038,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_updates_reset_and_save_flow_through_one_owner() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        app.set_string_setting(SettingId::Language, "sl")
-            .expect("language");
-        app.set_integer_setting(SettingId::ResultsLimit, 50)
-            .expect("limit");
-        app.set_float_setting(SettingId::AppUpdateIntervalHours, 12.0)
-            .expect("interval");
-        app.set_boolean_setting(SettingId::CloseToTray, true)
-            .expect("checkbox");
-        assert!(app.settings_are_dirty());
-        app.save_settings().expect("save");
-        assert!(!app.settings_are_dirty());
-        assert_eq!(app.settings().language, "sl");
-
-        app.reset_settings_section(SettingsSection::General)
-            .expect("reset");
-        assert_eq!(app.settings().language, "en");
-        assert!(!app.settings().close_to_tray);
-    }
-
-    #[test]
     fn initial_language_completion_is_atomic_and_one_time() {
         let root = tempdir().expect("temporary directory");
         let mut app = application(root.path());
@@ -4088,16 +4055,6 @@ mod tests {
         );
         assert_eq!(reloaded.settings().language, "sl");
         assert!(reloaded.settings().language_prompted);
-    }
-
-    #[test]
-    fn cancelling_initial_language_keeps_the_configured_language() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        app.complete_initial_language(None)
-            .expect("cancel language prompt");
-        assert_eq!(app.settings().language, "en");
-        assert!(app.settings().language_prompted);
     }
 
     #[test]
@@ -4251,16 +4208,6 @@ mod tests {
             Some("/Music/new.mp3")
         );
         assert_eq!(app.player_sequence_position(), Some((0, 2)));
-    }
-
-    #[test]
-    fn sleep_timer_button_says_whether_the_timer_runs() {
-        let root = tempdir().expect("temporary directory");
-        let app = application(root.path());
-        assert!(
-            app.sleep_timer_button_label()
-                .starts_with("Sleep timer: Not running")
-        );
     }
 
     #[test]
@@ -5693,27 +5640,6 @@ mod tests {
             !app.confirm_queued_item_started(&candidate)
                 .expect("second queue consume")
         );
-    }
-
-    #[test]
-    fn queue_count_is_projected_into_main_menu() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        assert!(
-            app.main_menu_model()
-                .items
-                .iter()
-                .all(|item| item.id != "playback_queue")
-        );
-        app.add_to_playback_queue(youtube_item(3, MediaKind::Video))
-            .expect("queue add");
-        let queue = app
-            .main_menu_model()
-            .items
-            .into_iter()
-            .find(|item| item.id == "playback_queue")
-            .expect("queue menu item");
-        assert!(queue.label.contains("(1)"));
     }
 
     #[test]

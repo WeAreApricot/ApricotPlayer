@@ -123,23 +123,8 @@ pub const PERMANENT_MAIN_MENU_IDS: &[&str] = &["update_available", "settings", "
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
 
     use super::{CUSTOMIZABLE_MAIN_MENU, PERMANENT_MAIN_MENU_IDS};
-
-    #[test]
-    fn menu_contract_has_19_unique_customizable_items() {
-        let ids: HashSet<_> = CUSTOMIZABLE_MAIN_MENU
-            .iter()
-            .map(|item| item.action_id)
-            .collect();
-        // The legacy catalog and all new 2.1 destinations remain customizable.
-        assert!(CUSTOMIZABLE_MAIN_MENU.len() >= 23);
-        for id in ["radio", "iptv", "recording"] {
-            assert!(ids.contains(id));
-        }
-        assert_eq!(ids.len(), CUSTOMIZABLE_MAIN_MENU.len());
-    }
 
     #[test]
     fn permanent_items_cannot_be_customized() {

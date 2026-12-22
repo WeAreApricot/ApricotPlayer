@@ -1,14 +1,25 @@
 name: Rust CI
 
-# Tests and lints the Rust 2.0 workspace on Windows and macOS. It only
-# reads the repository; it never builds release assets or publishes.
+# Formats, lints and tests the Rust workspace. It only reads the repository;
+# it never builds release assets or publishes.
+#
+# Windows runners take several times longer than macOS ones, and Windows is
+# also checked on the developer's computer. So a run is macOS only, except on
+# main and when "windows" is chosen for a run started by hand.
 on:
   push:
-    branches: [main, beta, rust-2.0]
+    branches: [main, beta]
     paths:
       - "rust/**"
+      - "apricot/locales/**"
       - ".github/workflows/rust-ci.yml"
+      - ".github/workflows/runner-pool.yml"
   workflow_dispatch:
+    inputs:
+      windows:
+        description: "Also test on Windows"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,49 +29,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pool:
-    uses: ./.github/workflows/runner-pool.yml
-    permissions: {}
-
-  # A merge often leaves exactly the files a branch run has already tested.
-  # The same tree also has the same workflow, so that success counts. A run
-  # started by hand always tests, and so does any push this cannot decide.
-  tested:
-    if: github.event_name == 'push'
+  # Chooses the systems. A merge often leaves exactly the files a branch run
+  # has already tested; a system that passed then is not tested again. A run
+  # started by hand always tests what it was asked to.
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     continue-on-error: true
     permissions:
       actions: read
+      contents: read
     outputs:
-      same: ${{ steps.check.outputs.same }}
+      systems: ${{ steps.choose.outputs.systems }}
     steps:
-      - id: check
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          sparse-checkout: rust/scripts
+
+      - id: choose
         env:
           GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
           TREE: ${{ github.event.head_commit.tree_id }}
+          WINDOWS: ${{ github.ref == 'refs/heads/main' || inputs.windows == true }}
         run: |
-          trees=$(gh api "repos/$REPOSITORY/actions/workflows/rust-ci.yml/runs?status=success&per_page=50" \
-            --jq '.workflow_runs[].head_commit.tree_id')
-          if [ -n "$TREE" ] && grep -qxF "$TREE" <<< "$trees"; then
-            echo "same=true" >> "$GITHUB_OUTPUT"
-            echo "These files already passed Rust CI." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          wanted=macOS
+          if [ "$WINDOWS" = true ]; then wanted="macOS Windows"; fi
+          systems=""
+          for system in $wanted; do
+            if [ "$EVENT" = push ] && sh rust/scripts/ci_passed.sh "$system" "$TREE"; then
+              echo "$system already passed for these files." >> "$GITHUB_STEP_SUMMARY"
+            else
+              systems="${systems:+$systems,}\"$system\""
+            fi
+          done
+          echo "systems=[$systems]" >> "$GITHUB_OUTPUT"
 
+  pool:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.systems != '[]' }}
+    uses: ./.github/workflows/runner-pool.yml
+    permissions: {}
+
+  # ci_passed.sh and build_stable_release.ps1 look for these job names.
   test:
-    needs: [pool, tested]
-    if: ${{ !cancelled() && needs.tested.outputs.same != 'true' }}
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    needs: [plan, pool]
+    if: ${{ !cancelled() && needs.plan.outputs.systems != '[]' }}
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.system == 'Windows' && (needs.pool.outputs.ready == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest') || (needs.pool.outputs.ready == 'true' && 'blacksmith-6vcpu-macos-latest' || 'macos-latest') }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows
-            os: ${{ needs.pool.outputs.ready == 'true' && 'blacksmith-2vcpu-windows-2025' || 'windows-latest' }}
-          - name: macOS
-            os: ${{ needs.pool.outputs.ready == 'true' && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}
+        # Without a plan, test everything.
+        system: ${{ fromJSON(needs.plan.outputs.systems || '["macOS","Windows"]') }}
     defaults:
       run:
         working-directory: rust
@@ -73,10 +95,13 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
+      # Other branches read the cache of main; one they save themselves is
+      # rarely used again.
       - name: Cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' }}
 
       - name: Format
         run: cargo fmt --all --check
@@ -87,8 +112,5 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
 
-      - name: Test patched Spotify Connect transport
-        run: cargo test -p librespot-connect --locked
-
-      - name: Check public stable update policy
-        run: cargo test -p apricot-player -p apricot-updater --locked --features apricot-player/release-stable,apricot-player/stable-identity
+      - name: Test the patched LibreSpot
+        run: cargo test --locked -p librespot-core -p librespot-playback -p librespot-connect

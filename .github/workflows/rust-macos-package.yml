@@ -2,15 +2,9 @@ name: Rust macOS package
 
 # Builds the macOS application bundle, its DMG and its updater zip with
 # rust/scripts/build_macos_app.sh and keeps them as a workflow artifact.
-# It runs when the packaging itself changes or when started by hand, and
-# never publishes a release.
+# It is started by hand and never publishes a release. The tests and lints
+# run only when Rust CI has not already passed on macOS for the same files.
 on:
-  push:
-    branches: [rust-2.0]
-    paths:
-      - "rust/scripts/build_macos_app.sh"
-      - "rust/packaging/macos/**"
-      - ".github/workflows/rust-macos-package.yml"
   workflow_dispatch:
     inputs:
       release_identity:
@@ -24,6 +18,7 @@ on:
         default: stable
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -57,7 +52,18 @@ jobs:
         with:
           workspaces: rust
 
+      - name: Look for finished checks
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if sh scripts/ci_passed.sh macOS "$(git rev-parse 'HEAD^{tree}')"; then
+            echo "Rust CI already passed on macOS for these files."
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check formatting
+        if: steps.checks.outputs.passed != 'true'
         run: cargo fmt --all --check
 
       - name: Qualify real playback
@@ -70,6 +76,7 @@ jobs:
 
       - name: Build the package
         env:
+          CHECKS_PASSED: ${{ steps.checks.outputs.passed }}
           RELEASE_IDENTITY: ${{ inputs.release_identity }}
           RELEASE_CHANNEL: ${{ inputs.release_channel }}
           # The project's self-signed certificate keeps the app's identity
@@ -82,11 +89,12 @@ jobs:
           APRICOT_GOOGLE_CLIENT_SECRET: ${{ secrets.APRICOT_GOOGLE_CLIENT_SECRET_MACOS }}
         run: |
           test "$(uname -m)" = arm64
+          set --
+          if [ "$CHECKS_PASSED" = true ]; then set -- --skip-checks; fi
           if [ "$RELEASE_IDENTITY" = true ]; then
-            ./scripts/build_macos_app.sh --stable --channel "$RELEASE_CHANNEL"
-          else
-            ./scripts/build_macos_app.sh
+            set -- "$@" --stable --channel "$RELEASE_CHANNEL"
           fi
+          ./scripts/build_macos_app.sh "$@"
 
       - name: Verify the archived application
         run: |

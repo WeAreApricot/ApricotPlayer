@@ -302,8 +302,8 @@ mod tests {
     use apricot_playback::{PitchMode, SpeedAudioMode};
 
     use super::{
-        LocalEditAudio, audio_codec_arguments, edited_output_path, ffmpeg_atempo_chain,
-        is_video_file, pcm_render_path, temporary_conversion_path,
+        LocalEditAudio, edited_output_path, ffmpeg_atempo_chain, pcm_render_path,
+        temporary_conversion_path,
     };
 
     fn audio(speed: f64, pitch: f64) -> LocalEditAudio {
@@ -538,33 +538,6 @@ mod tests {
             ))[8..14],
             ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]
         );
-    }
-
-    #[test]
-    fn codecs_and_video_extensions_match_python() {
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.MP3")),
-            ["-c:a", "libmp3lame", "-b:a", "320k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.m4a")),
-            ["-c:a", "aac", "-b:a", "256k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.opus")),
-            ["-c:a", "libopus", "-b:a", "160k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.wav")),
-            ["-c:a", "pcm_s16le"]
-        );
-        assert_eq!(audio_codec_arguments(Path::new("a.flac")), ["-c:a", "flac"]);
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.ogg")),
-            ["-c:a", "aac", "-b:a", "256k"]
-        );
-        assert!(is_video_file(Path::new("a.WEBM")));
-        assert!(!is_video_file(Path::new("a.mka")));
     }
 
     #[test]

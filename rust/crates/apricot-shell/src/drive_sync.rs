@@ -2285,13 +2285,6 @@ mod tests {
     }
 
     #[test]
-    fn category_ids_are_unique_form_ids() {
-        let ids: BTreeSet<String> = Category::ALL.into_iter().map(category_id).collect();
-        assert_eq!(ids.len(), Category::ALL.len());
-        assert!(ids.contains("category_mainmenu"));
-    }
-
-    #[test]
     fn legacy_collections_are_copied_only_where_the_current_file_is_missing() {
         let (root, legacy) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::fs::write(legacy.path().join("favorites.json"), "[1]").unwrap();

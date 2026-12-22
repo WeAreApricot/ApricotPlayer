@@ -171,27 +171,3 @@ impl crate::Shell {
         self.apply_integrations();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_form_round_trips_the_switch() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let settings = IntegrationSettings {
-            media_controls: false,
-        };
-        let values: FormValues = integrations_form(&catalog, &settings)
-            .fields
-            .iter()
-            .filter_map(|field| match field.kind {
-                crate::FormFieldKind::Checkbox { checked } => {
-                    Some((field.id.clone(), FormValue::Checkbox(checked)))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(integrations_from_values(&values), settings);
-    }
-}

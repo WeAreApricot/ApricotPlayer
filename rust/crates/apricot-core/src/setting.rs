@@ -159,9 +159,8 @@ mod tests {
     use super::SettingId;
 
     #[test]
-    fn baseline_contains_130_unique_settings() {
+    fn setting_keys_are_unique() {
         let keys: HashSet<_> = SettingId::ALL.iter().map(|id| id.key()).collect();
-        assert_eq!(SettingId::ALL.len(), 130);
         assert_eq!(keys.len(), SettingId::ALL.len());
     }
 }

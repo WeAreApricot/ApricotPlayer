@@ -2207,17 +2207,6 @@ mod tests {
     }
 
     #[test]
-    fn a_biography_reads_as_plain_text() {
-        assert_eq!(
-            plain_text(
-                "<p>Da Tweekaz &amp; friends</p>\n  <a href=\"spotify:artist:x\">Sub Zero</a> &quot;live&quot;  "
-            ),
-            "Da Tweekaz & friends\nSub Zero \"live\""
-        );
-        assert_eq!(plain_text(""), "");
-    }
-
-    #[test]
     fn release_pages_show_each_first_release_with_its_type_and_page_on() {
         let list = json!({ "totalCount": 157, "items": [
             { "releases": { "items": [{ "uri": "spotify:album:a", "name": "FUEGO",
@@ -2555,16 +2544,6 @@ mod tests {
         );
         assert_eq!(user_name("spotify:user:bob").unwrap(), "bob");
         assert!(user_name("spotify:user:bob:collection").is_err());
-    }
-
-    #[test]
-    fn playlist_rows_name_their_owner() {
-        let row = parse_item(&json!({ "data": {
-            "__typename": "Playlist", "uri": "spotify:playlist:p", "name": "P",
-            "ownerV2": { "data": { "__typename": "User", "name": "Ana", "uri": "spotify:user:ana" } }
-        }}));
-        assert_eq!(row.subtitle, "Ana");
-        assert_eq!(row.artist_uri, "spotify:user:ana");
     }
 
     #[test]

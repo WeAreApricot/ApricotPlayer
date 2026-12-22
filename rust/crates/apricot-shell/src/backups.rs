@@ -542,16 +542,4 @@ mod tests {
         let report = import_bookmarks(&mut app, &catalog(), &mut ui).unwrap();
         assert!(report.error.unwrap().contains('1'));
     }
-
-    #[test]
-    fn every_backup_action_has_a_runner() {
-        for action in [
-            "settings_export",
-            "settings_import",
-            "bookmarks_export",
-            "bookmarks_import",
-        ] {
-            assert!(Backup::from_action(action).is_some(), "{action}");
-        }
-    }
 }

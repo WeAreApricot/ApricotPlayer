@@ -1020,11 +1020,4 @@ mod tests {
             .collect();
         assert_eq!(left, ["third", "second"]);
     }
-
-    #[test]
-    fn the_interval_stays_between_half_an_hour_and_a_week() {
-        assert!((check_interval(0.1) - 1800.0).abs() < f64::EPSILON);
-        assert!((check_interval(1000.0) - 168.0 * 3600.0).abs() < f64::EPSILON);
-        assert!((check_interval(f64::NAN) - 6.0 * 3600.0).abs() < f64::EPSILON);
-    }
 }

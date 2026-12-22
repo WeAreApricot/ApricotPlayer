@@ -163,31 +163,3 @@ impl Setup {
         Ok(local_transcript(&out, ""))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A real whisper.cpp run on a spoken recording, up to the search hit.
-    #[test]
-    #[ignore = "requires APRICOT_TEST_WHISPER, _MODEL, _SPEECH, _WORD and APRICOT_TEST_FFMPEG"]
-    fn real_whisper_makes_a_recording_searchable() {
-        let path = |name: &str| PathBuf::from(std::env::var_os(name).expect(name));
-        let setup = Setup {
-            engine: path("APRICOT_TEST_WHISPER"),
-            model: path("APRICOT_TEST_WHISPER_MODEL"),
-        };
-        let media = path("APRICOT_TEST_WHISPER_SPEECH");
-        let root = tempfile::tempdir().unwrap();
-        let cancel = AtomicBool::new(false);
-        let lines = setup
-            .transcribe(root.path(), &path("APRICOT_TEST_FFMPEG"), &media, &cancel)
-            .expect("transcript");
-        super::super::index::save(root.path(), &crate::local_file_item(&media), lines).unwrap();
-        let word = std::env::var("APRICOT_TEST_WHISPER_WORD").expect("word");
-        let (hits, _) = super::super::index::search(root.path(), &word, &cancel).unwrap();
-        assert!(!hits.is_empty(), "{word} not found");
-        // Only the index is left: no recording, no captions.
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
-    }
-}

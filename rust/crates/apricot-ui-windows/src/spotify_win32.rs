@@ -100,12 +100,6 @@ pub(super) const fn is_view(view: MainView) -> bool {
 }
 
 impl SpotifyState {
-    #[cfg(test)]
-    pub(super) fn fixture_runtime(&mut self, app_data: &std::path::Path) {
-        let (service, receiver) = SpotifyService::new(app_data, Arc::new(|| {}));
-        self.service = Some(Arc::new(service));
-        self.receiver = Some(receiver);
-    }
     /// The session runtime once it started.
     pub(super) const fn service_ref(&self) -> Option<&Arc<SpotifyService>> {
         self.service.as_ref()

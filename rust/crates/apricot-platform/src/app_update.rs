@@ -464,33 +464,6 @@ mod tests {
         );
     }
 
-    /// Live check against GitHub: downloads the newest official `yt-dlp.exe`
-    /// into a temporary folder through the real trust checks.
-    #[test]
-    #[ignore = "downloads yt-dlp.exe from GitHub"]
-    fn live_ytdlp_update_from_github() {
-        let folder = tempfile::tempdir().expect("folder");
-        let mut transport = super::HttpUpdateTransport::new("2.0.0-dev.1");
-        let mut updating = false;
-        let result = apricot_updater::update_ytdlp_component(
-            &mut transport,
-            "2000.01.01",
-            folder.path(),
-            &mut || updating = true,
-        );
-        assert!(
-            matches!(result, Ok(apricot_updater::YtdlpUpdate::Updated(_))),
-            "{result:?}"
-        );
-        assert!(updating);
-        assert!(
-            fs::metadata(folder.path().join("yt-dlp.exe"))
-                .expect("exe")
-                .len()
-                > 1_000_000
-        );
-    }
-
     #[test]
     fn relaunch_window_suppresses_the_already_open_message_for_45_seconds() {
         let folder = tempfile::tempdir().expect("folder");

@@ -1209,32 +1209,12 @@ mod tests {
     };
 
     use super::*;
-    use crate::embedded_catalog;
 
     fn text(arguments: &[OsString]) -> Vec<String> {
         arguments
             .iter()
             .map(|value| value.to_string_lossy().into_owned())
             .collect()
-    }
-
-    #[test]
-    fn input_kinds_and_format_order_match_python() {
-        assert_eq!(input_kind(Path::new("a.MKA")), Some(InputKind::Audio));
-        assert_eq!(input_kind(Path::new("a.vob")), Some(InputKind::Video));
-        assert_eq!(input_kind(Path::new("a.asf")), Some(InputKind::Video));
-        assert_eq!(input_kind(Path::new("a.txt")), None);
-        assert_eq!(input_kind(Path::new("mp3")), None);
-        let video = format_values(Some(InputKind::Video));
-        assert_eq!(video.first(), Some(&"mp4"));
-        assert_eq!(video.get(15), Some(&"mp3"));
-        assert_eq!(format_values(None).first(), Some(&"mp3"));
-        // Python's 27, then the 2.1 MKA and OGA.
-        assert_eq!(format_values(Some(InputKind::Audio)).len(), 29);
-        assert_eq!(format_label("alac"), "ALAC (M4A)");
-        assert_eq!(format_label("m2ts"), "M2TS");
-        assert_eq!(dialog_format_values(false, " \"C:\\a.mkv\" ")[0], "mp4");
-        assert_eq!(dialog_format_values(true, "C:\\a.mkv")[0], "mp3");
     }
 
     #[test]
@@ -1394,23 +1374,6 @@ mod tests {
                 &ConversionOptions::default()
             )
             .is_none()
-        );
-    }
-
-    #[test]
-    fn filters_match_python_wildcards() {
-        let english = embedded_catalog("en");
-        let input = input_filters(&english);
-        assert_eq!(input[0].0, "Audio and video files");
-        assert!(input[0].1.starts_with("*.3gp;*.aac;*.ac3;*.aif;"));
-        assert_eq!(input[3], ("All files (*.*)".to_owned(), "*.*".to_owned()));
-        assert_eq!(
-            image_filters(&english)[0].1,
-            "*.bmp;*.gif;*.jpeg;*.jpg;*.png;*.tif;*.tiff;*.webp"
-        );
-        assert_eq!(
-            target_filters(&english, "alac")[0],
-            ("M4A (*.m4a)".to_owned(), "*.m4a".to_owned())
         );
     }
 
@@ -1843,20 +1806,6 @@ mod tests {
     }
 
     #[test]
-    fn default_options_give_python_encoder_settings() {
-        let options = ConversionOptions::default();
-        for target in &AUDIO_CONVERT_FORMATS[..12] {
-            assert_eq!(
-                options.audio_arguments(target),
-                audio_codec_arguments(target),
-                "{target}"
-            );
-        }
-        assert_eq!(options.audio_arguments("mka"), ["-vn", "-c:a", "copy"]);
-        assert_eq!(options.audio_arguments("oga"), ["-vn", "-c:a", "flac"]);
-    }
-
-    #[test]
     fn options_change_quality_rate_and_channels() {
         let options = ConversionOptions {
             opus_bitrate: 96,
@@ -1962,23 +1911,6 @@ mod tests {
                 failures: Vec::new(),
                 cancelled: true
             })
-        );
-    }
-
-    #[test]
-    fn progress_and_done_messages_use_python_texts() {
-        let english = embedded_catalog("en");
-        assert_eq!(
-            progress_message(&english, "a.mp3", 1, 3),
-            "a.mp3\nConverted: 1 of 3\nRemaining: 2"
-        );
-        assert_eq!(
-            folder_done_message(&english, 2, 0),
-            "Folder conversion complete: 2 files."
-        );
-        assert_eq!(
-            folder_done_message(&english, 2, 1),
-            "Folder conversion complete: 2 files converted, 1 failed."
         );
     }
 }

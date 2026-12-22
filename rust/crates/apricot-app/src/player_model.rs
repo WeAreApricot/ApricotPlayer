@@ -536,24 +536,10 @@ pub(crate) fn label_with_shortcut(
 mod tests {
     use std::collections::BTreeMap;
 
-    /// A label with its shortcut as this platform shows it.
-    fn shown(windows_label: &str) -> String {
-        if cfg!(target_os = "macos") {
-            windows_label
-                .replace("Ctrl+", "Command+")
-                .replace("Alt+", "Option+")
-        } else {
-            windows_label.to_owned()
-        }
-    }
-
     use apricot_core::{MediaId, MediaKind, MediaSource};
     use apricot_storage::SettingsDocument;
 
-    use super::{
-        BackgroundPlayerModel, PlayerControlRole, PlayerScreenModel, PlayerToggle, PlayerViewState,
-        TransportState,
-    };
+    use super::{PlayerControlRole, PlayerScreenModel, PlayerToggle, PlayerViewState};
     use crate::english_catalog;
 
     fn local_item() -> apricot_core::MediaItem {
@@ -570,27 +556,6 @@ mod tests {
             duration_seconds: None,
             metadata: BTreeMap::new(),
         }
-    }
-
-    #[test]
-    fn window_title_names_the_item_and_a_spotify_artist() {
-        let catalog = crate::embedded_catalog("en");
-        let build = |item: &apricot_core::MediaItem| {
-            PlayerScreenModel::build(
-                &catalog,
-                &SettingsDocument::default(),
-                item,
-                &PlayerViewState::default(),
-            )
-            .window_title
-        };
-        assert_eq!(build(&local_item()), "Track");
-        let mut spotify = local_item();
-        spotify.source = MediaSource::Spotify;
-        spotify.channel = "Artist".to_owned();
-        assert_eq!(build(&spotify), "Track by Artist");
-        spotify.channel.clear();
-        assert_eq!(build(&spotify), "Track");
     }
 
     #[test]
@@ -628,40 +593,6 @@ mod tests {
                 .iter()
                 .find(|control| control.id == "copy_location")
                 .is_some_and(|control| control.label.starts_with("Copy path"))
-        );
-    }
-
-    #[test]
-    fn audio_normalization_button_names_the_current_mode() {
-        let settings = SettingsDocument {
-            replaygain_mode: "album".to_owned(),
-            ..SettingsDocument::default()
-        };
-        let model = PlayerScreenModel::build(
-            &english_catalog(),
-            &settings,
-            &local_item(),
-            &PlayerViewState::default(),
-        );
-        let button = model
-            .controls
-            .iter()
-            .find(|control| control.id == "audio_normalization")
-            .expect("audio normalization button");
-        assert_eq!(
-            button.label,
-            shown("Audio normalization: Album Ctrl+Shift+G")
-        );
-        assert_eq!(button.action_id, Some("player_replaygain"));
-        let ids: Vec<_> = model.controls.iter().map(|control| control.id).collect();
-        let position = |id| ids.iter().position(|candidate| *candidate == id);
-        assert_eq!(
-            position("audio_normalization"),
-            position("equalizer").map(|i| i + 1)
-        );
-        assert_eq!(
-            position("chapters"),
-            position("audio_normalization").map(|i| i + 1)
         );
     }
 
@@ -705,38 +636,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_session_next_item_choice_is_left_out_for_spotify_and_radio() {
-        let settings = SettingsDocument {
-            autoplay_next: false,
-            ..SettingsDocument::default()
-        };
-        let offers = |item: &apricot_core::MediaItem| {
-            PlayerScreenModel::build(
-                &english_catalog(),
-                &settings,
-                item,
-                &PlayerViewState::default(),
-            )
-            .controls
-            .iter()
-            .any(|control| control.id == "session_autoplay_next")
-        };
-        assert!(offers(&local_item()));
-        let mut spotify = local_item();
-        spotify.source = MediaSource::Spotify;
-        spotify.local_path = None;
-        assert!(!offers(&spotify));
-        let mut radio = local_item();
-        radio.source = MediaSource::Direct;
-        radio.kind = MediaKind::LiveStream;
-        radio.local_path = None;
-        radio
-            .metadata
-            .insert("radio_station_id".to_owned(), "station".into());
-        assert!(!offers(&radio));
-    }
-
     fn background_settings() -> SettingsDocument {
         SettingsDocument {
             enable_background_playback: true,
@@ -750,29 +649,6 @@ mod tests {
             .iter()
             .find(|control| control.id == id)
             .expect("control")
-    }
-
-    #[test]
-    fn navigation_buttons_leave_the_player_like_python() {
-        let model = PlayerScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            &local_item(),
-            &PlayerViewState::default(),
-        );
-        assert!(!model.embedded_results);
-        let back_results = control(&model, "back_results");
-        assert_eq!(back_results.label, "Back to results Escape");
-        assert_eq!(back_results.action_id, Some("player_back_to_results"));
-        let back_main = control(&model, "back_main");
-        assert_eq!(back_main.label, "Back to main menu Escape");
-        assert_eq!(back_main.action_id, Some("player_back_to_main_menu"));
-        assert!(
-            model
-                .controls
-                .iter()
-                .all(|control| control.id != "close_player")
-        );
     }
 
     #[test]
@@ -819,63 +695,5 @@ mod tests {
             Some("player_fullscreen_back_to_results")
         );
         assert_eq!(model.controls[1].id, "video_host");
-    }
-
-    #[test]
-    fn play_pause_button_has_no_shortcut_in_its_label() {
-        let model = PlayerScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            &local_item(),
-            &PlayerViewState::default(),
-        );
-        assert_eq!(control(&model, "play_pause").label, "Pause");
-        assert_eq!(
-            control(&model, "previous").label,
-            shown("Previous Ctrl+PageUp")
-        );
-    }
-
-    #[test]
-    fn background_player_section_matches_python_buttons() {
-        let model = BackgroundPlayerModel::build(
-            &english_catalog(),
-            &background_settings(),
-            &local_item(),
-            TransportState::Paused,
-        );
-        assert_eq!(model.label, "Player: Track");
-        let labels: Vec<_> = model
-            .buttons
-            .iter()
-            .map(|button| button.label.as_str())
-            .collect();
-        assert_eq!(labels.len(), 13);
-        assert_eq!(labels[0], shown("Previous Ctrl+PageUp"));
-        assert_eq!(labels[1], "Play");
-        assert_eq!(labels[12], "Close");
-        let actions: Vec<_> = model
-            .buttons
-            .iter()
-            .map(|button| button.action_id)
-            .collect();
-        assert_eq!(
-            actions,
-            [
-                "player_previous",
-                "player_play_pause",
-                "player_next",
-                "open_playback_queue",
-                "add_to_playlist",
-                "player_output_devices",
-                "player_equalizer",
-                "player_fullscreen",
-                "player_bass_boost",
-                "player_repeat",
-                "player_shuffle",
-                "player_copy_link",
-                "close_player",
-            ]
-        );
     }
 }

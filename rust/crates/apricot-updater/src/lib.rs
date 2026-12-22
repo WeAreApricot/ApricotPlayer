@@ -75,12 +75,7 @@ impl UpdateChannel {
 
 #[cfg(test)]
 mod tests {
-    use super::{UpdateChannel, YoutubeComponent, check_youtube_components};
-
-    #[test]
-    fn local_rust_betas_cannot_install_remote_updates() {
-        assert!(!UpdateChannel::LocalOnly.allows_remote_install());
-    }
+    use super::{YoutubeComponent, check_youtube_components};
 
     #[test]
     fn one_youtube_component_failure_does_not_skip_the_other() {

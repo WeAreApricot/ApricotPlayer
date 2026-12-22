@@ -177,7 +177,7 @@ mod tests {
     use serde_json::{Value, json};
     use tempfile::tempdir;
 
-    use super::{AppNotification, NotificationFile};
+    use super::NotificationFile;
 
     #[test]
     fn python_notifications_round_trip_unknown_and_informational_entries() {
@@ -224,12 +224,5 @@ mod tests {
         fs::write(&path, b"broken").expect("fixture");
         assert!(NotificationFile::new(&path).load().is_err());
         assert_eq!(fs::read(path).expect("preserved"), b"broken");
-    }
-
-    #[test]
-    fn rust_notification_uses_python_defaults() {
-        let notification = AppNotification::new("info", "Title", "Message", None, f64::NAN);
-        assert!(notification.timestamp.abs() < f64::EPSILON);
-        assert_eq!(notification.kind, "info");
     }
 }

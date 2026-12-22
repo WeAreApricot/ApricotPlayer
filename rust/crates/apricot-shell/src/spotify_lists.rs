@@ -3302,13 +3302,6 @@ impl Shell {
         self.browse_render(ui, true);
     }
 
-    pub(crate) fn spotify_browse_test_profile(&mut self, ui: &mut dyn ShellUi) {
-        self.browse_open(
-            ui,
-            Source::MyProfile("spotify:user:me".into()),
-            "My profile".into(),
-        );
-    }
     pub(crate) fn spotify_browse_test_activate(&mut self, ui: &mut dyn ShellUi) {
         self.browse_remember_selection(ui);
         let item = self.browse_selected_item(ui).cloned().unwrap();

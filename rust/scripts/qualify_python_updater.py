@@ -110,6 +110,8 @@ def main() -> None:
             # Fail after copying, so the old script must actually restore the
             # executable and _internal, not just reject a download checksum.
             before = hashlib.sha256((target / "ApricotPlayer.exe").read_bytes()).hexdigest()
+            # The download is a hard link to the package: never write through it.
+            downloaded.unlink(missing_ok=True)
             with zipfile.ZipFile(downloaded, "w", compression=zipfile.ZIP_STORED) as archive:
                 archive.writestr("ApricotPlayer/ApricotPlayer.exe", b"MZ")
                 archive.writestr("ApricotPlayer/_internal/padding", os.urandom(1024 * 1024))

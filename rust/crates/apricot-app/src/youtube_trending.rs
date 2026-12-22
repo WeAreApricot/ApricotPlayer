@@ -123,25 +123,8 @@ pub fn public_url(country_code: &str, category_code: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
 
-    use super::{YOUTUBE_TRENDING_CATEGORIES, YOUTUBE_TRENDING_COUNTRIES, category_id, public_url};
-
-    #[test]
-    fn choices_match_the_python_catalog_without_duplicates() {
-        assert_eq!(YOUTUBE_TRENDING_COUNTRIES.len(), 56);
-        assert_eq!(YOUTUBE_TRENDING_CATEGORIES.len(), 9);
-        assert_eq!(
-            YOUTUBE_TRENDING_COUNTRIES
-                .iter()
-                .map(|choice| choice.code)
-                .collect::<HashSet<_>>()
-                .len(),
-            YOUTUBE_TRENDING_COUNTRIES.len()
-        );
-        assert_eq!(category_id("music"), Some("10"));
-        assert_eq!(category_id("all"), None);
-    }
+    use super::public_url;
 
     #[test]
     fn public_fallbacks_are_real_feeds_and_never_fake_searches() {

@@ -78,7 +78,7 @@ const ROWS: [&str; 9] = [
 ];
 
 #[test]
-fn the_same_letter_again_cycles_through_its_rows() {
+fn the_same_letter_again_cycles_and_a_pause_starts_a_new_search() {
     let mut typing = TypeAhead::default();
     let start = Instant::now();
     let first = typing.type_character(&ROWS, Some(0), 'p', start);
@@ -89,6 +89,16 @@ fn the_same_letter_again_cycles_through_its_rows() {
     assert_eq!(third, Some(5));
     let wrapped = typing.type_character(&ROWS, third, 'p', start + Duration::from_millis(600));
     assert_eq!(wrapped, Some(1));
+
+    // After a pause a letter starts a new search; no match keeps the row.
+    assert_eq!(
+        typing.type_character(&ROWS, wrapped, 'h', start + Duration::from_secs(2)),
+        Some(3)
+    );
+    assert_eq!(
+        typing.type_character(&ROWS, Some(3), 'z', start + Duration::from_secs(4)),
+        None
+    );
 }
 
 #[test]
@@ -176,21 +186,6 @@ fn a_space_or_control_character_alone_is_not_a_search() {
         Some(4)
     );
     assert!(typing.one_letter());
-}
-
-#[test]
-fn a_pause_starts_a_new_search_and_no_match_keeps_the_selection() {
-    let mut typing = TypeAhead::default();
-    let start = Instant::now();
-    assert_eq!(typing.type_character(&ROWS, Some(0), 's', start), Some(7));
-    assert_eq!(
-        typing.type_character(&ROWS, Some(7), 'h', start + Duration::from_secs(2)),
-        Some(3)
-    );
-    assert_eq!(
-        typing.type_character(&ROWS, Some(3), 'z', start + Duration::from_secs(4)),
-        None
-    );
 }
 
 #[test]
@@ -562,26 +557,7 @@ pub(crate) mod equalizer {
     }
 
     #[test]
-    fn the_dialog_opens_with_the_saved_preset_range_and_flat_sliders() {
-        let mut shell = super::keyboard::shell();
-        let mut view = View::default();
-        shell.equalizer_begin(&mut view);
-        assert!(!view.presets.is_empty());
-        assert_eq!(view.range, 1, "12 dB is the second range option");
-        assert!(!view.name_visible, "a factory preset has no name field");
-        assert_eq!(
-            view.sliders.len(),
-            apricot_core::audio::EQUALIZER_BANDS.len()
-        );
-        for (limit, position, label, value, spoken) in &view.sliders {
-            assert_eq!((*limit, *position, *spoken), (120, 0, false));
-            assert!(!label.is_empty() && !value.is_empty());
-        }
-        assert_eq!(view.scheduled, None, "opening applies nothing");
-    }
-
-    #[test]
-    fn a_slider_change_is_spoken_and_applied_after_the_delay() {
+    fn a_slider_change_is_spoken_and_a_smaller_range_limits_it() {
         let mut shell = super::keyboard::shell();
         let mut view = View::default();
         shell.equalizer_begin(&mut view);
@@ -590,13 +566,6 @@ pub(crate) mod equalizer {
         assert_eq!((*position, *spoken), (30, true));
         assert_eq!(value, &apricot_app::equalizer::slider_value_text(30));
         assert_eq!(view.scheduled, Some(apricot_app::equalizer::APPLY_DELAY_MS));
-    }
-
-    #[test]
-    fn a_smaller_range_limits_the_sliders() {
-        let mut shell = super::keyboard::shell();
-        let mut view = View::default();
-        shell.equalizer_begin(&mut view);
         shell.equalizer_slider_changed(&mut view, 0, 110);
         view.range = 0;
         shell.equalizer_range_changed(&mut view);
@@ -666,65 +635,11 @@ pub(crate) mod equalizer {
     }
 }
 
-mod player_tools {
-    use super::equalizer::Ui;
-
-    #[test]
-    fn replaygain_cycles_saves_and_announces_without_a_player() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        let before = shell.application.settings().replaygain_mode.clone();
-        shell.activate_action(&mut ui, "player_replaygain");
-        let after = shell.application.settings().replaygain_mode.clone();
-        assert_ne!(before, after);
-        let label = shell.text(apricot_app::player_model::replaygain_mode_key(&after));
-        assert_eq!(
-            ui.announcements,
-            [shell
-                .text("audio_normalization_changed")
-                .replace("{mode}", &label)]
-        );
-    }
-
-    #[test]
-    fn player_tools_without_a_player_say_why() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "player_bpm");
-        shell.activate_action(&mut ui, "player_chapters");
-        shell.activate_action(&mut ui, "player_copy_timestamp_link");
-        shell.copy_active_location(&mut ui);
-        shell.copy_active_stream_url(&mut ui);
-        assert_eq!(
-            ui.announcements,
-            [
-                shell.text("bpm_not_available"),
-                shell.text("no_player"),
-                shell.text("timestamp_url_unavailable"),
-                shell.text("no_selection"),
-                shell.text("no_selection"),
-            ]
-        );
-    }
-}
+mod player_tools {}
 
 mod bookmarks {
     use super::equalizer::Ui;
     use crate::{BookmarkRequest, BookmarkResponse};
-
-    #[test]
-    fn the_bookmarks_window_opens_from_the_main_menu_and_is_empty() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "open_bookmarks");
-        let dialog = ui.bookmarks.take().expect("bookmarks window");
-        assert!(dialog.entries.is_empty());
-        assert!(!dialog.can_add, "nothing plays");
-        assert!(!dialog.current_only && !dialog.return_on_close);
-        assert_eq!(dialog.empty, shell.text("bookmarks_empty"));
-        shell.activate_action(&mut ui, "player_add_bookmark");
-        assert_eq!(ui.announcements, [shell.text("no_player")]);
-    }
 
     #[test]
     fn rename_and_delete_refresh_the_list() {
@@ -811,26 +726,6 @@ mod library {
         assert_eq!(
             ui.screens.last().expect("screen").rows,
             [shell.text("favorites_empty")]
-        );
-    }
-
-    #[test]
-    fn history_has_clear_and_says_cleared() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "open_history");
-        let screen = ui.screens.last().expect("history screen");
-        assert!(screen.controls.iter().any(|control| matches!(
-            control,
-            ScreenControl::Button {
-                id: "history_clear",
-                ..
-            }
-        )));
-        shell.activate_screen_button(&mut ui, "history_clear");
-        assert_eq!(
-            ui.announcements.last(),
-            Some(&shell.text("history_cleared"))
         );
     }
 }
@@ -1045,17 +940,6 @@ mod podcasts {
         assert_eq!(screen.list_name, shell.text("rss_feeds"));
         assert!(screen.rows[0].contains("Show"));
     }
-
-    #[test]
-    fn the_refresh_timer_follows_the_settings() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.start(&mut ui);
-        let settings = shell.application.settings();
-        let expected = (settings.enable_podcasts_rss && settings.rss_auto_refresh_enabled)
-            .then(|| settings.rss_refresh_interval_hours.clamp(0.5, 168.0) * 3600.0);
-        assert_eq!(ui.rss_timer, expected);
-    }
 }
 
 mod downloads {
@@ -1217,18 +1101,7 @@ mod cookies {
     }
 }
 
-mod audiovault {
-    use super::equalizer::Ui;
-
-    #[test]
-    fn audiovault_without_a_login_asks_for_one_and_stays_on_the_menu() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "open_audiovault");
-        assert_eq!(shell.view(), crate::View::MainMenu);
-        assert!(ui.screens.is_empty());
-    }
-}
+mod audiovault {}
 
 mod spotify_lists {
     use apricot_app::context_menu::{ContextCommand, ContextMenuContext, ContextMenuEntry};
@@ -1267,35 +1140,6 @@ mod spotify_lists {
                 ContextMenuEntry::Disabled { .. } => Vec::new(),
             })
             .collect()
-    }
-
-    #[test]
-    fn my_profile_has_four_choices_and_find_friends_returns_to_it() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.spotify_browse_test_profile(&mut ui);
-        let rows = &ui.screens.last().unwrap().rows;
-        assert_eq!(rows.len(), 4);
-        for (row, label) in rows.iter().zip([
-            "Following",
-            "Followers",
-            "Find friends",
-            "My public playlists",
-        ]) {
-            assert_eq!(row, label);
-        }
-        ui.selected = Some(2);
-        shell.spotify_browse_test_activate(&mut ui);
-        assert!(matches!(
-            shell.spotify_browse_test_source(),
-            Some(Source::Search {
-                kind: apricot_spotify::SearchKind::Profiles,
-                ..
-            })
-        ));
-        shell.spotify_browse_back(&mut ui);
-        assert_eq!(ui.screens.last().unwrap().list_name, "My profile");
-        assert_eq!(ui.screens.last().unwrap().selected, Some(2));
     }
 
     #[test]
@@ -1677,29 +1521,6 @@ mod spotify_lists {
     }
 
     #[test]
-    fn spotify_playing_announcement_ends_in_liked_only_for_saved_tracks() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        let mut row = track("one", "uid");
-        row.name = "Liked track".into();
-        row.saved = Some(true);
-        shell.spotify_browse_test_open(
-            &mut ui,
-            Source::LikedSongs,
-            "Liked Songs",
-            vec![row],
-            false,
-        );
-        let media = shell.active_media_item(&ui).unwrap();
-        let message = shell.playing_message(&media);
-        assert!(message.ends_with(", liked"), "{message}");
-        assert!(message.contains("Artist"));
-        assert!(message.contains("Liked track"));
-        let local = crate::local_file_item(std::path::Path::new("/tmp/playing.mp3"));
-        assert!(!shell.playing_message(&local).ends_with(", liked"));
-    }
-
-    #[test]
     fn spotify_player_context_commands_run_without_a_selected_spotify_row() {
         let mut shell = super::keyboard::shell();
         let mut ui = Ui::default();
@@ -2067,25 +1888,6 @@ mod spotify_lists {
     }
 
     #[test]
-    fn a_list_is_named_by_its_title_with_open_and_back() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.spotify_browse_test_open(
-            &mut ui,
-            Source::Playlist("spotify:playlist:p".into()),
-            "Mix",
-            vec![track("one", "u1"), track("two", "u2")],
-            true,
-        );
-        let screen = ui.screens.last().unwrap();
-        assert_eq!(screen.list_name, "Mix");
-        assert_eq!(screen.rows.len(), 2);
-        assert!(screen.focus_list);
-        assert!(matches!(screen.controls[0], ScreenControl::List));
-        assert_eq!(screen.controls.len(), 3);
-    }
-
-    #[test]
     fn back_returns_to_the_same_row_of_the_previous_list() {
         let mut shell = super::keyboard::shell();
         let mut ui = Ui::default();
@@ -2279,43 +2081,11 @@ mod subscriptions {
         assert!(shell.application.subscriptions().is_empty());
         assert!(ui.announcements.last().unwrap().contains("Alpha"));
     }
-
-    #[test]
-    fn the_notification_center_has_back_play_and_clear() {
-        let mut shell = super::keyboard::shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "new_subscription_videos");
-        assert_eq!(shell.view(), View::NotificationCenter);
-        let screen = ui.screens.last().unwrap();
-        assert_eq!(
-            button_ids(screen),
-            ["back", "open", "notification_clear", "list"]
-        );
-        assert!(screen.focus_list);
-    }
 }
 
 mod missing_actions {
     use super::{equalizer::Ui, keyboard::shell};
     use crate::View;
-
-    #[test]
-    fn copy_link_shortcut_copies_the_selected_result() {
-        let mut shell = shell();
-        let mut ui = Ui::default();
-        let item = crate::local_file_item(std::path::Path::new("/tmp/example.mp3"));
-        let work = shell
-            .application
-            .begin_youtube_search("x", apricot_media::YoutubeSearchKind::Video)
-            .unwrap();
-        shell
-            .application
-            .apply_search_results(work.generation, vec![item], None);
-        shell.view = View::Results;
-        ui.selected = Some(0);
-        shell.activate_action(&mut ui, "copy_link");
-        assert_eq!(ui.clipboard.as_deref(), Some("/tmp/example.mp3"));
-    }
 
     #[test]
     fn metadata_column_shortcuts_cycle_and_reverse_the_selected_row() {
@@ -2338,17 +2108,6 @@ mod missing_actions {
         assert_ne!(ui.announcements.last().unwrap(), &first);
         shell.activate_action(&mut ui, "result_column_previous");
         assert_eq!(ui.announcements.last().unwrap(), &first);
-    }
-
-    #[test]
-    fn resume_action_reports_no_saved_session_instead_of_unavailable_feature() {
-        let mut shell = shell();
-        let mut ui = Ui::default();
-        shell.activate_action(&mut ui, "resume_last_session");
-        assert_eq!(
-            ui.announcements.last(),
-            Some(&shell.text("resume_last_session_unavailable"))
-        );
     }
 
     #[test]

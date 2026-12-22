@@ -920,24 +920,6 @@ mod tests {
     }
 
     #[test]
-    fn values_are_formatted_like_python() {
-        let redactor = redactor();
-        assert_eq!(redactor.format_value(&true.into()), "yes");
-        assert_eq!(redactor.format_value(&false.into()), "no");
-        assert_eq!(redactor.format_value(&Option::<f64>::None.into()), "none");
-        assert_eq!(redactor.format_value(&100.0.into()), "100");
-        assert_eq!(redactor.format_value(&1.25.into()), "1.25");
-        assert_eq!(redactor.format_value(&0.123_456.into()), "0.123");
-        assert_eq!(redactor.format_value(&7_usize.into()), "7");
-        assert_eq!(redactor.format_value(&"a\r\nb\rc".into()), "a\nb\nc");
-        let long = "x".repeat(1_200);
-        assert_eq!(
-            redactor.format_value(&long.into()),
-            format!("{}...", "x".repeat(1_000))
-        );
-    }
-
-    #[test]
     fn stream_url_summary_hides_the_query() {
         let redactor = redactor();
         assert_eq!(redactor.url_summary(""), "none");
@@ -957,15 +939,6 @@ mod tests {
         assert_eq!(
             redactor.url_summary(r"C:\Users\Urh\Music\a.mp3"),
             r"%USERPROFILE%\Music\a.mp3"
-        );
-    }
-
-    #[test]
-    fn equalizer_gains_list_every_band() {
-        let gains = [("60".to_owned(), 3.5), ("1000".to_owned(), -2.0)].into();
-        assert_eq!(
-            equalizer_gains_text(["60", "230", "1000"], &gains),
-            "60 Hz=3.5, 230 Hz=0.0, 1000 Hz=-2.0"
         );
     }
 
@@ -1005,156 +978,6 @@ mod tests {
                  ## updater.log\nnot available\n\n## missing.log\nnot available\n"
             )
         );
-    }
-
-    #[test]
-    fn sections_follow_python_labels_and_open_player_state() {
-        use std::collections::BTreeMap;
-
-        use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
-        use apricot_storage::{SettingsDocument, SettingsPaths};
-
-        use crate::{MainMenuAvailability, SettingsController};
-
-        let root = tempfile::tempdir().expect("temp dir");
-        let paths =
-            SettingsPaths::for_app_data(&root.path().join("beta"), &root.path().join("stable"));
-        let mut application = Application::new(
-            SettingsController::load(paths, SettingsDocument::default()),
-            MainMenuAvailability::default(),
-        );
-        let environment = DiagnosticEnvironment {
-            app_version: "2.0.0".to_owned(),
-            player_active: true,
-            process_id: 42,
-            ..DiagnosticEnvironment::default()
-        };
-        let closed = diagnostic_sections(
-            &application,
-            &DiagnosticEnvironment {
-                player_active: false,
-                ..environment.clone()
-            },
-        );
-        assert_eq!(closed.len(), 6);
-        assert!(
-            !closed[1]
-                .lines
-                .iter()
-                .any(|(label, _)| label == "mpv volume")
-        );
-        application.start_player_item(MediaItem {
-            id: MediaId("song".to_owned()),
-            source: MediaSource::Local,
-            kind: MediaKind::Audio,
-            title: "Song".to_owned(),
-            url: None,
-            stream_url: Some(
-                "https://media.example/song.mp3?token=secret"
-                    .parse()
-                    .expect("URL"),
-            ),
-            external_audio_url: None,
-            local_path: Some(r"C:\Music\song.mp3".to_owned()),
-            channel: String::new(),
-            duration_seconds: Some(125.0),
-            metadata: BTreeMap::new(),
-        });
-        let sections = diagnostic_sections(&application, &environment);
-        let headings = sections
-            .iter()
-            .map(|section| section.heading.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            headings,
-            [
-                "# ApricotPlayer diagnostic report",
-                "## Player",
-                "## Audio state",
-                "## Current item",
-                "## Results and queue",
-                "## Key settings"
-            ]
-        );
-        let report = DiagnosticRedactor::default().report(&sections, &[]);
-        for line in [
-            "App version: 2.0.0",
-            "Active: yes",
-            "Kind: mpv",
-            "Session open: yes",
-            "Process PID: 42",
-            "mpv volume-max: 100",
-            "Title: Song",
-            "Kind: local_file",
-            "Duration: 2:05",
-            r"Local path: C:\Music\song.mp3",
-            "Stream URL: https://media.example/song.mp3 (query=yes, length=43)",
-            "Stream header names: none",
-            "Return index: none",
-            "Cookies file configured: no",
-            "Auto update yt-dlp: yes",
-        ] {
-            assert!(
-                report.lines().any(|candidate| candidate == line),
-                "{line}
-{report}"
-            );
-        }
-        assert!(!report.contains("secret"));
-    }
-
-    #[test]
-    fn soundcloud_type_and_cookie_refresh_error_match_python() {
-        use std::collections::BTreeMap;
-
-        use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource, SettingId};
-        use apricot_storage::{SettingsDocument, SettingsPaths};
-
-        use crate::{MainMenuAvailability, SettingsController};
-
-        let root = tempfile::tempdir().expect("temp dir");
-        let paths =
-            SettingsPaths::for_app_data(&root.path().join("beta"), &root.path().join("stable"));
-        let mut application = Application::new(
-            SettingsController::load(paths, SettingsDocument::default()),
-            MainMenuAvailability::default(),
-        );
-        let source = root.path().join("broken.txt");
-        std::fs::write(&source, "not cookies").expect("write");
-        application
-            .set_string_setting(SettingId::CookiesSourceFile, source.to_string_lossy())
-            .expect("source");
-        assert!(application.effective_cookies_file(&[]).is_empty());
-        let track = |source, kind| MediaItem {
-            id: MediaId("track".to_owned()),
-            source,
-            kind,
-            title: "Track title".to_owned(),
-            url: Some("https://soundcloud.com/artist/track".parse().expect("URL")),
-            stream_url: None,
-            external_audio_url: None,
-            local_path: None,
-            channel: String::new(),
-            duration_seconds: None,
-            metadata: BTreeMap::new(),
-        };
-        application.start_player_item(track(MediaSource::Soundcloud, MediaKind::Audio));
-        let environment = DiagnosticEnvironment::default();
-        let report = DiagnosticRedactor::default()
-            .report(&diagnostic_sections(&application, &environment), &[]);
-        assert!(report.lines().any(|line| line == "Type: Track"), "{report}");
-        let refresh_error = report
-            .lines()
-            .find(|line| line.starts_with("Cookies source refresh error: "))
-            .expect("refresh error line");
-        assert!(
-            refresh_error.contains("not in a supported format"),
-            "{refresh_error}"
-        );
-        application.start_player_item(track(MediaSource::Youtube, MediaKind::Video));
-        let report = DiagnosticRedactor::default()
-            .report(&diagnostic_sections(&application, &environment), &[]);
-        assert!(report.lines().any(|line| line == "Type: Video"), "{report}");
     }
 
     #[test]

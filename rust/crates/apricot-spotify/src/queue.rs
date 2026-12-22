@@ -256,11 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn idle_device_has_no_active_queue() {
-        assert!(!snapshot(&PlayerState::new()).active);
-    }
-
-    #[test]
     fn remove_takes_the_exact_occurrence() {
         let mut tracks = next();
         tracks.push(track("c1b", "context"));

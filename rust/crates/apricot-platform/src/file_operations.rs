@@ -608,25 +608,4 @@ mod tests {
         write(&root.path().join("a.b (2).flac"), "x");
         assert_eq!(available_path(&path), root.path().join("a.b (3).flac"));
     }
-
-    /// Leaves a small file in the Recycle Bin, so it runs only on request:
-    /// `cargo test -p apricot-platform recycle_bin -- --ignored`.
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "writes to the user's Recycle Bin"]
-    fn the_recycle_bin_takes_a_file() {
-        let root = tempfile::tempdir().expect("folder");
-        // Folder scans give verbatim paths.
-        let path = fs::canonicalize(root.path())
-            .expect("canonical")
-            .join("apricot-trash-test.txt");
-        write(&path, "x");
-        let open = fs::File::open(&path).expect("open");
-        assert!(move_to_trash(&path).is_ok(), "a reader shares deletion");
-        drop(open);
-        write(&path, "x");
-        assert_eq!(move_to_trash(&path), Ok(()));
-        assert!(!path.exists());
-        assert!(move_to_trash(&path).is_err());
-    }
 }

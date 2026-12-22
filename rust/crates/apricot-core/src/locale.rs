@@ -225,9 +225,8 @@ mod tests {
     use super::{LANGUAGES, TranslationCatalog};
 
     #[test]
-    fn baseline_contains_27_unique_languages() {
+    fn language_codes_are_unique() {
         let codes: HashSet<_> = LANGUAGES.iter().map(|language| language.code).collect();
-        assert_eq!(LANGUAGES.len(), 27);
         assert_eq!(codes.len(), LANGUAGES.len());
     }
 

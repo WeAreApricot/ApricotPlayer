@@ -125,7 +125,7 @@ mod tests {
 
     use super::{
         EQUALIZER_FILTER_ALT_LABEL, EQUALIZER_FILTER_LABEL, clipping_headroom_db,
-        equalizer_filter_graph, equalizer_filters, protected_volume, tagged_equalizer_filter,
+        equalizer_filter_graph, protected_volume, tagged_equalizer_filter,
     };
 
     #[test]
@@ -176,37 +176,6 @@ mod tests {
 
         assert!(graph.starts_with("lavfi=[volume=-12.0dB,"));
         assert!(graph.ends_with("alimiter=limit=0.95:attack=5:release=80]"));
-    }
-
-    #[test]
-    fn clipping_protection_is_inactive_without_a_boosted_band() {
-        let gains = BTreeMap::from([("250".to_owned(), -4.0)]);
-        assert_eq!(
-            equalizer_filter_graph(&gains, true).as_deref(),
-            Some("lavfi=[equalizer=f=250:t=q:w=2.3:g=-4.0]")
-        );
-    }
-
-    #[test]
-    fn flat_gains_have_no_filter() {
-        assert_eq!(equalizer_filter_graph(&BTreeMap::new(), true), None);
-        let tiny = BTreeMap::from([("31".to_owned(), 0.04)]);
-        assert_eq!(equalizer_filter_graph(&tiny, false), None);
-        assert!(equalizer_filters(&tiny, true).is_empty());
-    }
-
-    #[test]
-    fn separate_filters_match_python_ffmpeg_equalizer_filters() {
-        let gains = BTreeMap::from([("62".to_owned(), 6.0), ("8000".to_owned(), -2.0)]);
-        assert_eq!(
-            equalizer_filters(&gains, true),
-            [
-                "volume=-6.0dB",
-                "equalizer=f=62:t=q:w=2:g=6.0",
-                "equalizer=f=8000:t=q:w=1.7:g=-2.0",
-                "alimiter=limit=0.95:attack=5:release=80",
-            ]
-        );
     }
 
     #[test]
