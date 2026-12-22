@@ -7,7 +7,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use crate::{JsonFileError, read_json, write_json_atomic};
+use crate::{JsonFileError, read_json, read_json_to_change, write_json_atomic};
 
 /// Beats per minute by song: the URI of a Spotify song, or the location of
 /// another item.
@@ -43,18 +43,7 @@ impl TempoCorrectionFile {
     /// file that is only locked is never replaced by an empty one.
     pub fn keep(&self, song: &str, tempo: f64) -> Result<(), JsonFileError> {
         let _changes = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut tempos: TempoCorrections = match read_json(&self.path) {
-            Ok(tempos) => tempos,
-            Err(JsonFileError::Read { source, .. })
-                if source.kind() != std::io::ErrorKind::NotFound =>
-            {
-                return Err(JsonFileError::Read {
-                    path: self.path.clone(),
-                    source,
-                });
-            }
-            Err(_) => TempoCorrections::new(),
-        };
+        let mut tempos: TempoCorrections = read_json_to_change(&self.path)?;
         tempos.insert(song.to_owned(), tempo);
         write_json_atomic(&self.path, &tempos)
     }
@@ -77,5 +66,11 @@ mod tests {
             again.load(),
             TempoCorrections::from([("a".into(), 174.0), ("b".into(), 120.5)])
         );
+        // A damaged file does not stop the next choice and is not lost.
+        let path = folder.path().join("tempo-corrections.json");
+        std::fs::write(&path, b"{").unwrap();
+        file.keep("c", 90.0).unwrap();
+        assert_eq!(file.load(), TempoCorrections::from([("c".into(), 90.0)]));
+        assert!(path.with_extension("json.corrupt").exists());
     }
 }

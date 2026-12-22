@@ -1,3 +1,14 @@
+# v2.3.0-beta.10 - Sorting inside playlists
+
+## Added
+
+- You can sort the songs inside a Spotify playlist, your Liked Songs and a smart playlist. Open the list, press the Applications key or Shift+F10 on any song, on the Mac the VoiceOver context menu command, and choose Sort by.
+- Sort by offers tempo (slowest or fastest first), title (A to Z or Z to A), artist, album, date added (newest or oldest first), length (shortest or longest first) and the original order. Playback follows the order you see.
+- For tempo, ApricotPlayer measures three sections of each song and uses the tempo that at least two of them agree on. If none agree, a section counts when it matches the tempo that Spotify or the file names. Songs without a clear tempo go to the end, and ApricotPlayer says how many there are.
+- In a list sorted by tempo, every song also tells its tempo, for example "174 BPM". Its context menu has one more command, Incorrect tempo. It takes another tempo, first the one that a different section measured, then the one Spotify names, then twice or half the tempo. The song moves to its new place and ApricotPlayer says the new tempo and position. Choose the command again for the next possible tempo.
+- A tempo you choose this way is remembered for the song in every list sorted by tempo and in smart playlists by tempo.
+- Each list remembers its order for the next time you open it. Sorting changes nothing on Spotify.
+
 # v2.3.0-beta.9 - Tempo, crossfade and YouTube sound
 
 ## Changed

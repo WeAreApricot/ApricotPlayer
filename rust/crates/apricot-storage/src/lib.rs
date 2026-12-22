@@ -18,7 +18,9 @@ pub mod user_playlist_file;
 
 pub use bookmark_file::{Bookmark, BookmarkFile, BookmarkFileError, bookmark_media_key};
 pub use data_manifest::{DATA_ENTRIES, DataClass, DataEntry, DataShape, RecoveryPolicy};
-pub use json_file::{JsonFileError, read_json, write_bytes_atomic, write_json_atomic};
+pub use json_file::{
+    JsonFileError, read_json, read_json_to_change, write_bytes_atomic, write_json_atomic,
+};
 pub use last_player_session_file::{
     LastPlayerSession, LastPlayerSessionFile, LastPlayerSessionFileError,
 };

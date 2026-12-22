@@ -199,6 +199,11 @@ impl SmartRows {
     }
 }
 
+/// The URIs of the Spotify songs among `items`.
+pub(crate) fn spotify_songs(items: &[MediaItem]) -> Vec<String> {
+    items.iter().filter_map(song_uri).collect()
+}
+
 pub(crate) fn has_spotify_songs(items: &[MediaItem]) -> bool {
     items.iter().any(|item| song_uri(item).is_some())
 }
@@ -506,9 +511,11 @@ fn tempos(
 ) {
     let mut unsure = Vec::new();
     for item in &rows.items {
-        let own = chosen_tempo(item, chosen).or_else(|| listening::known_tempo(item, true));
-        match (own, listening::identity(item)) {
-            (Some(tempo), Some(key)) => {
+        // What else is known of a song with a chosen tempo stays at hand for
+        // the next "Incorrect tempo".
+        let measured = listening::known_tempo(item, true);
+        match (measured, listening::identity(item)) {
+            (Some(tempo), Some(key)) if chosen_tempo(item, chosen).is_none() => {
                 rows.tempos.insert(key, tempo);
             }
             _ => unsure.push(item),
@@ -550,6 +557,11 @@ fn tempos(
             ) {
                 rows.tempos.insert(key, tempo);
             }
+        }
+    }
+    for item in &rows.items {
+        if let (Some(tempo), Some(key)) = (chosen_tempo(item, chosen), listening::identity(item)) {
+            rows.tempos.insert(key, tempo);
         }
     }
 }

@@ -226,6 +226,8 @@ pub(crate) mod equalizer {
     /// A main window that records announcements.
     #[derive(Default)]
     pub(crate) struct Ui {
+        /// What the user picks in the next choice dialogs, the last first.
+        pub(super) picks: Vec<&'static str>,
         pub(crate) announcements: Vec<String>,
         pub(crate) modal_open: bool,
         pub(super) bookmarks: Option<crate::BookmarkDialog>,
@@ -292,8 +294,9 @@ pub(crate) mod equalizer {
         fn set_window_fullscreen(&mut self, fullscreen: bool) {
             self.fullscreen = fullscreen;
         }
-        fn choose(&mut self, _dialog: &ChoiceDialog) -> Option<usize> {
-            None
+        fn choose(&mut self, dialog: &ChoiceDialog) -> Option<usize> {
+            let wanted = self.picks.pop()?;
+            dialog.choices.iter().position(|choice| choice == wanted)
         }
         fn screen_text(&self, _id: &str) -> String {
             String::new()
@@ -1445,6 +1448,11 @@ mod spotify_lists {
                     ..Collection::default()
                 },
                 order: SongOrder::SlowestFirst,
+                original: ["u1", "u2", "u3"]
+                    .into_iter()
+                    .zip(["a", "b", "c"])
+                    .map(|(uid, name)| (Some(uid.to_owned()), track(name, uid).uri))
+                    .collect(),
                 complete: true,
             })),
         );
@@ -1467,6 +1475,59 @@ mod spotify_lists {
         ui.selected = Some(2);
         shell.spotify_browse_command(&mut ui, ContextCommand::SpotifyWrongTempo);
         assert_eq!(ui.announcements.last().unwrap(), "BPM not available.");
+        // The original order comes back at once, on the same song.
+        ui.selected = Some(0);
+        ui.picks.push("Original order");
+        shell.spotify_browse_command(&mut ui, ContextCommand::SpotifySort);
+        let screen = ui.screens.last().unwrap();
+        assert_eq!(screen.list_name, "Mix");
+        assert_eq!(screen.selected, Some(2));
+        assert_eq!(
+            screen.rows,
+            ["a, Artist, 3:00", "b, Artist, 3:00", "c, Artist, 3:00"]
+        );
+        ui.selected = Some(0);
+        assert_eq!(has(&menu(&shell, &ui)), [true, true, false]);
+    }
+
+    #[test]
+    fn a_list_that_opens_sorted_can_change_its_order_while_it_loads() {
+        use apricot_core::SongOrder;
+        let mut shell = super::keyboard::shell();
+        let mut ui = Ui::default();
+        shell.spotify_browse_test_open(
+            &mut ui,
+            Source::LikedSongs,
+            "Liked songs",
+            Vec::new(),
+            false,
+        );
+        ui.selected = Some(0);
+        let folder = tempfile::tempdir().unwrap();
+        shell.spotify_test_service(folder.path());
+        let menu = |shell: &crate::Shell, ui: &Ui| {
+            let catalog = shell.catalog();
+            let context = ContextMenuContext {
+                catalog: &catalog,
+                settings: shell.application.settings(),
+                user_playlist_titles: &[],
+                queued_download_count: 0,
+            };
+            shell
+                .spotify_browse_context_entries(ui, &context)
+                .map(|entries| commands(&entries))
+        };
+        assert_eq!(menu(&shell, &ui), None);
+        shell.spotify_browse_test_order(SongOrder::SlowestFirst);
+        assert_eq!(menu(&shell, &ui), Some(vec![ContextCommand::SpotifySort]));
+        // When it cannot be sorted, it opens in its own order.
+        let stamp = shell.spotify_browse_test_sorting();
+        shell.spotify_browse_loaded(
+            &mut ui,
+            stamp,
+            Err(apricot_spotify::SpotifyError::Service("offline".into())),
+        );
+        assert_eq!(menu(&shell, &ui), None);
     }
 
     #[test]

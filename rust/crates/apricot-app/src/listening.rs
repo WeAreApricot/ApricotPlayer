@@ -220,7 +220,8 @@ pub fn known_tempo(item: &MediaItem, measured: bool) -> Option<f64> {
     let tempo = item
         .metadata
         .get(if measured { "apricot_bpm" } else { "bpm" })?;
-    tempo.as_f64().or_else(|| tempo.as_str()?.parse().ok())
+    let tempo: f64 = tempo.as_f64().or_else(|| tempo.as_str()?.parse().ok())?;
+    (tempo.is_finite() && tempo > 0.0).then_some(tempo)
 }
 
 /// Where a track of a CUE sheet begins in its file.

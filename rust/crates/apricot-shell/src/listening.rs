@@ -586,7 +586,9 @@ impl Listening {
             index = choice.index;
             match choice.action.as_str() {
                 "sort" => {
-                    if let Some(order) = self.choose_order(ui, order) {
+                    if let Some(order) = self.choose_order(ui, order)
+                        && self.measuring_agreed(ui, order, &rows.items)
+                    {
                         return Some(Picked::Sort(order));
                     }
                 }
@@ -622,6 +624,25 @@ impl Listening {
                 }
             }
         }
+    }
+
+    /// Asks before very many Spotify songs are measured for the first time.
+    fn measuring_agreed(
+        &self,
+        ui: &mut dyn SourcesUi,
+        order: SongOrder,
+        items: &[MediaItem],
+    ) -> bool {
+        let library = self.spotify_library().filter(|_| order.by_tempo());
+        let songs = listening_smart::spotify_songs(items);
+        library
+            .and_then(|service| service.measuring_cost_of(&songs))
+            .is_none_or(|cost| {
+                ui.ask_yes_no(&apricot_app::spotify::measuring_question(
+                    &self.catalog,
+                    cost,
+                ))
+            })
     }
 
     /// Asks for another order than `now`.
@@ -1120,9 +1141,10 @@ impl Listening {
             let mut opened =
                 self.smart_rows(ui, rule.clone(), order, &mut lists.borrow_mut(), selected);
             while let Some(mut songs) = opened {
-                match self.smart_songs(ui, &rows[selected], &mut songs, order)? {
-                    Picked::Play(play) => return Some(play),
-                    Picked::Sort(other) => order = other,
+                match self.smart_songs(ui, &rows[selected], &mut songs, order) {
+                    Some(Picked::Play(play)) => return Some(play),
+                    Some(Picked::Sort(other)) => order = other,
+                    None => break,
                 }
                 let mut prefs = self.prefs.clone();
                 let mut lists = lists.borrow_mut();
@@ -1608,6 +1630,8 @@ mod tests {
             ui.said.last().unwrap(),
             "New tempo: 87 BPM, position 1 of 3"
         );
+        // Escape in the songs goes back to the smart playlists.
+        assert_eq!(ui.shown[ui.shown.len() - 2].0, "Smart playlists");
         assert!(
             chosen
                 .load()

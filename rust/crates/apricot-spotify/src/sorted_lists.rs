@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -31,6 +31,8 @@ const PAGE_ATTEMPTS: u32 = 3;
 /// A list that is being sorted. Dropping it ends the work.
 #[derive(Debug, Default)]
 pub struct Sorting {
+    /// The order the list will have.
+    pub order: SongOrder,
     cancel: Arc<AtomicBool>,
     measured: Arc<AtomicUsize>,
 }
@@ -54,6 +56,8 @@ impl Drop for Sorting {
 pub struct SortedList {
     pub collection: Collection,
     pub order: SongOrder,
+    /// Its songs in their own order, for [`restore_order`].
+    pub original: Vec<Occurrence>,
     /// `false` when some tempos could not be read or measured now.
     pub complete: bool,
 }
@@ -82,7 +86,8 @@ impl SpotifyService {
         order: SongOrder,
         ffmpeg: Option<PathBuf>,
     ) -> Sorting {
-        let sorting = Sorting::default();
+        let mut sorting = Sorting::default();
+        sorting.order = order;
         let service = Arc::clone(self);
         let cancel = Arc::clone(&sorting.cancel);
         let measured = Arc::clone(&sorting.measured);
@@ -133,10 +138,12 @@ impl SpotifyService {
             complete = answer.complete;
             tempos = answer.found;
         }
+        let original = rows.iter().map(occurrence).collect();
         sort_rows(rows, order, &tempos);
         Ok(SortedList {
             collection,
             order,
+            original,
             complete,
         })
     }
@@ -184,6 +191,40 @@ impl SpotifyService {
     }
 }
 
+/// One song of a list: its place there when Spotify names it, and its URI.
+pub type Occurrence = (Option<String>, String);
+
+#[must_use]
+pub fn occurrence(row: &CatalogItem) -> Occurrence {
+    (row.uid.clone(), row.uri.clone())
+}
+
+/// The row of a song after the list changed, or the first row.
+#[must_use]
+pub fn row_of(rows: &[CatalogItem], song: Option<&Occurrence>) -> usize {
+    let Some((uid, uri)) = song else {
+        return 0;
+    };
+    let exact = |row: &CatalogItem| row.uid == *uid && row.uri == *uri;
+    rows.iter()
+        .position(exact)
+        .or_else(|| rows.iter().position(|row| row.uri == *uri))
+        .unwrap_or(0)
+}
+
+/// Puts the rows of a sorted list back in the order of the list itself.
+pub fn restore_order(rows: &mut [CatalogItem], original: &[Occurrence]) {
+    let places: HashMap<_, _> = original
+        .iter()
+        .enumerate()
+        .map(|(place, song)| (song, place))
+        .collect();
+    rows.sort_by_cached_key(|row| places.get(&occurrence(row)).copied().unwrap_or(usize::MAX));
+    for row in rows {
+        row.bpm = None;
+    }
+}
+
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 20 to 400 BPM.
 fn shown_bpm(tempo: f64) -> u16 {
     tempo.round() as u16
@@ -227,34 +268,49 @@ fn sort_rows(rows: &mut Vec<CatalogItem>, order: SongOrder, tempos: &HashMap<Str
         artist: &row.subtitle,
         album: &row.album,
         added: row.added.map(|added| added as f64),
-        tempo: tempos.get(&row.uri).copied(),
+        tempo: row.bpm.map(f64::from),
         seconds: row.duration_ms.map(|length| length as f64 / 1000.0),
     });
 }
 
-/// Every row of a playlist or Liked Songs. The pages after the first load a
-/// few at a time.
+/// Every row of a playlist or Liked Songs. When songs come or go meanwhile,
+/// the pages do not fit together and the list loads once more.
 async fn whole_list(
     api: Arc<Api>,
     session: Session,
     list: CatalogRequest,
 ) -> Result<Collection, String> {
-    let mut collection = page(&api, &session, &list, 0)
+    let (collection, changed) = all_pages(&api, &session, &list).await?;
+    if !changed {
+        return Ok(collection);
+    }
+    log::info!("a list changed while it loaded, once more");
+    Ok(all_pages(&api, &session, &list).await?.0)
+}
+
+/// The pages after the first load a few at a time. `true` when the length of
+/// the list changed between them.
+async fn all_pages(
+    api: &Arc<Api>,
+    session: &Session,
+    list: &CatalogRequest,
+) -> Result<(Collection, bool), String> {
+    let mut collection = page(api, session, list, 0)
         .await
         .map_err(|error| error.to_string())?;
     let (Some(step), Some(total)) = (collection.page.next_offset, collection.page.total) else {
-        return Ok(collection);
+        return Ok((collection, false));
     };
     let offsets: Vec<u64> = (step..total)
         .step_by(usize::try_from(step).unwrap_or(usize::MAX).max(1))
         .collect();
     let pages = at_once(offsets, AT_ONCE, |offset| {
-        let (api, session, list) = (Arc::clone(&api), session.clone(), list.clone());
+        let (api, session, list) = (Arc::clone(api), session.clone(), list.clone());
         async move {
             let mut attempt = 1;
             loop {
                 match page(&api, &session, &list, offset).await {
-                    Ok(collection) => return Ok(collection.page.items),
+                    Ok(collection) => return Ok(collection.page),
                     Err(error) if attempt >= PAGE_ATTEMPTS => return Err(error.to_string()),
                     Err(_) => tokio::time::sleep(Duration::from_secs(1 << attempt)).await,
                 }
@@ -263,11 +319,14 @@ async fn whole_list(
         }
     })
     .await;
-    for rows in pages {
-        collection.page.items.extend(rows?);
+    let mut changed = false;
+    for page in pages {
+        let page = page?;
+        changed |= page.total != Some(total);
+        collection.page.items.extend(page.items);
     }
     collection.page.next_offset = None;
-    Ok(collection)
+    Ok((collection, changed))
 }
 
 async fn page(
@@ -308,8 +367,18 @@ pub fn remember_list_order(context: &str, order: SongOrder) {
     }
 }
 
+/// Two lists may keep their order at the same time.
+static ORDER_CHANGES: Mutex<()> = Mutex::new(());
+
 fn keep_order(file: &Path, context: &str, order: SongOrder) {
-    let mut orders = read_orders(file);
+    let _changes = ORDER_CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut orders: Orders = match apricot_storage::read_json_to_change(file) {
+        Ok(orders) => orders,
+        Err(error) => {
+            log::warn!("the order of a list was not saved: {error}");
+            return;
+        }
+    };
     let before = if order == SongOrder::Original {
         orders.remove(context)
     } else {
@@ -339,10 +408,19 @@ pub struct MeasuringCost {
 }
 
 impl SpotifyService {
-    /// Whether to ask before a list of `songs` is sorted by tempo.
+    /// Whether to ask before a list of `songs` is sorted by tempo. The rows
+    /// that are loaded tell how many of all are measured already.
     #[must_use]
-    pub fn measuring_cost(&self, songs: u64) -> Option<MeasuringCost> {
-        cost(songs.saturating_sub(self.measured_count()))
+    pub fn measuring_cost(&self, songs: u64, rows: &[CatalogItem]) -> Option<MeasuringCost> {
+        let loaded = rows.len() as u64;
+        let unmeasured = self.unmeasured(rows.iter().map(|row| row.uri.as_str()));
+        cost((songs * unmeasured).checked_div(loaded).unwrap_or(songs))
+    }
+
+    /// The same for songs that are all known.
+    #[must_use]
+    pub fn measuring_cost_of(&self, uris: &[String]) -> Option<MeasuringCost> {
+        cost(self.unmeasured(uris.iter().map(String::as_str)))
     }
 }
 
@@ -385,9 +463,20 @@ mod tests {
                 ..Collection::default()
             },
             order: SongOrder::SlowestFirst,
+            original: Vec::new(),
             complete: true,
         };
         assert_eq!(list.without_tempo(), 1);
+        // The original order comes back without the songs removed since.
+        let mut rows = list.collection.page.items;
+        let selected = occurrence(&rows[1]);
+        let original: Vec<_> = ["x", "a", "b", "c"]
+            .map(|uri| (None, uri.to_owned()))
+            .into();
+        restore_order(&mut rows, &original);
+        let shown: Vec<_> = rows.iter().map(|row| (row.uri.as_str(), row.bpm)).collect();
+        assert_eq!(shown, [("a", None), ("b", None), ("c", None)]);
+        assert_eq!(row_of(&rows, Some(&selected)), 0);
     }
 
     #[test]

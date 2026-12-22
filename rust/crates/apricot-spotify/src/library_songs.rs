@@ -378,9 +378,11 @@ impl SpotifyService {
         Ok(tempo)
     }
 
-    /// How many songs are measured already.
-    pub(crate) fn measured_count(&self) -> u64 {
-        self.known().measured.songs().len() as u64
+    /// How many of these songs are not measured yet.
+    pub(crate) fn unmeasured<'a>(&self, uris: impl Iterator<Item = &'a str>) -> u64 {
+        let mut known = self.known();
+        let songs = known.measured.songs();
+        uris.filter(|uri| !songs.contains_key(*uri)).count() as u64
     }
 
     /// Title, artists, album and length of these songs.

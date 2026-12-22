@@ -67,6 +67,31 @@ pub fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), JsonFileError
     })
 }
 
+/// Reads a document that is about to change. A missing file is an empty one,
+/// and a damaged one is kept next to it as `.corrupt`.
+///
+/// # Errors
+///
+/// Returns [`JsonFileError`] when the file exists but cannot be read now, so
+/// that nothing is written over it.
+pub fn read_json_to_change<T: DeserializeOwned + Default>(path: &Path) -> Result<T, JsonFileError> {
+    match read_json(path) {
+        Err(JsonFileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            Ok(T::default())
+        }
+        Err(JsonFileError::Parse { .. }) => {
+            let mut kept = path.as_os_str().to_owned();
+            kept.push(".corrupt");
+            fs::rename(path, &kept).map_err(|source| JsonFileError::Write {
+                path: kept.into(),
+                source,
+            })?;
+            Ok(T::default())
+        }
+        other => other,
+    }
+}
+
 /// Reads and deserializes one JSON document from `path`.
 ///
 /// # Errors
