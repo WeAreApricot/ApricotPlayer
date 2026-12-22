@@ -81,7 +81,7 @@ Prioritete po vrstnem redu:
 - Preizkusov ne poganjaj na uporabnikovih pravih podatkih in računih, medtem ko program teče. Izvoza piškotkov ne preizkušaj z njegovim odprtim brskalnikom, ker ga zapre.
 - Gesel, žetonov in osebnih podatkov ne izpisuj, ne commitaj in ne pošiljaj drugim storitvam. Zasebni naslovi virov, na primer IPTV, ne smejo v zgodovino, dnevnik ali sinhronizacijo.
 - Računa, aplikacije ali plačljive storitve pri zunanjem ponudniku ne ustvari brez uporabnikove potrditve.
-- Privzeto dela en agent. Podagente uporabi le, kadar uporabnik to zahteva ali ločen pregled res izboljša rezultat, največ dva hkrati in nikoli dva z najdražjim modelom. Podagent ne zaganja novih podagentov. Zgolj zaradi hitrosti ali branja dokumentacije jih ne uporabljaj. Council je izjema, kadar ga uporabnik zahteva.
+- Privzeto dela en agent. Podagente uporabi le, kadar uporabnik to zahteva ali ločen pregled res izboljša rezultat. Števila hkratnih podagentov ne omejuj, le z najdražjim modelom naj ne tečeta dva hkrati. Podagent ne zaganja novih podagentov. Zgolj zaradi hitrosti ali branja dokumentacije jih ne uporabljaj. Council je izjema, kadar ga uporabnik zahteva.
 - Beri ciljno in ne ponavljaj branja velikih delov repozitorija.
 - Claude Code: glavni potek dela je Superpowers, vendar brez samodejnega `subagent-driven-development` in `dispatching-parallel-agents`. Če je pri delu na vmesniku na voljo skill `windows-desktop-accessibility`, ga uporabi; če se razlikuje od te datoteke, velja ta datoteka.
 
