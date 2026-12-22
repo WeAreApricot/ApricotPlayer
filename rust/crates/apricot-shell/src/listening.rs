@@ -2,6 +2,7 @@
 //! receives into fixed source groups, never replacing the focused list.
 use crate::{
     FeatureForm, FormField,
+    listening_smart::{self, SmartLists},
     quick_preview::ListPreview,
     sources::{RowRefresh, SourceAction, SourceBrowser, SourceSelection, SourcesUi},
 };
@@ -36,7 +37,6 @@ const EPISODES: usize = 4;
 const FILES: usize = 5;
 
 type Rows = Vec<MediaItem>;
-type Reply = Result<Rows, String>;
 pub enum Selection {
     Play(Rows, usize, Option<f64>),
     Transcripts,
@@ -58,25 +58,27 @@ pub struct Listening {
     preview: ListPreview,
 }
 
-struct Job {
-    result: Receiver<Reply>,
+pub(crate) struct Job<T = Rows> {
+    result: Receiver<Result<T, String>>,
     cancel: Arc<AtomicBool>,
-    ready: Option<Reply>,
+    ready: Option<Result<T, String>>,
 }
-impl Drop for Job {
+impl<T> Drop for Job<T> {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
     }
 }
-impl Job {
-    fn new(result: Receiver<Reply>) -> Self {
+impl<T: Send + 'static> Job<T> {
+    pub(crate) fn new(result: Receiver<Result<T, String>>) -> Self {
         Self {
             result,
             cancel: Arc::default(),
             ready: None,
         }
     }
-    fn spawn(work: impl FnOnce(&AtomicBool) -> Reply + Send + 'static) -> Self {
+    pub(crate) fn spawn(
+        work: impl FnOnce(&AtomicBool) -> Result<T, String> + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         let job = Self::new(rx);
         let cancel = job.cancel.clone();
@@ -85,7 +87,7 @@ impl Job {
         });
         job
     }
-    fn get(&mut self) -> Option<&Reply> {
+    pub(crate) fn get(&mut self) -> Option<&Result<T, String>> {
         if self.ready.is_none() {
             self.ready = match self.result.try_recv() {
                 Ok(r) => Some(r),
@@ -95,6 +97,12 @@ impl Job {
         }
         self.ready.as_ref()
     }
+    /// The answer, once it came.
+    pub(crate) fn take(mut self) -> Option<Result<T, String>> {
+        self.ready.take()
+    }
+}
+impl Job {
     fn online(config: YoutubeSessionConfig, query: String, kind: YoutubeSearchKind) -> Self {
         Self::spawn(move |cancel| {
             let path = crate::youtube::components_directory().ok_or_else(String::new)?;
@@ -811,6 +819,48 @@ impl Listening {
         }
     }
 
+    /// The items of the smart playlist in `row`, or `None` while its songs
+    /// from Spotify load.
+    fn smart_rows(
+        &self,
+        ui: &mut dyn SourcesUi,
+        rule: Rule,
+        lists: &mut SmartLists,
+        row: usize,
+    ) -> Option<Rows> {
+        let items = if matches!(rule, Rule::UnplayedEpisodes) {
+            self.groups[EPISODES].1.clone()
+        } else {
+            self.groups
+                .iter()
+                .flat_map(|(_, items)| items.iter().cloned())
+                .collect()
+        };
+        let now = crate::unix_timestamp();
+        let Some(library) = self.spotify_library().filter(|_| rule.uses_library()) else {
+            let mut items = rule.select(items, now);
+            listening_smart::leave_context(&mut items);
+            return Some(items);
+        };
+        let asked_again = lists.is_loading(row);
+        let opened = lists.open(row, || {
+            Job::spawn(move |cancel| {
+                Ok(listening_smart::select(
+                    &rule, items, &*library, now, cancel,
+                ))
+            })
+        });
+        let Some(opened) = opened else {
+            // The first time the row itself changes and says so.
+            ui.status(self.t("sources_loading"), asked_again);
+            return None;
+        };
+        if !opened.complete {
+            ui.status(&format!("Spotify: {}", self.t("listen_error")), true);
+        }
+        Some(opened.items)
+    }
+
     fn smart(&mut self, ui: &mut dyn SourcesUi) -> Option<Selection> {
         let keys = [
             "listen_old",
@@ -829,23 +879,32 @@ impl Listening {
             Rule::Surprise,
         ];
         let mut selected = 0;
+        let lists = Rc::new(RefCell::new(SmartLists::new(
+            self.t("sources_loading").into(),
+            self.t("listen_error").into(),
+        )));
         loop {
             let mut rows: Vec<_> = keys.iter().map(|k| self.t(k).to_string()).collect();
             rows.push(self.t("listen_new").into());
             rows.extend(self.prefs.rules.iter().map(|(name, _)| name.clone()));
-            let choice = self.choose(
+            lists.borrow_mut().set_names(rows.clone());
+            let labels = lists.borrow_mut().labels();
+            let live = Rc::clone(&lists);
+            let choice = self.choose_live(
                 ui,
                 self.t("listen_smart"),
-                rows.clone(),
+                labels,
                 selected,
                 &[("open", "open"), ("remove", "remove")],
                 None,
+                Some(RowRefresh::new(move || live.borrow_mut().labels())),
             )?;
             selected = choice.index;
             if choice.action == "remove" {
                 if selected > 6 && ui.ask_yes_no(self.t("listen_delete")) {
                     let mut prefs = self.prefs.clone();
                     prefs.rules.remove(selected - 7);
+                    lists.borrow_mut().clear();
                     self.persist(ui, prefs);
                     selected = 0;
                 }
@@ -870,19 +929,22 @@ impl Listening {
                 ui.status(self.t("sources_loading"), true);
                 continue;
             }
-            let items = if matches!(rule, Rule::UnplayedEpisodes) {
-                self.groups[EPISODES].1.clone()
-            } else {
-                self.groups
-                    .iter()
-                    .flat_map(|(_, items)| items.iter().cloned())
-                    .collect()
+            let Some(filtered) = self.smart_rows(ui, rule, &mut lists.borrow_mut(), selected)
+            else {
+                continue;
             };
-            let filtered = rule.select(items, crate::unix_timestamp());
             if let Some(play) = self.rows(ui, &rows[selected], filtered, false, false) {
                 return Some(play);
             }
         }
+    }
+
+    /// The Spotify account, if there is one to read.
+    fn spotify_library(&self) -> Option<Arc<apricot_spotify::SpotifyService>> {
+        self.spotify
+            .as_ref()
+            .filter(|service| !service.accounts().accounts.is_empty())
+            .cloned()
     }
 
     /// The online searches of one query, each on its own thread.
@@ -901,11 +963,7 @@ impl Listening {
             ),
         ));
         // Without an account there is nothing to wait for.
-        if let Some(s) = self
-            .spotify
-            .as_ref()
-            .filter(|service| !service.accounts().accounts.is_empty())
-        {
+        if let Some(s) = self.spotify_library() {
             jobs.push((
                 "Spotify".to_owned(),
                 Job::new(s.listening_search(q.to_owned())),
@@ -1327,7 +1385,7 @@ mod tests {
     #[test]
     fn cancelled_search_drops_its_own_receiver() {
         let (tx, rx) = mpsc::channel();
-        let mut job = Job::new(rx);
+        let mut job: Job = Job::new(rx);
         assert!(job.get().is_none());
         let cancel = job.cancel.clone();
         drop(job);

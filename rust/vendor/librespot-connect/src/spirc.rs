@@ -32,7 +32,7 @@ use crate::{
     state::{
         context::{ContextType, ResetContext},
         provider::IsProvider,
-        {ConnectConfig, ConnectState},
+        {ConnectConfig, ConnectState, ShownTrack},
     },
 };
 use futures_util::StreamExt;
@@ -993,6 +993,11 @@ enum SpircCommand {
         last: bool,
         revision: u64,
     },
+    // ApricotPlayer patch: more of the list is shown now (2.3 beta 6).
+    ShownOrder {
+        context_uri: String,
+        shown: Vec<ShownTrack>,
+    },
     // ApricotPlayer patch: skip to an upcoming recommendation (review 5, B5).
     SkipToUpcoming {
         uid: String,
@@ -1288,6 +1293,18 @@ impl Spirc {
         Ok(self
             .commands
             .send(SpircCommand::SkipToUpcoming { uid, revision })?)
+    }
+
+    /// ApricotPlayer: the user sees more of the list `context_uri`, from its
+    /// start; the upcoming songs follow what is shown.
+    pub fn follow_shown_order(
+        &self,
+        context_uri: String,
+        shown: Vec<ShownTrack>,
+    ) -> Result<(), Error> {
+        Ok(self
+            .commands
+            .send(SpircCommand::ShownOrder { context_uri, shown })?)
     }
 
     /// Loads for a manual intent tag. When the request names its song and
@@ -1745,6 +1762,13 @@ impl SpircTask {
             SpircCommand::PlayContextEdge { last, revision } => {
                 self.handle_context_edge(last, revision).await?;
             }
+            SpircCommand::ShownOrder { context_uri, shown } => {
+                if self.connect_state.context_uri() != &context_uri
+                    || !self.connect_state.follow_shown_order(shown)?
+                {
+                    return Ok(());
+                }
+            }
             SpircCommand::SkipToUpcoming { uid, revision } => {
                 // Only a song that is still upcoming: skipping toward a song
                 // that is not there would never end (review 5, B5).
@@ -2177,6 +2201,7 @@ impl SpircTask {
                             playing_track: play.options.skip_to.and_then(|s| s.try_into().ok()),
                             context_options,
                         },
+                        shown_order: None,
                     },
                     play.context.pages.pop(),
                     fallback_index,
@@ -2443,6 +2468,12 @@ impl SpircTask {
         // for play commands with skip by uid, the context of the command contains
         // tracks with uri and uid, so we merge the new context with the resolved/existing context
         self.connect_state.merge_context(page);
+
+        // ApricotPlayer patch: the list plays in the order it is shown in.
+        if let Some(shown) = cmd.shown_order {
+            self.connect_state.set_shown_order(shown);
+        }
+        self.connect_state.apply_shown_order();
 
         // load here, so that we clear the queue only after we definitely retrieved a new context
         self.connect_state.clear_next_tracks();

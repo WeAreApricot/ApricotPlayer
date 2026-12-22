@@ -1795,6 +1795,22 @@ impl Application {
         self.state.player_sequence.contains(item)
     }
 
+    /// Whether Previous and Next follow Apricot's own list although a
+    /// Spotify song plays: it plays alone there, so Connect knows no song
+    /// before or after it.
+    pub fn spotify_song_follows_own_list(&self) -> bool {
+        self.state
+            .player
+            .current_item()
+            .filter(|item| item.source == apricot_core::MediaSource::Spotify)
+            .and_then(|item| self.state.player_sequence.entry(item))
+            .is_some_and(|entry| {
+                !["spotify_context", "spotify_artist_songs"]
+                    .iter()
+                    .any(|key| entry.metadata.contains_key(*key))
+            })
+    }
+
     pub const fn playback_queue(&self) -> &PlaybackQueue {
         self.state.playback_queue.queue()
     }
@@ -2300,12 +2316,18 @@ impl Application {
             return_data.entry(key).or_insert(value);
         }
         let sequence = if self.state.player_sequence.contains(&item) {
-            self.state
-                .player_sequence
-                .items()
+            // The part of a long list around the playing item, so it is in
+            // it when the session resumes.
+            const KEPT: usize = 200;
+            let items = self.state.player_sequence.items();
+            let place = self.state.player_sequence.position();
+            let start = place
+                .map_or(0, |(index, _)| index.saturating_sub(KEPT / 2))
+                .min(items.len().saturating_sub(KEPT));
+            items[start..]
                 .iter()
                 .filter(|entry| !entry.has_private_address())
-                .take(200)
+                .take(KEPT)
                 .cloned()
                 .collect()
         } else {
@@ -5158,6 +5180,65 @@ mod tests {
                 .enabled_toggles()
                 .contains(&SessionToggle::Shuffle)
         );
+    }
+
+    #[test]
+    fn a_long_list_resumes_around_the_playing_item() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = application(root.path());
+        app.configure_last_player_session(
+            LastPlayerSessionFile::new(root.path().join("session.json")),
+            &LastPlayerSessionFile::new(root.path().join("none.json")),
+        );
+        let items: Vec<_> = (0..500)
+            .map(|index| media_item(&format!("https://example.org/{index}")))
+            .collect();
+        for (playing, first) in [(3, 0), (250, 150), (499, 300)] {
+            app.set_player_sequence_items(&items, &items[playing]);
+            app.start_player_item(items[playing].clone());
+            app.save_last_player_session_snapshot();
+            let saved = &app.state.last_player_session.session().unwrap().sequence;
+            assert_eq!(saved.len(), 200);
+            assert_eq!(saved[0].copy_location(), items[first].copy_location());
+            assert!(saved.contains(&items[playing]));
+        }
+    }
+
+    #[test]
+    fn a_spotify_song_alone_in_an_own_list_moves_by_that_list() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = application(root.path());
+        let song = |id: &str| {
+            let mut song = media_item(&format!("https://open.spotify.com/track/{id}"));
+            song.source = MediaSource::Spotify;
+            song
+        };
+        let mut in_playlist = song("1a4uLU6hMCjMI75M1A2tKU");
+        in_playlist.metadata.insert(
+            "spotify_context".into(),
+            "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M".into(),
+        );
+        let items = [
+            song("4uLU6hMCjMI75M1A2tKUQC"),
+            song("72AZ3V52rs9NfgMNhALxln"),
+            in_playlist,
+        ];
+        app.start_player_item(items[1].clone());
+        assert!(!app.spotify_song_follows_own_list(), "no list plays");
+        app.set_player_sequence_items(&items, &items[1]);
+        app.start_player_item(items[1].clone());
+        assert!(app.spotify_song_follows_own_list());
+        for (delta, expected) in [(-1, 0), (1, 2)] {
+            let PlayerNavigationOutcome::Item { item, .. } =
+                app.request_relative_player_item(delta)
+            else {
+                panic!("no item");
+            };
+            assert_eq!(item.copy_location(), items[expected].copy_location());
+        }
+        // The third one plays in its Spotify playlist, which Connect follows.
+        app.start_player_item(items[2].clone());
+        assert!(!app.spotify_song_follows_own_list());
     }
 
     #[test]

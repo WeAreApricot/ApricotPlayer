@@ -89,10 +89,13 @@ impl PlaybackSequence {
     }
 
     pub fn contains(&self, item: &MediaItem) -> bool {
-        let Some(identity) = sequence_identity(self.source, item) else {
-            return false;
-        };
-        self.items.iter().any(|candidate| {
+        self.entry(item).is_some()
+    }
+
+    /// The entry of the list that `item` is.
+    pub fn entry(&self, item: &MediaItem) -> Option<&MediaItem> {
+        let identity = sequence_identity(self.source, item)?;
+        self.items.iter().find(|candidate| {
             sequence_identity(self.source, candidate).as_deref() == Some(&identity)
         })
     }

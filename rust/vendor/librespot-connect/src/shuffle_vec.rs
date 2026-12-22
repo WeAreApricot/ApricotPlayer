@@ -89,6 +89,11 @@ impl<T> ShuffleVec<T> {
         }
     }
 
+    /// ApricotPlayer patch: whether the items are in a shuffled order.
+    pub fn is_shuffled(&self) -> bool {
+        self.indices.is_some()
+    }
+
     pub fn unshuffle(&mut self) {
         let indices = match self.indices.take() {
             Some(indices) => indices,

@@ -17,12 +17,21 @@ impl ConnectState {
         }
 
         self.reset_context(ResetContext::DefaultIndex);
+        // ApricotPlayer patch: more of the list was shown while it was
+        // shuffled; the songs then have other indices.
+        let ordered = self.apply_shown_order();
 
         if self.current_track(MessageField::is_none) {
             return Ok(());
         }
 
-        match self.current_track(|t| t.get_context_index()) {
+        let index = if ordered {
+            self.current_track(|t| self.position_in_context(t))
+                .map(|(_, index)| index)
+        } else {
+            self.current_track(|t| t.get_context_index())
+        };
+        match index {
             Some(current_index) => self.reset_playback_to_position(Some(current_index)),
             None => {
                 let ctx = self.get_context(ContextType::Default)?;

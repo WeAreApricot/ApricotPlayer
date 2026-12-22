@@ -1754,6 +1754,34 @@ static ARTIST_SONGS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, Vec<CatalogItem>>>,
 > = std::sync::LazyLock::new(Default::default);
 
+/// The songs of Liked Songs and playlists as the user saw them when one of
+/// them was played, by context: Spotify's player has some in another order.
+static SHOWN_SONGS: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Arc<[librespot_connect::ShownTrack]>>,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Keeps the rows of a list, from its start, so `context` plays in their
+/// order (2.3 beta 6).
+pub fn remember_shown_songs(context: &str, rows: &[CatalogItem]) {
+    let songs = rows
+        .iter()
+        .map(|row| librespot_connect::ShownTrack {
+            uri: row.uri.clone(),
+            uid: row.uid.clone().unwrap_or_default(),
+        })
+        .collect();
+    if let Ok(mut lists) = SHOWN_SONGS.lock() {
+        lists.insert(context.to_owned(), songs);
+    }
+}
+
+/// The songs of `context` as the user saw them, from its start.
+pub(crate) fn shown_songs(context: &str) -> Option<Vec<librespot_connect::ShownTrack>> {
+    Some(SHOWN_SONGS.lock().ok()?.get(context)?.to_vec())
+}
+
 /// Releases read at the same time for All songs.
 const RELEASES_AT_ONCE: usize = 6;
 

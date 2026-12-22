@@ -898,6 +898,20 @@ impl SpotifyPlayback {
         }
     }
 
+    /// More rows of the list `context` loaded: while it plays, its next
+    /// songs follow the rows (2.3 beta 6).
+    pub fn more_songs_shown(&self, context: &str, rows: &[crate::CatalogItem]) {
+        let plays = |spirc: &Spirc| spirc.player_state().borrow().context_uri == context;
+        self.with_spirc(|spirc| {
+            if plays(spirc) {
+                crate::catalog::remember_shown_songs(context, rows);
+                if let Some(shown) = crate::catalog::shown_songs(context) {
+                    let _ = spirc.follow_shown_order(context.to_owned(), shown);
+                }
+            }
+        });
+    }
+
     /// The confirmed Connect state of this device (patched `librespot-connect`).
     pub fn player_state(&self) -> Option<PlayerState> {
         self.spirc
@@ -1415,9 +1429,13 @@ fn load_request(
                 .map(PlayingTrack::Uid)
                 .or(Some(PlayingTrack::Uri(uri)))
         };
-        log::info!("load context {context} (whole {whole}, shuffle {shuffle})");
+        let shown = crate::catalog::shown_songs(&context);
+        log::info!(
+            "load context {context} (whole {whole}, shuffle {shuffle}, {} rows shown)",
+            shown.as_ref().map_or(0, Vec::len)
+        );
         let names_song = playing_track.is_some();
-        let request = LoadRequest::from_context_uri(
+        let mut request = LoadRequest::from_context_uri(
             context,
             LoadRequestOptions {
                 start_playing: !paused,
@@ -1430,6 +1448,9 @@ fn load_request(
                 playing_track,
             },
         );
+        if let Some(shown) = shown {
+            request = request.with_shown_order(shown);
+        }
         (request, names_song)
     } else {
         // A single song: Connect has no next row to play in its place.
@@ -2320,6 +2341,37 @@ mod tests {
             .insert("spotify_collection".into(), true.into());
         let (_, names_song) = load_request(&whole, whole.id.0.clone(), 0, false, RepeatMode::Off);
         assert!(!names_song);
+    }
+
+    #[test]
+    fn a_list_plays_in_the_order_its_rows_were_shown_in() {
+        let context = "spotify:playlist:shown-rows-test";
+        let mut item = context_song();
+        item.metadata
+            .insert("spotify_context".into(), context.into());
+        let load = || load_request(&item, item.id.0.clone(), 0, false, RepeatMode::Off).0;
+        assert!(!format!("{:?}", load()).contains("ShownTrack"));
+        let row = |uri: &str, uid: &str| crate::CatalogItem {
+            kind: crate::ItemKind::Track,
+            uri: uri.into(),
+            name: String::new(),
+            subtitle: String::new(),
+            album: String::new(),
+            album_uri: String::new(),
+            artist_uri: String::new(),
+            duration_ms: None,
+            playable: true,
+            explicit: false,
+            uid: Some(uid.into()),
+            saved: None,
+            count: None,
+            editable: false,
+            format: String::new(),
+        };
+        crate::catalog::remember_shown_songs(context, &[row("b", "2"), row("a", "1")]);
+        let request = format!("{:?}", load());
+        let place = |uri: &str| request.find(&format!("uri: \"{uri}\"")).expect("a row");
+        assert!(place("b") < place("a"), "{request}");
     }
 
     #[test]
