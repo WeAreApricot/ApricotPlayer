@@ -2,17 +2,19 @@
 //! the library count like the music Apricot knows itself. They load on a
 //! worker; the labels of the list tell how far that is.
 use crate::listening::Job;
-use apricot_app::listening::Rule;
+use apricot_app::listening::{self, Rule};
 use apricot_core::{
-    MediaItem, MediaSource, SpotifyRef, TranslationCatalog, spotify::SpotifyEntityKind,
+    MediaItem, MediaSource, SongFacts, SongOrder, SpotifyRef, TranslationCatalog,
+    spotify::SpotifyEntityKind,
 };
-use apricot_platform::SectionTempos;
+use apricot_platform::{SectionTempos, agreed_tempo, analyze_local_sections, other_tempo};
 use apricot_spotify::{Found, LibrarySong, SpotifyService, SpotifyTrack};
+use apricot_storage::{JsonFileError, TempoCorrectionFile, TempoCorrections};
 use std::{
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, LazyLock, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -100,6 +102,8 @@ pub(crate) struct SmartRows {
     pub liked: Arc<HashSet<String>>,
     /// `false` when something from Spotify is missing.
     pub complete: bool,
+    /// The tempos of the songs, by identity, when they are sorted by them.
+    pub tempos: HashMap<String, f64>,
 }
 
 impl SmartRows {
@@ -111,7 +115,87 @@ impl SmartRows {
             items,
             liked: liked.unwrap_or_default(),
             complete: true,
+            tempos: HashMap::new(),
         }
+    }
+
+    /// The tempo the row of `item` tells.
+    pub fn tempo(&self, item: &MediaItem) -> Option<f64> {
+        self.tempos.get(&listening::identity(item)?).copied()
+    }
+
+    /// "Incorrect tempo" of the song in `row`: it gets another tempo, which
+    /// is kept, and moves to its place among the others. Gives the tempo and
+    /// the new row, or `None` when nothing else is known.
+    ///
+    /// # Errors
+    ///
+    /// Nothing changes when the tempo cannot be saved.
+    pub fn correct_tempo(
+        &mut self,
+        row: usize,
+        order: SongOrder,
+        spotify: Option<&SpotifyService>,
+        chosen: &TempoCorrectionFile,
+    ) -> Result<Option<(f64, usize)>, JsonFileError> {
+        let song = self.items.get(row);
+        let Some((item, key)) = song.and_then(|item| Some((item, listening::identity(item)?)))
+        else {
+            return Ok(None);
+        };
+        let now = self.tempo(item);
+        let tempo = if let Some(uri) = song_uri(item) {
+            match spotify {
+                Some(spotify) => spotify.correct_tempo(&uri, now)?,
+                None => None,
+            }
+        } else {
+            let sections = known_file_sections(item).unwrap_or_default();
+            let named =
+                listening::known_tempo(item, true).or_else(|| listening::known_tempo(item, false));
+            let tempo = other_tempo(&sections, named, now);
+            if let Some(tempo) = tempo {
+                chosen.keep(&key, tempo)?;
+            }
+            tempo
+        };
+        let Some(tempo) = tempo else {
+            return Ok(None);
+        };
+        self.tempos.insert(key.clone(), tempo);
+        self.arrange(order, &HashMap::new());
+        let is_song = |item: &MediaItem| listening::identity(item).as_ref() == Some(&key);
+        let row = self.items.iter().position(is_song);
+        Ok(row.map(|row| (tempo, row)))
+    }
+
+    /// Puts the songs in `order`; `added` has the dates of Spotify songs.
+    fn arrange(&mut self, order: SongOrder, added: &HashMap<String, f64>) {
+        let mut songs: Vec<_> = std::mem::take(&mut self.items)
+            .into_iter()
+            .map(|item| {
+                let tempo = self.tempo(&item);
+                let added = match song_uri(&item) {
+                    _ if !order.by_date() => None,
+                    Some(uri) => added.get(&uri).copied(),
+                    None => listening::date_added(&item),
+                };
+                (item, tempo, added)
+            })
+            .collect();
+        apricot_core::sort_songs(&mut songs, order, |(item, tempo, added)| SongFacts {
+            title: &item.title,
+            artist: &item.channel,
+            album: item
+                .metadata
+                .get("album")
+                .and_then(|album| album.as_str())
+                .unwrap_or_default(),
+            added: *added,
+            tempo: *tempo,
+            seconds: item.duration_seconds,
+        });
+        self.items = songs.into_iter().map(|(item, ..)| item).collect();
     }
 }
 
@@ -120,26 +204,29 @@ pub(crate) fn has_spotify_songs(items: &[MediaItem]) -> bool {
 }
 
 /// A row of a smart playlist. Spotify songs read as in the Spotify lists:
-/// title, artists, length and "liked".
+/// title, artists, length and "liked". A list sorted by tempo names it.
 pub(crate) fn row_label(
     item: &MediaItem,
+    tempo: Option<f64>,
     liked: &HashSet<String>,
     catalog: &TranslationCatalog,
 ) -> String {
     let uri = song_uri(item);
     let mut parts = vec![item.title.clone(), item.channel.clone()];
-    if let Some(uri) = uri {
-        if let Some(length) = item
-            .duration_seconds
-            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
-        {
-            parts.push(apricot_app::spotify::duration_text(
-                length.as_secs().saturating_mul(1000),
-            ));
-        }
-        if liked.contains(&uri) {
-            parts.push(catalog.text("spotify_liked").to_owned());
-        }
+    if let Some(length) = item
+        .duration_seconds
+        .filter(|_| uri.is_some())
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+    {
+        parts.push(apricot_app::spotify::duration_text(
+            length.as_secs().saturating_mul(1000),
+        ));
+    }
+    if let Some(tempo) = tempo {
+        parts.push(format!("{tempo:.0} BPM"));
+    }
+    if uri.is_some_and(|uri| liked.contains(&uri)) {
+        parts.push(catalog.text("spotify_liked").to_owned());
     }
     parts.retain(|part| !part.is_empty());
     parts.join(", ")
@@ -211,6 +298,7 @@ fn keep_measured(
 pub(crate) fn select(
     rule: &Rule,
     mut items: Vec<MediaItem>,
+    chosen: &TempoCorrections,
     library: &dyn SpotifyLibrary,
     now: f64,
     cancel: &AtomicBool,
@@ -254,6 +342,7 @@ pub(crate) fn select(
         Err(_) => complete = false,
     }
     if matches!(rule, Rule::Tempo(..)) {
+        use_chosen_tempos(&mut items, chosen);
         let uris: Vec<_> = places.keys().cloned().collect();
         match library.tempos(&uris, cancel) {
             Ok(tempos) => {
@@ -310,6 +399,190 @@ pub(crate) fn select(
         complete,
         ..SmartRows::own(items, liked)
     }
+}
+
+/// How many local files are measured at once.
+const FILES_AT_ONCE: usize = 4;
+
+/// The sections of local files measured since the start, by file, time of
+/// its last change and start of the track.
+type FileKey = (String, Option<std::time::SystemTime>, u64);
+static MEASURED_FILES: LazyLock<Mutex<HashMap<FileKey, SectionTempos>>> =
+    LazyLock::new(Mutex::default);
+
+fn file_key(item: &MediaItem) -> Option<FileKey> {
+    let file = item.local_path.clone()?;
+    let changed = std::fs::metadata(&file).and_then(|file| file.modified());
+    let start = listening::segment_start(item).to_bits();
+    Some((file, changed.ok(), start))
+}
+
+fn known_file_sections(item: &MediaItem) -> Option<SectionTempos> {
+    let key = file_key(item)?;
+    let measured = MEASURED_FILES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    measured.get(&key).copied()
+}
+
+fn file_sections(item: &MediaItem, ffmpeg: &Path, cancel: &AtomicBool) -> SectionTempos {
+    if let Some(sections) = known_file_sections(item) {
+        return sections;
+    }
+    let (Some(key), Some(file)) = (file_key(item), &item.local_path) else {
+        return SectionTempos::default();
+    };
+    let start = listening::segment_start(item);
+    let sections = analyze_local_sections(ffmpeg, file, start, item.duration_seconds, cancel);
+    if !cancel.load(Ordering::Acquire) {
+        MEASURED_FILES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key, sections);
+    }
+    sections
+}
+
+/// The tempos of local files, each measured in three sections.
+fn file_tempos(
+    items: &[&MediaItem],
+    ffmpeg: &Path,
+    progress: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> HashMap<String, f64> {
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let found = Mutex::new(HashMap::new());
+    thread::scope(|scope| {
+        for _ in 0..FILES_AT_ONCE.min(items.len()) {
+            scope.spawn(|| {
+                while !cancel.load(Ordering::Acquire)
+                    && let Some(item) = items.get(next.fetch_add(1, Ordering::AcqRel))
+                {
+                    let sections = file_sections(item, ffmpeg, cancel);
+                    let tempo = agreed_tempo(&sections, listening::known_tempo(item, false));
+                    if let (Some(tempo), Some(key)) = (tempo, listening::identity(item)) {
+                        found
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .insert(key, tempo);
+                    }
+                    let done = done.fetch_add(1, Ordering::AcqRel) + 1;
+                    progress.store(done * 100 / items.len(), Ordering::Release);
+                }
+            });
+        }
+    });
+    found.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The tempo the user chose for `item`.
+fn chosen_tempo(item: &MediaItem, chosen: &TempoCorrections) -> Option<f64> {
+    let key = song_uri(item).or_else(|| listening::identity(item))?;
+    chosen.get(&key).copied()
+}
+
+/// A tempo the user chose counts like one measured in the player.
+pub(crate) fn use_chosen_tempos(items: &mut [MediaItem], chosen: &TempoCorrections) {
+    if chosen.is_empty() {
+        return;
+    }
+    for item in items {
+        if let Some(tempo) = chosen_tempo(item, chosen) {
+            item.metadata.insert("apricot_bpm".into(), tempo.into());
+        }
+    }
+}
+
+/// One tempo for each song that has a clear one. What the user chose or
+/// measured in the player counts alone; everything else is measured in three
+/// sections.
+fn tempos(
+    rows: &mut SmartRows,
+    chosen: &TempoCorrections,
+    library: Option<&dyn SpotifyLibrary>,
+    ffmpeg: Option<&Path>,
+    progress: &AtomicUsize,
+    cancel: &AtomicBool,
+) {
+    let mut unsure = Vec::new();
+    for item in &rows.items {
+        let own = chosen_tempo(item, chosen).or_else(|| listening::known_tempo(item, true));
+        match (own, listening::identity(item)) {
+            (Some(tempo), Some(key)) => {
+                rows.tempos.insert(key, tempo);
+            }
+            _ => unsure.push(item),
+        }
+    }
+    let songs: HashMap<String, String> = unsure
+        .iter()
+        .filter_map(|item| Some((song_uri(item)?, listening::identity(item)?)))
+        .collect();
+    if let Some(library) = library.filter(|_| !songs.is_empty()) {
+        let uris: Vec<_> = songs.keys().cloned().collect();
+        let named = library.tempos(&uris, cancel).unwrap_or_default();
+        rows.complete &= named.complete;
+        let sections = library.sections(&uris, cancel);
+        for (uri, key) in &songs {
+            let named = named.found.get(uri).copied();
+            let tempo = match &sections {
+                Some(sections) => sections
+                    .found
+                    .get(uri)
+                    .and_then(|sections| agreed_tempo(sections, named)),
+                None => named,
+            };
+            if let Some(tempo) = tempo {
+                rows.tempos.insert(key.clone(), tempo);
+            }
+        }
+        rows.complete &= sections.is_none_or(|sections| sections.complete);
+    }
+    unsure.retain(|item| item.local_path.is_some());
+    if let Some(ffmpeg) = ffmpeg {
+        rows.tempos
+            .extend(file_tempos(&unsure, ffmpeg, progress, cancel));
+    } else {
+        for item in unsure {
+            if let (Some(tempo), Some(key)) = (
+                listening::known_tempo(item, false),
+                listening::identity(item),
+            ) {
+                rows.tempos.insert(key, tempo);
+            }
+        }
+    }
+}
+
+/// Sorts the songs of a smart playlist.
+pub(crate) fn sort(
+    mut rows: SmartRows,
+    order: SongOrder,
+    chosen: &TempoCorrections,
+    library: Option<&dyn SpotifyLibrary>,
+    ffmpeg: Option<&Path>,
+    progress: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> SmartRows {
+    rows.tempos.clear();
+    if order.by_tempo() {
+        tempos(&mut rows, chosen, library, ffmpeg, progress, cancel);
+    }
+    let mut added = HashMap::new();
+    if order.by_date()
+        && let Some(library) = library.filter(|_| has_spotify_songs(&rows.items))
+    {
+        match library.songs(cancel) {
+            Ok(songs) => {
+                rows.complete &= songs.complete;
+                let dates = songs.found.iter();
+                added.extend(dates.filter_map(|song| Some((song.uri.clone(), song.added?))));
+            }
+            Err(_) => rows.complete = false,
+        }
+    }
+    rows.arrange(order, &added);
+    rows
 }
 
 /// The smart playlists of the open list that load, by row.
@@ -515,7 +788,8 @@ mod tests {
     }
 
     fn chosen(rule: &Rule, items: Vec<MediaItem>, library: &Fake) -> (Vec<String>, bool) {
-        let rows = select(rule, items, library, NOW, &AtomicBool::new(false));
+        let chosen = TempoCorrections::from([(uri(7), 128.0)]);
+        let rows = select(rule, items, &chosen, library, NOW, &AtomicBool::new(false));
         assert!(rows.items.iter().all(|item| {
             ["spotify_context", "apricot_added", "bpm"]
                 .iter()
@@ -592,6 +866,7 @@ mod tests {
         let rows = select(
             &Rule::Surprise,
             Vec::new(),
+            &TempoCorrections::new(),
             &Fake::default(),
             NOW,
             &AtomicBool::new(false),
@@ -599,7 +874,7 @@ mod tests {
         let mut labels: Vec<_> = rows
             .items
             .iter()
-            .map(|item| row_label(item, &rows.liked, &catalog))
+            .map(|item| row_label(item, None, &rows.liked, &catalog))
             .collect();
         labels.sort_unstable();
         assert_eq!(
@@ -613,7 +888,10 @@ mod tests {
         // Other sources stay as they were.
         let mut video = track(1).media_item();
         video.source = MediaSource::Youtube;
-        assert_eq!(row_label(&video, &rows.liked, &catalog), "Song 1, Band");
+        assert_eq!(
+            row_label(&video, None, &rows.liked, &catalog),
+            "Song 1, Band"
+        );
     }
 
     #[test]
@@ -648,6 +926,7 @@ mod tests {
             items: vec![track(1).media_item()],
             liked: Arc::default(),
             complete: false,
+            tempos: HashMap::new(),
         }))
         .unwrap();
         assert_eq!(lists.labels(), ["Old", "Tempo, 1, Spotify: Error"]);
@@ -667,6 +946,7 @@ mod tests {
                     items: Vec::new(),
                     liked: Arc::default(),
                     complete: true,
+                    tempos: HashMap::new(),
                 })
             })
         });

@@ -2,7 +2,7 @@
 //! receives into fixed source groups, never replacing the focused list.
 use crate::{
     FeatureForm, FormField,
-    listening_smart::{self, AccountLibrary, SmartLists, SmartRows},
+    listening_smart::{self, AccountLibrary, SmartLists, SmartRows, SpotifyLibrary},
     quick_preview::ListPreview,
     sources::{RowRefresh, SourceAction, SourceBrowser, SourceSelection, SourcesUi},
 };
@@ -10,7 +10,7 @@ use apricot_app::{
     Application,
     listening::{self, Preferences, Rule},
 };
-use apricot_core::{MediaItem, MediaSource, TranslationCatalog};
+use apricot_core::{MediaItem, MediaSource, SongOrder, TranslationCatalog};
 use apricot_media::{YoutubeSearchKind, YoutubeSessionConfig};
 use apricot_platform::{
     YoutubeSearchService, YoutubeSearchServiceUpdate,
@@ -40,6 +40,12 @@ type Rows = Vec<MediaItem>;
 pub enum Selection {
     Play(Rows, usize, Option<f64>),
     Transcripts,
+}
+
+/// How the list of a smart playlist was left.
+enum Picked {
+    Play(Selection),
+    Sort(SongOrder),
 }
 
 pub struct Listening {
@@ -544,6 +550,97 @@ impl Listening {
             self.groups[INBOX].1 = items;
         }
     }
+    /// The songs of a smart playlist, to play or to sort.
+    fn smart_songs(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        name: &str,
+        rows: &mut SmartRows,
+        order: SongOrder,
+    ) -> Option<Picked> {
+        let title = apricot_app::spotify::sorted_title(&self.catalog, name, order);
+        let mut index = 0;
+        loop {
+            let labels = rows.items.iter().map(|item| {
+                listening_smart::row_label(item, rows.tempo(item), &rows.liked, &self.catalog)
+            });
+            let labels = labels.collect();
+            self.preview.set_items(&rows.items);
+            let mut actions = vec![
+                ("play", "play"),
+                ("later", "shortcut_listen_later"),
+                ("quick_preview", "shortcut_quick_preview"),
+                ("sort", "song_order"),
+            ];
+            if order.by_tempo() {
+                actions.push(("wrong_tempo", "song_tempo_wrong"));
+            }
+            let choice = self.choose(
+                ui,
+                &title,
+                labels,
+                index,
+                &actions,
+                Some(self.preview.clone()),
+            )?;
+            index = choice.index;
+            match choice.action.as_str() {
+                "sort" => {
+                    if let Some(order) = self.choose_order(ui, order) {
+                        return Some(Picked::Sort(order));
+                    }
+                }
+                "wrong_tempo" => {
+                    let chosen = apricot_storage::TempoCorrectionFile::new(&self.dir);
+                    let spotify = self.spotify.as_deref();
+                    match rows.correct_tempo(index, order, spotify, &chosen) {
+                        Ok(Some((tempo, row))) => {
+                            index = row;
+                            let text = apricot_app::spotify::tempo_changed_message(
+                                &self.catalog,
+                                tempo,
+                                row,
+                                rows.items.len(),
+                            );
+                            ui.status(&text, true);
+                        }
+                        Ok(None) => ui.status(self.t("bpm_not_available"), true),
+                        Err(error) => ui.error(&error.to_string()),
+                    }
+                }
+                "later" => {
+                    let item = rows.items.get(index);
+                    ui.status(&save(&self.dir, &self.catalog, item), true);
+                    self.reload_inbox();
+                }
+                _ => {
+                    return Some(Picked::Play(Selection::Play(
+                        rows.items.clone(),
+                        index,
+                        None,
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Asks for another order than `now`.
+    fn choose_order(&self, ui: &mut dyn SourcesUi, now: SongOrder) -> Option<SongOrder> {
+        let selected = SongOrder::ALL.iter().position(|order| *order == now);
+        let choice = self.choose(
+            ui,
+            self.t("song_order"),
+            apricot_app::spotify::song_order_labels(&self.catalog),
+            selected.unwrap_or(0),
+            &[("open", "ok")],
+            None,
+        )?;
+        SongOrder::ALL
+            .get(choice.index)
+            .copied()
+            .filter(|order| *order != now)
+    }
+
     fn rows(
         &mut self,
         ui: &mut dyn SourcesUi,
@@ -551,16 +648,12 @@ impl Listening {
         mut items: Rows,
         inbox: bool,
         resume: bool,
-        liked: Option<&HashSet<String>>,
     ) -> Option<Selection> {
         let mut index = 0;
         loop {
             let labels = items
                 .iter()
                 .map(|i| {
-                    if let Some(liked) = liked {
-                        return listening_smart::row_label(i, liked, &self.catalog);
-                    }
                     let mut label = i.title.clone();
                     if !i.channel.is_empty() {
                         label.push_str(", ");
@@ -696,12 +789,12 @@ impl Listening {
                 0 => self.search(ui),
                 1 => {
                     let title = self.t(keys[1]).to_owned();
-                    self.rows(ui, &title, self.unfinished(), false, true, None)
+                    self.rows(ui, &title, self.unfinished(), false, true)
                 }
                 2 => match listening::inbox_items(&self.dir) {
                     Ok(items) => {
                         let title = self.t(keys[2]).to_owned();
-                        self.rows(ui, &title, items, true, false, None)
+                        self.rows(ui, &title, items, true, false)
                     }
                     Err(e) => {
                         ui.error(&e);
@@ -835,6 +928,7 @@ impl Listening {
         &self,
         ui: &mut dyn SourcesUi,
         rule: Rule,
+        order: SongOrder,
         lists: &mut SmartLists,
         row: usize,
     ) -> Option<SmartRows> {
@@ -848,7 +942,7 @@ impl Listening {
         };
         let now = crate::unix_timestamp();
         let uses_library = rule.uses_library();
-        let items = if uses_library {
+        let mut items = if uses_library {
             items
         } else {
             rule.select(items, now)
@@ -857,29 +951,82 @@ impl Listening {
         let library = self
             .spotify_library()
             .filter(|_| uses_library || listening_smart::has_spotify_songs(&items));
-        let Some(library) = library else {
+        let chosen = apricot_storage::TempoCorrectionFile::new(&self.dir).load();
+        if library.is_none() {
+            if matches!(rule, Rule::Tempo(..)) {
+                listening_smart::use_chosen_tempos(&mut items, &chosen);
+            }
             let items = if uses_library {
                 rule.select(items, now)
             } else {
                 items
             };
-            return Some(SmartRows::own(items, None));
-        };
+            let rows = SmartRows::own(items, None);
+            if order == SongOrder::Original {
+                return Some(rows);
+            }
+            return self.sorted_rows(ui, rows, order, lists, row);
+        }
+        self.load_rows(
+            ui,
+            order,
+            library,
+            lists,
+            row,
+            move |library, cancel| match library {
+                Some(library) if uses_library => {
+                    listening_smart::select(&rule, items, &chosen, library, now, cancel)
+                }
+                library => SmartRows::own(items, library.and_then(|l| l.liked(cancel).ok())),
+            },
+        )
+    }
+
+    /// The same songs in another order, or `None` while they are measured.
+    fn sorted_rows(
+        &self,
+        ui: &mut dyn SourcesUi,
+        rows: SmartRows,
+        order: SongOrder,
+        lists: &mut SmartLists,
+        row: usize,
+    ) -> Option<SmartRows> {
+        let library = self.spotify_library();
+        self.load_rows(ui, order, library, lists, row, move |_, _| rows)
+    }
+
+    /// Runs `songs` and the sorting on a worker.
+    fn load_rows(
+        &self,
+        ui: &mut dyn SourcesUi,
+        order: SongOrder,
+        library: Option<Arc<apricot_spotify::SpotifyService>>,
+        lists: &mut SmartLists,
+        row: usize,
+        songs: impl FnOnce(Option<&dyn SpotifyLibrary>, &AtomicBool) -> SmartRows + Send + 'static,
+    ) -> Option<SmartRows> {
         let asked_again = lists.is_loading(row);
         let progress = lists.progress(row);
         let ffmpeg = self.ffmpeg.clone();
+        let chosen = apricot_storage::TempoCorrectionFile::new(&self.dir).load();
         let opened = lists.open(row, || {
             Job::spawn(move |cancel| {
-                Ok(if uses_library {
-                    let library = AccountLibrary {
-                        service: library,
-                        ffmpeg,
-                        progress,
-                    };
-                    listening_smart::select(&rule, items, &library, now, cancel)
-                } else {
-                    SmartRows::own(items, library.liked_uris(cancel).ok())
-                })
+                let library = library.map(|service| AccountLibrary {
+                    service,
+                    ffmpeg: ffmpeg.clone(),
+                    progress: Arc::clone(&progress),
+                });
+                let library = library.as_ref().map(|l| l as &dyn SpotifyLibrary);
+                let rows = songs(library, cancel);
+                Ok(listening_smart::sort(
+                    rows,
+                    order,
+                    &chosen,
+                    library,
+                    ffmpeg.as_deref(),
+                    &progress,
+                    cancel,
+                ))
             })
         });
         let Some(opened) = opened else {
@@ -939,7 +1086,8 @@ impl Listening {
             if choice.action == "remove" {
                 if selected > 6 && ui.ask_yes_no(self.t("listen_delete")) {
                     let mut prefs = self.prefs.clone();
-                    prefs.rules.remove(selected - 7);
+                    let (name, _) = prefs.rules.remove(selected - 7);
+                    prefs.orders.remove(&name);
                     lists.borrow_mut().clear();
                     self.persist(ui, prefs);
                     selected = 0;
@@ -965,19 +1113,27 @@ impl Listening {
                 ui.status(self.t("sources_loading"), true);
                 continue;
             }
-            let Some(filtered) = self.smart_rows(ui, rule, &mut lists.borrow_mut(), selected)
-            else {
-                continue;
-            };
-            if let Some(play) = self.rows(
-                ui,
-                &rows[selected],
-                filtered.items,
-                false,
-                false,
-                Some(&filtered.liked),
-            ) {
-                return Some(play);
+            let key = keys
+                .get(selected)
+                .map_or(rows[selected].as_str(), |key| key);
+            let mut order = self.prefs.orders.get(key).copied().unwrap_or_default();
+            let mut opened =
+                self.smart_rows(ui, rule.clone(), order, &mut lists.borrow_mut(), selected);
+            while let Some(mut songs) = opened {
+                match self.smart_songs(ui, &rows[selected], &mut songs, order)? {
+                    Picked::Play(play) => return Some(play),
+                    Picked::Sort(other) => order = other,
+                }
+                let mut prefs = self.prefs.clone();
+                let mut lists = lists.borrow_mut();
+                opened = if order == SongOrder::Original {
+                    prefs.orders.remove(key);
+                    self.smart_rows(ui, rule.clone(), order, &mut lists, selected)
+                } else {
+                    prefs.orders.insert(key.to_owned(), order);
+                    self.sorted_rows(ui, songs, order, &mut lists, selected)
+                };
+                self.persist(ui, prefs);
             }
         }
     }
@@ -1129,7 +1285,7 @@ impl Listening {
                 }
             };
             let name = search.borrow().names[selected].clone();
-            if let Some(play) = self.rows(ui, &name, items, false, false, None) {
+            if let Some(play) = self.rows(ui, &name, items, false, false) {
                 return Some(play);
             }
             let mut search = search.borrow_mut();
@@ -1382,6 +1538,82 @@ mod tests {
         let saved = Preferences::load(root.path()).unwrap().rules;
         assert_eq!(saved, [("Fast".to_owned(), Rule::Tempo(135.0, 140.0))]);
         assert_eq!(ui.shown[2].1.last().unwrap(), "Fast");
+    }
+
+    #[test]
+    fn a_smart_playlist_keeps_its_order_and_a_corrected_song_moves() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = application(root.path());
+        let chosen = apricot_storage::TempoCorrectionFile::new(root.path());
+        for (name, tempo) in [("Fast", 174.0), ("Middle", 128.0), ("Slow", 100.0)] {
+            let mut item =
+                MediaItem::from_direct_link(&format!("https://example.org/{name}.mp3")).unwrap();
+            item.title = name.into();
+            chosen
+                .keep(&listening::identity(&item).unwrap(), tempo)
+                .unwrap();
+            app.record_history(item, "played", crate::unix_timestamp())
+                .unwrap();
+        }
+        let slowest = SongOrder::ALL
+            .iter()
+            .position(|order| *order == SongOrder::SlowestFirst)
+            .unwrap();
+        // Smart playlists, most played this month, and its order.
+        let open = [Some((3, "open")), Some((1, "open"))];
+        let mut ui = Scripted::default();
+        ui.answers.extend(open);
+        ui.answers
+            .extend([Some((0, "sort")), Some((slowest, "open"))]);
+        let mut listening =
+            Listening::new(&app, YoutubeSessionConfig::default(), None, None).expect("lists");
+        assert!(listening.open(&mut ui, false).is_none());
+        assert_eq!(
+            Preferences::load(root.path()).unwrap().orders["listen_top"],
+            SongOrder::SlowestFirst
+        );
+        // The songs load on a worker and may need another try.
+        let mut ui = Scripted::default();
+        for _ in 0..200 {
+            ui = Scripted::default();
+            ui.answers.push_back(Some((3, "open")));
+            ui.answers.push_back(Some((1, "open")));
+            ui.answers.push_back(Some((2, "wrong_tempo")));
+            assert!(listening.open(&mut ui, false).is_none());
+            if ui
+                .shown
+                .iter()
+                .any(|(_, rows, _)| rows[0].ends_with(" BPM"))
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let songs: Vec<_> = ui
+            .shown
+            .iter()
+            .filter(|(_, rows, _)| rows[0].ends_with(" BPM"))
+            .map(|(_, rows, _)| rows.clone())
+            .collect();
+        assert_eq!(songs.len(), 2, "{:?} {:?}", ui.shown, ui.said);
+        assert_eq!(
+            songs[0],
+            ["Slow, 100 BPM", "Middle, 128 BPM", "Fast, 174 BPM"]
+        );
+        assert_eq!(
+            songs[1],
+            ["Fast, 87 BPM", "Slow, 100 BPM", "Middle, 128 BPM"]
+        );
+        assert_eq!(
+            ui.said.last().unwrap(),
+            "New tempo: 87 BPM, position 1 of 3"
+        );
+        assert!(
+            chosen
+                .load()
+                .values()
+                .any(|tempo| (tempo - 87.0).abs() < 0.01)
+        );
     }
 
     #[test]

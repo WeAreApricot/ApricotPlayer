@@ -204,6 +204,8 @@ pub struct SpotifyService {
     titles: Arc<Mutex<std::collections::HashMap<String, (String, String)>>>,
     /// Spotify's internal web interfaces (pathfinder, spclient).
     api: Arc<crate::api::Api>,
+    /// The tempos the user chose.
+    pub(crate) tempo_corrections: apricot_storage::TempoCorrectionFile,
     /// The library as smart playlists read it.
     pub(crate) library_known: crate::library_songs::KnownSlot,
 }
@@ -307,6 +309,9 @@ pub enum CatalogResult {
     Radio(String),
     Profile(crate::catalog::Profile),
     Preview(Option<String>),
+    /// A whole list in the order the user chose
+    /// ([`SpotifyService::load_sorted`]).
+    Sorted(crate::sorted_lists::SortedList),
 }
 
 /// The list is consumed page by page off the UI thread; only distinct URIs survive.
@@ -437,6 +442,7 @@ impl SpotifyService {
                 ),
                 subscribed_playlists: Arc::default(),
                 titles: Arc::default(),
+                tempo_corrections: apricot_storage::TempoCorrectionFile::new(app_data),
                 api: Arc::new(crate::api::Api::new(Some(
                     app_data.join("spotify").join("pathfinder.json"),
                 ))),
@@ -1162,6 +1168,7 @@ impl SpotifyService {
                     | CatalogResult::Sections { .. }
                     | CatalogResult::Profile(_)
                     | CatalogResult::Preview(_)
+                    | CatalogResult::Sorted(_)
                     | CatalogResult::Radio(_) => {}
                 }
             }
@@ -1306,6 +1313,18 @@ impl SpotifyService {
     fn emit(sender: &Sender<SpotifyEvent>, notify: &Notify, event: SpotifyEvent) {
         let _ = sender.send(event);
         notify();
+    }
+
+    pub(crate) fn emit_catalog(
+        &self,
+        stamp: SpotifyStamp,
+        result: Result<CatalogResult, SpotifyError>,
+    ) {
+        Self::emit(
+            &self.sender,
+            &self.notify,
+            SpotifyEvent::Catalog { stamp, result },
+        );
     }
 
     /// Starts a browser login. A previous pending login is cancelled.

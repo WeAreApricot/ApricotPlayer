@@ -214,6 +214,7 @@ dependencies = [
  "apricot-platform",
  "apricot-playback",
  "apricot-storage",
+ "chrono",
  "ctr",
  "librespot-connect",
  "librespot-core",

@@ -13,6 +13,7 @@ pub mod rss_feed_file;
 pub mod settings;
 pub mod settings_file;
 pub mod subscription_file;
+pub mod tempo_correction_file;
 pub mod user_playlist_file;
 
 pub use bookmark_file::{Bookmark, BookmarkFile, BookmarkFileError, bookmark_media_key};
@@ -33,4 +34,5 @@ pub use settings_file::{
     save_loaded_settings,
 };
 pub use subscription_file::{Subscription, SubscriptionFile, SubscriptionFileError};
+pub use tempo_correction_file::{TempoCorrectionFile, TempoCorrections};
 pub use user_playlist_file::{UserPlaylist, UserPlaylistFile, UserPlaylistFileError};

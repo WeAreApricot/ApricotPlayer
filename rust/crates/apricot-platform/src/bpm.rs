@@ -9,9 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use apricot_media::tempo::SectionTempos;
+pub use apricot_media::tempo::{SectionTempos, agreed_tempo, other_tempo};
 use apricot_media::tempo::{
-    TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempos_from_pcm16_stereo,
+    TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempo_from_pcm16_stereo,
+    section_tempos_from_pcm16_stereo,
 };
 
 #[cfg(windows)]
@@ -142,6 +143,32 @@ pub fn analyze_file_sections(
     };
     let pcm = decode_for_tempo(&request, cancelled, Some(file), &[])?;
     Some(section_tempos_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE))
+}
+
+/// How much of each section of a file is measured, in seconds.
+const FILE_SECTION: f64 = 12.0;
+
+/// The tempos of three sections spread over the item that begins at `start`
+/// in a local file. Without its length they are near its beginning.
+#[must_use]
+pub fn analyze_local_sections(
+    ffmpeg: &Path,
+    file: &str,
+    start: f64,
+    seconds: Option<f64>,
+    cancelled: &AtomicBool,
+) -> SectionTempos {
+    let length = seconds.filter(|seconds| *seconds > 0.0).unwrap_or(120.0);
+    [0.25, 0.5, 0.75].map(|part| {
+        let request = BpmAnalysisRequest {
+            ffmpeg: Some(ffmpeg.to_owned()),
+            source: file.to_owned(),
+            start_seconds: start + (length * part - FILE_SECTION / 2.0).max(0.0),
+            duration_seconds: FILE_SECTION,
+        };
+        let pcm = decode_for_tempo(&request, cancelled, None, &[])?;
+        section_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE)
+    })
 }
 
 /// The sound as the tempo estimator reads it. `input` goes to `FFmpeg` through
