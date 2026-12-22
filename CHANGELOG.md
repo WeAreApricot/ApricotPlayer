@@ -11,6 +11,11 @@
 - If you leave out the name of a new smart playlist, or enter a BPM range that does not work, the form comes back with everything you entered and the focus in the field to correct.
 - Listening is now below Resume last playback session in the main menu.
 
+## Spotify
+
+- Previous (Ctrl+PageUp) now goes back song by song to the start of a playlist or album. Before, it stopped after ten songs when you started playback in the middle.
+- When you go back and then forward again in a long playlist, no songs are left out.
+
 # v2.3.0-beta.4 - Listening and quick preview
 
 ## Listening

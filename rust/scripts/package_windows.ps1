@@ -22,6 +22,9 @@ Push-Location $RustRoot
 try {
     # The build uses every core; speech, music and other programs come first.
     $Shell.PriorityClass = "BelowNormal"
+    if (-not $env:APRICOT_GOOGLE_CLIENT_ID -and -not (Test-Path -LiteralPath "local-dist\apricot-sync\windows.dpapi")) {
+        throw "No Google desktop client: a release must not lose Google Drive sync"
+    }
     Write-Step "Preparing the bundled programs"
     & (Join-Path $PSScriptRoot "prepare_windows_runtimes.ps1")
 

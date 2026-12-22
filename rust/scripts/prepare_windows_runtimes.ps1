@@ -34,8 +34,10 @@ function Save-Verified([string]$Url, [string]$Path, [string]$Hash) {
 
 function Expand-Verified([string]$Archive, [string]$Name, [string]$Destination) {
     $Folder = "$Archive.extracted"
-    & $SevenZip x $Archive "-o$Folder" -y | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
+    if (-not (Test-Path -LiteralPath $Folder)) {
+        & $SevenZip x $Archive "-o$Folder" -y | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
+    }
     $Found = Get-ChildItem -LiteralPath $Folder -Filter $Name -File -Recurse | Select-Object -First 1
     if (-not $Found) { throw "$Name was not found in $Archive" }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null

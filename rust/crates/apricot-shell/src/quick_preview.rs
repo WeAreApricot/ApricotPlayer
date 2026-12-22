@@ -180,8 +180,8 @@ impl Preview {
                 let mut engine = LibMpvEngine::load(&options).ok()?;
                 if item.source == MediaSource::Spotify {
                     let source = item.url.as_ref()?.as_str();
-                    let seconds = sample? * speed;
-                    let start = sample_start(&item, item.duration_seconds, seconds);
+                    let (start, seconds) =
+                        sample_window(&item, item.duration_seconds, sample? * speed);
                     let pcm = spotify?.preview(source, start, seconds, &stop)?;
                     engine.load_preview_audio(pcm).ok()?;
                 } else {
@@ -428,16 +428,17 @@ pub(crate) fn resolve(
     None
 }
 
-fn sample_start(item: &MediaItem, duration: Option<f64>, seconds: f64) -> f64 {
+/// Where a sample of `seconds` starts and how much of it there is: a song of
+/// a CUE sheet ends before the next one in the same file starts.
+fn sample_window(item: &MediaItem, duration: Option<f64>, seconds: f64) -> (f64, f64) {
     let start = crate::player::segment_time(item, "apricot_segment_start").unwrap_or(0.0);
-    let end = crate::player::segment_time(item, "apricot_segment_end")
-        .or(duration)
-        .unwrap_or(start);
-    let range = end - start - seconds;
+    let segment_end = crate::player::segment_time(item, "apricot_segment_end");
+    let range = segment_end.or(duration).unwrap_or(start) - start - seconds;
     if range.is_finite() && range > 0.0 {
-        start + range * rand::random::<f64>()
+        (start + range * rand::random::<f64>(), seconds)
     } else {
-        start
+        let left = segment_end.map_or(seconds, |end| (end - start).max(0.0));
+        (start, left.min(seconds))
     }
 }
 
@@ -463,12 +464,13 @@ fn wait_until(
     Some(false)
 }
 
-/// Plays the loaded item, `sample` seconds of it at `speed`. `silence` runs when it is ready to sound; what it
-/// returns lasts until the sound has stopped.
+/// Plays the loaded item, `sample` seconds of it at `speed`. `silence` runs
+/// when it is ready to sound; what it returns lasts until the sound has
+/// stopped.
 fn listen<Silence>(
     engine: &mut LibMpvEngine,
     item: &MediaItem,
-    sample: Option<f64>,
+    mut sample: Option<f64>,
     speed: f64,
     stop: &AtomicBool,
     hold: &PlaybackHold,
@@ -492,7 +494,8 @@ fn listen<Silence>(
         && item.source != MediaSource::Spotify
     {
         let duration = engine.preview_duration().or(duration);
-        let seconds = sample_start(item, duration, length * speed);
+        let (seconds, played) = sample_window(item, duration, length * speed);
+        sample = Some(played / speed);
         if seconds > 0.0 {
             engine
                 .execute(PlaybackCommand::SeekAbsolute {
@@ -761,10 +764,29 @@ mod tests {
     fn a_sample_starts_anywhere_that_leaves_its_length() {
         let item = crate::local_file_item(std::path::Path::new("a.mp3"));
         for _ in 0..200 {
-            let start = sample_start(&item, Some(100.0), 60.0);
+            let (start, seconds) = sample_window(&item, Some(100.0), 60.0);
             assert!((0.0..=40.0).contains(&start), "{start}");
+            assert!((seconds - 60.0).abs() < f64::EPSILON);
         }
-        assert!(sample_start(&item, Some(10.0), 15.0).abs() < f64::EPSILON);
-        assert!(sample_start(&item, None, 15.0).abs() < f64::EPSILON);
+        assert_eq!(sample_window(&item, Some(10.0), 15.0), (0.0, 15.0));
+        assert_eq!(sample_window(&item, None, 15.0), (0.0, 15.0));
+    }
+
+    #[test]
+    fn a_sample_of_a_cue_song_ends_with_the_song() {
+        let mut item = crate::local_file_item(std::path::Path::new("album.flac"));
+        for (key, value) in [
+            ("apricot_segment_start", 100.0),
+            ("apricot_segment_end", 120.0),
+        ] {
+            item.metadata.insert(key.into(), value.into());
+        }
+        // 15 s at 2x are 30 s of the file, but the song has only 20.
+        assert_eq!(sample_window(&item, Some(3600.0), 30.0), (100.0, 20.0));
+        for _ in 0..200 {
+            let (start, seconds) = sample_window(&item, Some(3600.0), 15.0);
+            assert!((100.0..=105.0).contains(&start), "{start}");
+            assert!((seconds - 15.0).abs() < f64::EPSILON);
+        }
     }
 }

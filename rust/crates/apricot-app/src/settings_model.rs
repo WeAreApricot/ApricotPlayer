@@ -2319,28 +2319,22 @@ pub fn default_rate_options(
         (250, settings.speed_step, current)
     };
     let step = thousandths(step).clamp(10, 1000);
-    let current = thousandths(current);
-    let mut rates: Vec<i32> = (lowest..=2000)
-        .filter(|rate| (rate - 1000) % step == 0 || *rate == current)
+    let mut rates: Vec<f64> = (lowest..=2000)
+        .filter(|rate| (rate - 1000) % step == 0)
+        .map(|rate| f64::from(rate) / 1000.0)
         .collect();
-    if current > 2000 {
-        rates.push(current);
+    let place = rates.partition_point(|rate| *rate < current - 1e-9);
+    if rates.get(place).is_none_or(|rate| *rate > current + 1e-9) {
+        rates.insert(place, current);
     }
-    let text = |rate: i32| {
-        let text = format!("{:.3}", f64::from(rate) / 1000.0);
-        let short = text.trim_end_matches('0');
-        // "1.0", as the player says it.
-        if short.ends_with('.') {
-            format!("{short}0")
-        } else {
-            short.to_owned()
-        }
-    };
+    // "1.0", as the player says it.
+    let text = |rate: &f64| format!("{rate:?}");
+    let value = text(&rates[place]);
     let options = rates
-        .into_iter()
+        .iter()
         .map(|rate| SettingsChoiceOption::raw(text(rate)))
         .collect();
-    (options, text(current))
+    (options, value)
 }
 
 /// The default whose choices follow the step `setting`.
@@ -2785,6 +2779,10 @@ mod tests {
         assert_eq!(choice(&settings, SettingId::PlayerPitch).0.len(), 151);
         let (steps, at) = choice(&settings, SettingId::SpeedStep);
         assert_eq!(steps[at], "0.1");
+        // A finer value of an older version is offered as it is.
+        settings.player_speed = "1.2004".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..=at + 1], ["1.2", "1.2004", "1.3"]);
         // Written by hand, and faster than the list goes.
         settings.player_speed = "3x".into();
         let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);

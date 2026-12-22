@@ -121,7 +121,9 @@ impl SpotifyBpmAnalyzer {
         );
         let mut events = player.get_player_event_channel();
         player.load(uri, true, (start.max(0.0) * 1000.0) as u32);
-        let deadline = Instant::now() + Duration::from_secs(35);
+        // A long sample at a high speed has more to load.
+        let limit = (duration.clamp(0.0, 240.0) / 2.0).max(35.0);
+        let deadline = Instant::now() + Duration::from_secs_f64(limit);
         let mut complete = false;
         while !cancelled.load(Ordering::Acquire) && Instant::now() < deadline {
             while let Ok(event) = events.try_recv() {

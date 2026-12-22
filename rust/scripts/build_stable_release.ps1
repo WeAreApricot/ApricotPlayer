@@ -28,6 +28,9 @@ try {
         # Python's parse_version ranks "dev" as a final release.
         throw "Release version $Version must be final or use alpha, beta or rc"
     }
+    if ($Channel -eq "stable" -and $Version.Contains("-")) {
+        throw "Version $Version is a prerelease; build it with -Channel beta"
+    }
     if (-not $SkipChecks -and -not $AllowDirty) {
         # Rust CI runs the same tests and lints. When it already passed for
         # exactly these files, running them again shows nothing new.
