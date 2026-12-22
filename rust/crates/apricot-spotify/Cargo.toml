@@ -20,6 +20,7 @@ librespot-connect = { version = "=0.8.0", default-features = false, features = [
 librespot-metadata = { version = "=0.8.0", default-features = false, features = ["rustls-tls-native-roots"] }
 librespot-playback = { version = "=0.8.0", default-features = false, features = ["rustls-tls-native-roots"] }
 log = { version = "0.4", features = ["std"] }
+protobuf = "3"
 rand.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 reqwest = { workspace = true, features = ["form"] }

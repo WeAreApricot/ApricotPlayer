@@ -88,3 +88,12 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   A song that cannot play does not return into the previous tracks (Previous
   could never pass it), a changed playlist drops previous tracks that are out
   of its order, and a song dropped by `add_to_queue` is filled in again.
+- 2.3 beta 6: lists play in the order they are shown in (`src/state/order.rs`).
+  Spotify's `context-resolve` answers with another order than its own
+  applications show for playlists it mixes itself (`harmonize`) and for Liked
+  Songs added in the same second. `ContextResolver` reads the order of a mixed
+  playlist from `/playlist/v2` (one more request, only for these);
+  `LoadRequest::with_shown_order` and `Spirc::follow_shown_order` take the rows
+  Apricot shows. A shuffled list and next tracks the user arranged stay as
+  they are. The current song keeps playing; previous and next tracks are
+  filled again around it.

@@ -28,6 +28,7 @@ pub mod integrations;
 mod keyboard;
 mod library;
 pub mod listening;
+mod listening_smart;
 mod lyrics;
 mod main_menu;
 pub mod my_youtube;

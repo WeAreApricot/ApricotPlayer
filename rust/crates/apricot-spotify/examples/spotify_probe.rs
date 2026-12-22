@@ -8,6 +8,8 @@
 // ... sp <GET|POST> <path> ['<body json>']
 // ... grep <text>   (prints web-player code around <text>, to learn variables)
 // ... subscriptions  (what the 2.1.3 subscription check reads; saves nothing)
+// ... order  (whether playlists play in the order they are shown in; saves nothing)
+// ... library  (the songs, tempos and titles smart playlists use; saves nothing)
 
 #![allow(
     clippy::too_many_lines,
@@ -40,6 +42,69 @@ fn summary(value: &serde_json::Value, depth: usize) -> String {
         _ if depth >= 4 => "…".into(),
         other => other.to_string(),
     }
+}
+
+async fn order_line(
+    api: &Api,
+    session: &Session,
+    uri: &str,
+) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+    let context = api
+        .spclient(
+            session,
+            reqwest::Method::GET,
+            &format!("/context-resolve/v1/{uri}"),
+            None,
+        )
+        .await?;
+    let pages = context["pages"].as_array().ok_or("no pages")?;
+    let played: Vec<String> = pages[0]["tracks"]
+        .as_array()
+        .ok_or("no tracks")?
+        .iter()
+        .filter_map(|track| Some(track["uri"].as_str()?.to_owned()))
+        .collect();
+    let mut shown = Vec::new();
+    let mut offset = Some(0);
+    let mut format = "liked".to_owned();
+    while let Some(at) = offset.filter(|at| *at < 200) {
+        let page = if uri.ends_with(":collection") {
+            apricot_spotify::catalog::liked_songs(api, session, at).await?
+        } else {
+            let list = apricot_spotify::catalog::playlist(api, session, uri, at).await?;
+            format = list.format;
+            list.page
+        };
+        offset = page.next_offset;
+        shown.extend(page.items.into_iter().map(|item| item.uri));
+    }
+    let length = shown.len().min(played.len());
+    let differs = (0..length).filter(|at| shown[*at] != played[*at]).count();
+    // What the player does with such a list (librespot-connect, order.rs).
+    let mut restored = String::new();
+    if context["metadata"]["harmonize"] == "true"
+        && let librespot_core::SpotifyUri::Playlist { id, .. } =
+            librespot_core::SpotifyUri::from_uri(uri)?
+    {
+        use librespot_protocol::playlist4_external::SelectedListContent;
+        use protobuf::Message;
+        let answer = session.spclient().get_playlist(&id).await?;
+        let own = SelectedListContent::parse_from_bytes(&answer)?;
+        let wrong = (own.contents.items.iter().zip(&shown))
+            .filter(|(item, uri)| item.uri() != uri.as_str())
+            .count();
+        restored = format!(", {wrong} after the correction");
+    }
+    let keys: Vec<_> = ["mix-type", "harmonize", "automix.mode", "sorting.criteria"]
+        .iter()
+        .filter_map(|key| Some(format!("{key}={}", context["metadata"][key].as_str()?)))
+        .collect();
+    Ok(format!(
+        "{differs} of {length} differ{restored} (first page {}, pages {}) | {format} | {} | {uri}",
+        played.len(),
+        pages.len(),
+        keys.join(" ")
+    ))
 }
 
 #[tokio::main]
@@ -182,6 +247,64 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 current.revision == snapshot.revision
             );
         }
+        return Ok(());
+    }
+    // 2.3 beta 6: where the playing order differs from the shown one.
+    if command == "order" {
+        let (playlists, _) = apricot_spotify::catalog::library_playlists(&api, &session).await?;
+        let mut uris: Vec<_> = playlists.into_iter().map(|item| item.uri).collect();
+        uris.push(format!("spotify:user:{}:collection", session.username()));
+        let api = std::sync::Arc::new(api);
+        let mut lines = Vec::new();
+        for part in uris.chunks(4) {
+            let mut tasks = tokio::task::JoinSet::new();
+            for uri in part {
+                let (api, session, uri) = (api.clone(), session.clone(), uri.clone());
+                tasks.spawn(async move {
+                    order_line(&api, &session, &uri)
+                        .await
+                        .unwrap_or_else(|error| format!("{uri}: {error}"))
+                });
+            }
+            lines.extend(tasks.join_all().await);
+        }
+        println!("{}", lines.join("\n"));
+        return Ok(());
+    }
+    // 2.3 beta 6: what smart playlists read from the library.
+    if command == "library" {
+        use apricot_spotify::library_songs::{read_details, read_library, read_tempos};
+        let start = std::time::Instant::now();
+        let library = read_library(&api, &session).await?;
+        println!(
+            "library: {} songs, {} with a date, complete {}, {:?}",
+            library.found.len(),
+            library
+                .found
+                .iter()
+                .filter(|song| song.added.is_some())
+                .count(),
+            library.complete,
+            start.elapsed()
+        );
+        let uris: Vec<_> = library.found.into_iter().map(|song| song.uri).collect();
+        let start = std::time::Instant::now();
+        let tempos = read_tempos(&session, uris.clone()).await;
+        println!(
+            "tempos: {} answered, {} known, complete {}, {:?}",
+            tempos.found.len(),
+            tempos.found.values().flatten().count(),
+            tempos.complete,
+            start.elapsed()
+        );
+        let start = std::time::Instant::now();
+        let details = read_details(&session, uris).await;
+        println!(
+            "titles: {}, complete {}, {:?}",
+            details.found.len(),
+            details.complete,
+            start.elapsed()
+        );
         return Ok(());
     }
     if command == "base-readonly" {

@@ -15,7 +15,7 @@ use rand::Rng;
 mod regression_tests {
     use super::*;
     use crate::protocol::{connect::Device, connect::PutStateRequest, player::PlayerState};
-    use crate::state::context::StateContext;
+    use crate::state::{ShownTrack, context::StateContext};
 
     fn state() -> ConnectState {
         state_with(3)
@@ -105,6 +105,94 @@ mod regression_tests {
             played.push(uid(&state));
         }
         assert_eq!(played, items(1..200));
+    }
+
+    /// The rows of a list that shows these songs of `state_with`.
+    fn rows(indices: &[usize]) -> Vec<ShownTrack> {
+        indices
+            .iter()
+            .map(|index| ShownTrack {
+                uri: song_uri("item", *index),
+                uid: String::new(),
+            })
+            .collect()
+    }
+
+    /// What a load does with the shown rows, starting at the song `index`.
+    fn start_shown(state: &mut ConnectState, shown: &[usize], index: usize) {
+        state.set_shown_order(rows(shown));
+        assert!(state.apply_shown_order());
+        let ctx = state.get_context(ContextType::Default).unwrap();
+        let uri = song_uri("item", index);
+        let place = ConnectState::find_index_in_context(ctx, |t| t.uri == uri).unwrap();
+        state.reset_playback_to_position(Some(place)).unwrap();
+    }
+
+    #[test]
+    fn a_list_plays_in_the_order_it_is_shown_in() {
+        // Spotify gives 0..30; the user sees these rows and starts song 2.
+        let shown = [0, 11, 15, 25, 19, 4, 2, 10, 23, 16];
+        let mut state = state_with(30);
+        start_shown(&mut state, &shown, 2);
+        assert_eq!(state.player().index.track, 6);
+        assert_eq!(
+            back_to_start(&mut state),
+            items([4, 19, 25, 15, 11, 0].into_iter())
+        );
+        let mut played = vec![uid(&state)];
+        while state.next_track().unwrap().is_some() {
+            assert_eq!(state.player().index.track as usize, played.len());
+            played.push(uid(&state));
+        }
+        // The rows that were not loaded yet follow in Spotify's order.
+        let others = (0..30).filter(|index| !shown.contains(index));
+        assert_eq!(played, items(shown.into_iter().chain(others)));
+    }
+
+    #[test]
+    fn more_shown_rows_change_what_comes_next_but_not_the_song() {
+        let mut state = state_with(12);
+        start_shown(&mut state, &[3, 1, 2], 1);
+        state.add_to_queue(songs("free", "context", 1).remove(0), true);
+        let shown = rows(&[3, 1, 2, 9, 0, 7]);
+        assert!(state.follow_shown_order(shown.clone()).unwrap());
+        assert!(!state.follow_shown_order(shown).unwrap(), "nothing new");
+        assert_eq!(uid(&state), "item1");
+        let next: Vec<_> = state.next_tracks().iter().map(|t| t.uid.clone()).collect();
+        let mut expected = items([2, 9, 0, 7, 4, 5, 6, 8, 10, 11].into_iter());
+        expected.insert(0, "q0".to_owned());
+        assert_eq!(next, expected);
+        assert_eq!(back_to_start(&mut state), ["item3"]);
+    }
+
+    #[test]
+    fn more_shown_rows_leave_a_queue_arranged_by_the_user_alone() {
+        let mut state = state_with(12);
+        start_shown(&mut state, &[3, 1, 2], 1);
+        let mut next = state.next_tracks().clone();
+        next.swap(0, 4);
+        state.replace_next_tracks(next.clone());
+        assert!(!state.follow_shown_order(rows(&[3, 1, 2, 9])).unwrap());
+        assert_eq!(state.next_tracks(), &next);
+    }
+
+    #[test]
+    fn rows_shown_during_shuffle_count_when_it_ends() {
+        let mut state = state_with(12);
+        start_shown(&mut state, &[3, 1, 2], 1);
+        state.handle_shuffle(true).unwrap();
+        assert!(!state.follow_shown_order(rows(&[3, 1, 2, 9, 0])).unwrap());
+        assert!(state.shuffling_context());
+        state.handle_shuffle(false).unwrap();
+        assert_eq!(uid(&state), "item1");
+        let mut played = Vec::new();
+        while state.next_track().unwrap().is_some() {
+            played.push(uid(&state));
+        }
+        assert_eq!(
+            played,
+            items([2, 9, 0, 4, 5, 6, 7, 8, 10, 11].into_iter())
+        );
     }
 
     #[test]
@@ -656,7 +744,7 @@ impl<'ct> ConnectState {
     /// recommendations is in its list. A list that was loaded again may give
     /// its songs other UIDs; there the song decides, and its index when the
     /// song is in the list more than once.
-    fn position_in_context(&self, track: &ProvidedTrack) -> Option<(ContextType, usize)> {
+    pub(super) fn position_in_context(&self, track: &ProvidedTrack) -> Option<(ContextType, usize)> {
         let ty = if track.is_autoplay() {
             ContextType::Autoplay
         } else if track.is_context() && !track.uid.starts_with(IDENTIFIER_DELIMITER) {
@@ -718,7 +806,7 @@ impl<'ct> ConnectState {
                 .is_ok_and(|ctx| ctx.get_initial_track() == Some(&track.uri))
     }
 
-    fn cannot_play(&self, track: &ProvidedTrack) -> bool {
+    pub(super) fn cannot_play(&self, track: &ProvidedTrack) -> bool {
         track.is_unavailable() || self.unavailable_uri.contains(&track.uri)
     }
 

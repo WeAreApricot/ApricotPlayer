@@ -204,6 +204,8 @@ pub struct SpotifyService {
     titles: Arc<Mutex<std::collections::HashMap<String, (String, String)>>>,
     /// Spotify's internal web interfaces (pathfinder, spclient).
     api: Arc<crate::api::Api>,
+    /// The library as smart playlists read it.
+    pub(crate) library_known: crate::library_songs::KnownSlot,
 }
 
 /// What the UI asks to read.
@@ -438,6 +440,7 @@ impl SpotifyService {
                 api: Arc::new(crate::api::Api::new(Some(
                     app_data.join("spotify").join("pathfinder.json"),
                 ))),
+                library_known: Mutex::default(),
             },
             receiver,
         )
@@ -809,6 +812,14 @@ impl SpotifyService {
                 SpotifyEvent::Transferred { stamp, result },
             );
         });
+    }
+
+    pub(crate) async fn library_session(&self) -> Option<Session> {
+        Self::connected_session(&self.session).await
+    }
+
+    pub(crate) fn library_api(&self) -> &crate::api::Api {
+        &self.api
     }
 
     /// The session, also right after start while the saved account is still
@@ -1269,7 +1280,7 @@ impl SpotifyService {
         ))
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
+    pub(crate) fn runtime(&self) -> &tokio::runtime::Runtime {
         self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)

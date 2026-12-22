@@ -1014,6 +1014,7 @@ pub(super) unsafe fn loaded(
             set_status(state, &text, true);
         }
     }
+    more_songs_shown(state, index);
     let needs_hidden = state.spotify_browse.frames[index].personalised
         && state.spotify_browse.hidden.is_none()
         && state.spotify_browse.hidden_load.is_none();
@@ -1522,6 +1523,7 @@ unsafe fn refreshed(
         .or(selected)
         .unwrap_or(0);
     frame.selected = position.min(frame.items.len().saturating_sub(1));
+    more_songs_shown(state, index);
     if is_top && state.view == MainView::SpotifyBrowse {
         render(window, false);
     }
@@ -1776,6 +1778,28 @@ unsafe fn show_artist_about(window: HWND, artist: &str, row: &CatalogItem) {
     }
 }
 
+/// The context whose songs the list of frame `index` shows in its own
+/// order: Liked Songs or a playlist.
+fn shown_context(state: &WindowState, index: usize) -> Option<String> {
+    match &state.spotify_browse.frames.get(index)?.source {
+        Source::LikedSongs => state.spotify.service_ref()?.liked_songs_context(),
+        Source::Playlist(uri) => Some(uri.clone()),
+        _ => None,
+    }
+}
+
+/// A list that plays goes on in the order of the rows it shows now.
+fn more_songs_shown(state: &WindowState, index: usize) {
+    if let Some(context) = shown_context(state, index)
+        && let Some(playback) = state
+            .spotify
+            .service_ref()
+            .and_then(|service| service.playback())
+    {
+        playback.more_songs_shown(&context, &state.spotify_browse.frames[index].items);
+    }
+}
+
 /// Plays `item`: a track or episode in the context of the open list, at its
 /// exact occurrence; a collection as its whole context. `shuffle` starts
 /// the context shuffled.
@@ -1790,6 +1814,13 @@ pub(super) unsafe fn play(window: HWND, item: &CatalogItem, shuffle: bool) {
         return;
     }
     if let Some(mut media) = media_for(state, item, shuffle) {
+        if item.kind.is_playable_item()
+            && let Some(top) = state.spotify_browse.frames.len().checked_sub(1)
+            && let Some(context) = shown_context(state, top)
+        {
+            let rows = &state.spotify_browse.frames[top].items;
+            apricot_spotify::catalog::remember_shown_songs(&context, rows);
+        }
         if shuffle {
             media
                 .metadata

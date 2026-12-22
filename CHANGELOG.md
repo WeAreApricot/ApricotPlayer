@@ -1,3 +1,18 @@
+# v2.3.0-beta.6 - Spotify in smart playlists
+
+## Listening
+
+- Smart playlists now include your Spotify music: your Liked Songs and the songs of all playlists in your Spotify library. This works for music you have not played for a while, songs by tempo, the random surprise and the smart playlists you make yourself. Most played this month and recent downloads work as before, because they show what you did in ApricotPlayer.
+- Tempo for Spotify songs comes from Spotify, so you do not have to measure it. If you measured the BPM of a song yourself, your value counts.
+- A Spotify song you have never played in ApricotPlayer counts as not played for a while from the day you added it to Spotify.
+- The first time, Spotify music needs a few seconds. The smart playlist then says that it is loading and, when it is ready, how many songs it has. Press Enter again to open it.
+- When you play from the middle of a very long list, Resume last playback session now remembers the part of the list around that item. Before, it kept only the first 200 items.
+
+## Spotify
+
+- Playlists and Liked Songs now play in the order you see. Before, some playlists, such as On Repeat and Your Top Songs, and Liked Songs with whole albums played in a different order, so Previous and Next went to other songs than the ones above and below.
+- In smart playlists, Favorites and your own ApricotPlayer playlists, Previous (Ctrl+PageUp) on a Spotify song now goes to the previous item of that list. Before, it only started the same song again.
+
 # v2.3.0-beta.5 - Finer speed and pitch
 
 ## Speed and pitch

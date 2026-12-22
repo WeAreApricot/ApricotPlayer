@@ -116,6 +116,7 @@ impl ConnectState {
             ResetContext::Completely => {
                 self.context = None;
                 self.autoplay_context = None;
+                self.shown_order.clear();
 
                 let player = self.player_mut();
                 player.context_uri.clear();
@@ -252,6 +253,8 @@ impl ConnectState {
                 }
 
                 self.context = Some(new_context);
+                // the list was read again, possibly after a change
+                self.shown_order.clear();
                 if matches!(context.uri, Some(ref uri) if uri == self.context_uri()) {
                     self.forget_reordered_prev_tracks();
                 }

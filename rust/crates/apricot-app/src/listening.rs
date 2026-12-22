@@ -116,6 +116,12 @@ pub enum Rule {
     Surprise,
 }
 impl Rule {
+    /// Whether the rule chooses from all music and not only from what Apricot
+    /// played or downloaded.
+    #[must_use]
+    pub const fn uses_library(&self) -> bool {
+        matches!(self, Self::NotPlayed(_) | Self::Tempo(..) | Self::Surprise)
+    }
     pub fn select(&self, mut items: Vec<MediaItem>, now: f64) -> Vec<MediaItem> {
         let mut seen = HashSet::new();
         items.retain(|i| {
@@ -124,7 +130,11 @@ impl Rule {
                 && match self {
                     Self::NotPlayed(days) => {
                         i.kind == MediaKind::Audio
-                            && event(i, "played").is_some_and(|t| t <= now - days * DAY)
+                            // A Spotify song that never played here waits
+                            // since it was added.
+                            && event(i, "played")
+                                .or_else(|| i.metadata.get("apricot_added")?.as_f64())
+                                .is_some_and(|t| t <= now - days * DAY)
                     }
                     Self::TopMonth => !recent(i, now).is_empty(),
                     Self::Downloads => event(i, "downloaded").is_some_and(|t| t >= now - 7.0 * DAY),
