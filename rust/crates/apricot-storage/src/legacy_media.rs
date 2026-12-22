@@ -89,21 +89,6 @@ pub fn media_item_to_python_value(item: &MediaItem) -> Value {
     Value::Object(object)
 }
 
-/// Whether a saved array (or, with `nested`, the arrays under that key of
-/// each element) still holds a private IPTV address or login.
-pub(crate) fn file_holds_private_address(path: &std::path::Path, nested: Option<&str>) -> bool {
-    let Ok(Value::Array(values)) = crate::json_file::read_json::<Value>(path) else {
-        return false;
-    };
-    values.iter().any(|value| match nested {
-        Some(key) => value
-            .get(key)
-            .and_then(Value::as_array)
-            .is_some_and(|items| items.iter().any(holds_private_address)),
-        None => holds_private_address(value),
-    })
-}
-
 /// A saved entry of a private IPTV channel that still holds its address,
 /// login or portal session; the file is written again without them
 /// (review 4, A1).

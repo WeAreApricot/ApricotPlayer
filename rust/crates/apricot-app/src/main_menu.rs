@@ -466,7 +466,7 @@ mod tests {
                     // This platform's own wording of a text wins over a fix.
                     Some((base, "fix"))
                         if strings
-                            .get(&format!("{base}@{}", CURRENT_PLATFORM))
+                            .get(&format!("{base}@{CURRENT_PLATFORM}"))
                             .is_some_and(|platform| platform.contains_key(language.code)) => {}
                     Some((base, name)) if name == CURRENT_PLATFORM || name == "fix" => {
                         assert_eq!(embedded_catalog(language.code).text(base), text);

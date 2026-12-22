@@ -18,12 +18,12 @@ use serde_json::{Map, Value};
 
 use crate::{
     ActionFinderContext, ActionFinderModel, ActionFinderPlayer, ActivationRequest, AppState,
-    AudioSession, BookmarkController, BookmarkControllerError, CollectionAddOutcome,
-    DownloadController, EqualizerSession, LastPlayerSessionController, MainMenuAvailability,
-    MainMenuModel, MediaCollectionController, MediaCollectionControllerError, MenuVisibility,
-    NotificationController, NotificationControllerError, PlaybackPositionController,
-    PlaybackPositionControllerError, PlaybackPositionUpdate, PlaybackQueue,
-    PlaybackQueueController, PlaybackQueueControllerError, PlaybackSequenceSource,
+    AudioSession, BackgroundLoad, BookmarkController, BookmarkControllerError,
+    CollectionAddOutcome, DownloadController, EqualizerSession, LastPlayerSessionController,
+    MainMenuAvailability, MainMenuModel, MediaCollectionController, MediaCollectionControllerError,
+    MenuVisibility, NotificationController, NotificationControllerError,
+    PlaybackPositionController, PlaybackPositionControllerError, PlaybackPositionUpdate,
+    PlaybackQueue, PlaybackQueueController, PlaybackQueueControllerError, PlaybackSequenceSource,
     PlayerScreenModel, PlayerSession, PlayerSessionDefaults, PlayerViewState, PlaylistAddOutcome,
     PlaylistCreateOutcome, QueueAddOutcome, QueueBatchAddOutcome, RssFeedAddOutcome,
     RssFeedController, RssFeedControllerError, RssRefreshResult, RssRefreshSummary,
@@ -203,7 +203,9 @@ impl Application {
         legacy: &BookmarkFile,
         timestamp: f64,
     ) {
-        self.state.bookmarks = BookmarkController::load(current, legacy, timestamp);
+        let legacy = legacy.clone();
+        self.state.bookmarks =
+            BackgroundLoad::start(move || BookmarkController::load(current, &legacy, timestamp));
     }
 
     pub fn configure_playback_positions(
@@ -211,7 +213,9 @@ impl Application {
         current: PlaybackPositionFile,
         legacy: &PlaybackPositionFile,
     ) {
-        self.state.playback_positions = PlaybackPositionController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.playback_positions =
+            BackgroundLoad::start(move || PlaybackPositionController::load(current, &legacy));
     }
 
     pub fn configure_last_player_session(
@@ -383,8 +387,14 @@ impl Application {
         history: MediaListFile,
         legacy_history: &MediaListFile,
     ) {
-        self.state.favorites = MediaCollectionController::load(favorites, legacy_favorites);
-        self.state.history = MediaCollectionController::load(history, legacy_history);
+        let legacy_favorites = legacy_favorites.clone();
+        self.state.favorites = BackgroundLoad::start(move || {
+            MediaCollectionController::load(favorites, &legacy_favorites)
+        });
+        let legacy_history = legacy_history.clone();
+        self.state.history = BackgroundLoad::start(move || {
+            MediaCollectionController::load(history, &legacy_history)
+        });
     }
 
     pub fn configure_notifications(
@@ -392,7 +402,9 @@ impl Application {
         current: NotificationFile,
         legacy: &NotificationFile,
     ) {
-        self.state.notifications = NotificationController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.notifications =
+            BackgroundLoad::start(move || NotificationController::load(current, &legacy));
     }
 
     pub fn configure_subscriptions(
@@ -400,11 +412,15 @@ impl Application {
         current: SubscriptionFile,
         legacy: &SubscriptionFile,
     ) {
-        self.state.subscriptions = SubscriptionController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.subscriptions =
+            BackgroundLoad::start(move || SubscriptionController::load(current, &legacy));
     }
 
     pub fn configure_rss_feeds(&mut self, current: RssFeedFile, legacy: &RssFeedFile) {
-        self.state.rss_feeds = RssFeedController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.rss_feeds =
+            BackgroundLoad::start(move || RssFeedController::load(current, &legacy));
     }
 
     pub fn rss_feeds(&self) -> &[RssFeed] {
@@ -1060,7 +1076,9 @@ impl Application {
         current: UserPlaylistFile,
         legacy: &UserPlaylistFile,
     ) {
-        self.state.user_playlists = UserPlaylistController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.user_playlists =
+            BackgroundLoad::start(move || UserPlaylistController::load(current, &legacy));
     }
 
     /// Creates one user playlist with Python-compatible timestamps.
@@ -3575,9 +3593,9 @@ impl Application {
                     let file = MediaListFile::new(path);
                     let loaded = MediaCollectionController::load(file.clone(), &file);
                     if name == "favorites.json" {
-                        self.state.favorites = loaded;
+                        self.state.favorites = loaded.into();
                     } else {
-                        self.state.history = loaded;
+                        self.state.history = loaded.into();
                     }
                 }
                 "bookmarks.json" => {
@@ -3611,6 +3629,24 @@ impl Application {
                 _ => {}
             }
         }
+        self.finish_loading();
+    }
+
+    /// Waits for the lists that are still being read, so that nothing reads
+    /// a file while a sync replaces it.
+    fn finish_loading(&self) {
+        let state = &self.state;
+        let _ = (
+            &*state.bookmarks,
+            &*state.playback_positions,
+            &*state.favorites,
+        );
+        let _ = (
+            &*state.history,
+            &*state.notifications,
+            &*state.subscriptions,
+        );
+        let _ = (&*state.rss_feeds, &*state.user_playlists);
     }
 
     /// The app data folder (the folder of `settings.json`).
