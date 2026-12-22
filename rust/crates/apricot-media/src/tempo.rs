@@ -343,12 +343,51 @@ fn same_tempo(a: f64, b: f64) -> bool {
     (a - b).abs() <= a.max(b) * SAME_TEMPO
 }
 
+/// Slower measurements are doubted. Of 13,875 songs, measured at half the
+/// tempo Spotify names were 30 % of those named 90 to 99, falling to 3 % of
+/// those named 150 to 159. From 170 the share rises again, because there the
+/// named tempo is often twice the true one.
+const DOUBTFUL_TEMPO: f64 = 70.0;
+/// Below this, one of 831 songs had the tempo its source names.
+const UNLIKELY_TEMPO: f64 = 60.0;
+
+/// What the measured tempo of a section most likely means. A section often
+/// hears only every second or fourth beat of a song; `named` shows it. `None`
+/// when it is too slow to be true and `named` does not explain it.
+#[must_use]
+pub fn likely_tempo(measured: f64, named: Option<f64>) -> Option<f64> {
+    if measured >= DOUBTFUL_TEMPO {
+        return Some(measured);
+    }
+    let Some(named) = named else {
+        let halved = measured < UNLIKELY_TEMPO;
+        return Some(if halved { measured * 2.0 } else { measured });
+    };
+    let is_named = |times: f64| same_tempo(measured * times, named);
+    if is_named(1.0) {
+        Some(measured)
+    } else if is_named(2.0) || is_named(4.0) {
+        Some(measured * 2.0)
+    } else {
+        // Three named beats to one are a slow song in triplets.
+        let triplets = measured >= 50.0 && is_named(3.0);
+        (measured >= UNLIKELY_TEMPO || triplets).then_some(measured)
+    }
+}
+
+fn likely_tempos(sections: &SectionTempos, named: Option<f64>) -> impl Iterator<Item = f64> {
+    sections
+        .iter()
+        .flatten()
+        .filter_map(move |tempo| likely_tempo(*tempo, named))
+}
+
 /// The one tempo of a song: what two of its sections agree on, or else one
 /// section with `named`, the tempo its source names. `None` when nothing
 /// agrees, because each of them alone is often a multiple of the true one.
 #[must_use]
 pub fn agreed_tempo(sections: &SectionTempos, named: Option<f64>) -> Option<f64> {
-    let measured: Vec<f64> = sections.iter().copied().flatten().collect();
+    let measured: Vec<f64> = likely_tempos(sections, named).collect();
     let pairs = measured
         .iter()
         .enumerate()
@@ -404,10 +443,9 @@ pub fn other_tempo(sections: &SectionTempos, named: Option<f64>, now: Option<f64
             tempos.push(tempo);
         }
     };
-    let measured = sections.iter().copied().flatten();
     agreed_tempo(sections, named)
         .into_iter()
-        .chain(measured)
+        .chain(likely_tempos(sections, named))
         .chain(named)
         .for_each(&mut add);
     if tempos.is_empty() {
@@ -529,6 +567,31 @@ mod tests {
             sorting_tempo(Some(&[Some(100.0); 3]), Some(200.0)),
             Some(SongTempo::sure(100.0))
         );
+    }
+
+    /// 2.3 beta 10: many songs of about 90 BPM were in a list at 45.
+    #[test]
+    fn a_song_measured_at_every_second_beat_has_its_whole_tempo() {
+        let tempo = |a, b, c, named| {
+            sorting_tempo(Some(&[Some(a), Some(b), Some(c)]), named)
+                .map(|tempo| (tempo.bpm.round(), tempo.about))
+        };
+        assert_eq!(tempo(44.7, 44.7, 44.7, Some(90.0)), Some((89.0, false)));
+        assert_eq!(tempo(90.1, 44.7, 80.0, Some(90.1)), Some((90.0, false)));
+        assert_eq!(tempo(65.0, 65.0, 65.0, Some(130.0)), Some((130.0, false)));
+        // Spotify can name twice the true tempo: 180 is not taken for 45.
+        assert_eq!(tempo(45.0, 45.0, 45.0, Some(180.0)), Some((90.0, false)));
+        assert_eq!(tempo(87.0, 87.0, 87.0, Some(174.0)), Some((87.0, false)));
+        // Slow songs stay slow when that is likely.
+        assert_eq!(tempo(65.0, 65.0, 65.0, Some(65.0)), Some((65.0, false)));
+        assert_eq!(tempo(55.0, 55.0, 55.0, Some(165.0)), Some((55.0, false)));
+        // Too slow and not explained: about what the source names.
+        assert_eq!(tempo(45.0, 45.0, 45.0, Some(120.0)), Some((120.0, true)));
+        assert_eq!(tempo(50.0, 50.0, 50.0, None), Some((100.0, false)));
+        // The slow tempo can still be chosen.
+        let halves = [Some(45.0); 3];
+        let next = |now| other_tempo(&halves, Some(90.0), Some(now));
+        assert_eq!((next(90.0), next(180.0)), (Some(180.0), Some(45.0)));
     }
 
     #[test]

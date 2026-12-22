@@ -1,4 +1,9 @@
-# v2.3.0-beta.11 - More songs with a tempo
+# v2.3.0-beta.11 - Better tempo sorting
+
+## Fixed
+
+- Many songs were sorted at half their tempo, for example at 45 instead of 90 BPM. ApricotPlayer now compares a slow measurement with the tempo Spotify or the file names and recognizes when it heard only every second or fourth beat. Songs that are already measured are corrected without loading them again. Tempos you corrected yourself stay as they are.
+- Smart playlists by tempo recognize such measurements too, so songs that belong in the range are no longer left out because of them.
 
 ## Changed
 
