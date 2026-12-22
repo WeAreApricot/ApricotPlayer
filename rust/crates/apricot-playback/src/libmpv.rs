@@ -110,6 +110,9 @@ unsafe fn node_json(node: &Node, depth: usize, wanted: &[&str]) -> serde_json::V
         _ => Value::Null,
     }
 }
+/// So that a flood of log lines cannot keep the worker from its commands.
+const MAX_SKIPPED_EVENTS: usize = 256;
+const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_START_FILE: c_int = 6;
@@ -698,12 +701,29 @@ impl LibMpvEngine {
         if let Some(event) = self.poll_pcm()? {
             return Ok(Some(event));
         }
-        let event = (self.api.wait_event)(self.handle(), 0.0);
-        if event.is_null() {
-            return Err(PlaybackError::InvalidData(
-                "libmpv returned a null event".to_owned(),
-            ));
+        // Events that say nothing to the application are read past at once:
+        // each of them used to hold up the next one for a whole poll.
+        for _ in 0..MAX_SKIPPED_EVENTS {
+            let event = (self.api.wait_event)(self.handle(), 0.0);
+            if event.is_null() {
+                return Err(PlaybackError::InvalidData(
+                    "libmpv returned a null event".to_owned(),
+                ));
+            }
+            if (*event).event_id == MPV_EVENT_NONE {
+                break;
+            }
+            if let Some(event) = self.project_event(event)? {
+                return Ok(Some(event));
+            }
         }
+        Ok(None)
+    }
+
+    unsafe fn project_event(
+        &mut self,
+        event: *const MpvEvent,
+    ) -> Result<Option<PlaybackEvent>, PlaybackError> {
         match (*event).event_id {
             MPV_EVENT_LOG_MESSAGE => {
                 self.write_log_message((*event).data);
