@@ -391,6 +391,7 @@ fn section_row(section: &apricot_spotify::catalog::Section) -> CatalogItem {
         format: String::new(),
         added: None,
         bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -2953,6 +2954,7 @@ impl Shell {
                     format: String::new(),
                     added: None,
                     bpm: None,
+                    about_bpm: false,
                 };
                 if let Some(playlists) = &mut self.spotify.browse.playlists {
                     playlists.insert(0, created.clone());

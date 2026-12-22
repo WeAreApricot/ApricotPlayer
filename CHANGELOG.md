@@ -1,3 +1,9 @@
+# Unreleased
+
+## Changed
+
+- In lists sorted by tempo, a Spotify song that has no preview or whose measured sections do not agree is no longer at the end when Spotify names a tempo for it. It gets its place by that tempo and says, for example, "about 174 BPM", because Spotify's tempo is sometimes twice or half the real one. Incorrect tempo in its context menu corrects it. Songs for which Spotify names no tempo either are still at the end.
+
 # v2.3.0-beta.10 - Sorting inside playlists
 
 ## Added

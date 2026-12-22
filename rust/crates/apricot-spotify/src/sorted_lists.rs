@@ -12,7 +12,7 @@ use std::{
 };
 
 use apricot_core::{SongFacts, SongOrder, SpotifyStamp, sort_songs};
-use apricot_platform::agreed_tempo;
+use apricot_platform::{SongTempo, sorting_tempo};
 use librespot_core::session::Session;
 
 use crate::{
@@ -148,45 +148,35 @@ impl SpotifyService {
         })
     }
 
-    /// One tempo for each song: the one the user chose, or as three measured sections agree, or as
-    /// Spotify names it when nothing can be measured without `ffmpeg`.
+    /// One tempo for each song: the one the user chose, or as three measured sections agree, or
+    /// about the one Spotify names when the song has no preview, nothing agrees or `ffmpeg` is
+    /// missing.
     pub fn sorting_tempos(
         &self,
         uris: &[String],
         ffmpeg: Option<&Path>,
         cancel: &AtomicBool,
         measured: &Arc<AtomicUsize>,
-    ) -> Found<HashMap<String, f64>> {
+    ) -> Found<HashMap<String, SongTempo>> {
         let named = self.song_tempos(uris, cancel).unwrap_or_default();
-        let mut tempos = self.agreed_tempos(uris, named, ffmpeg, cancel, measured);
-        let mut chosen = self.tempo_corrections.load();
-        chosen.retain(|uri, _| uri.starts_with("spotify:"));
-        tempos.found.extend(chosen);
-        tempos
-    }
-
-    fn agreed_tempos(
-        &self,
-        uris: &[String],
-        named: Found<HashMap<String, f64>>,
-        ffmpeg: Option<&Path>,
-        cancel: &AtomicBool,
-        measured: &Arc<AtomicUsize>,
-    ) -> Found<HashMap<String, f64>> {
-        let Some(ffmpeg) = ffmpeg else {
-            return named;
-        };
-        let sections = self.measured_tempos(uris, ffmpeg, cancel, measured);
+        let sections = ffmpeg.map(|ffmpeg| self.measured_tempos(uris, ffmpeg, cancel, measured));
+        let mut found: HashMap<_, _> = uris
+            .iter()
+            .filter_map(|uri| {
+                let sections = sections.as_ref().and_then(|known| known.found.get(uri));
+                let tempo = sorting_tempo(sections, named.found.get(uri).copied())?;
+                Some((uri.clone(), tempo))
+            })
+            .collect();
+        let chosen = self.tempo_corrections.load().into_iter();
+        found.extend(
+            chosen
+                .filter(|(uri, _)| uri.starts_with("spotify:"))
+                .map(|(uri, tempo)| (uri, SongTempo::sure(tempo))),
+        );
         Found {
-            found: sections
-                .found
-                .into_iter()
-                .filter_map(|(uri, sections)| {
-                    let tempo = agreed_tempo(&sections, named.found.get(&uri).copied())?;
-                    Some((uri, tempo))
-                })
-                .collect(),
-            complete: named.complete && sections.complete,
+            found,
+            complete: named.complete && sections.is_none_or(|sections| sections.complete),
         }
     }
 }
@@ -222,6 +212,7 @@ pub fn restore_order(rows: &mut [CatalogItem], original: &[Occurrence]) {
     rows.sort_by_cached_key(|row| places.get(&occurrence(row)).copied().unwrap_or(usize::MAX));
     for row in rows {
         row.bpm = None;
+        row.about_bpm = false;
     }
 }
 
@@ -244,6 +235,7 @@ pub fn change_tempo(
     let mut places: Vec<_> = std::mem::take(rows).into_iter().enumerate().collect();
     for (_, row) in places.iter_mut().filter(|(_, row)| row.uri == uri) {
         row.bpm = Some(shown_bpm(tempo));
+        row.about_bpm = false;
     }
     sort_songs(&mut places, order, |(_, row)| SongFacts {
         title: &row.name,
@@ -259,9 +251,11 @@ pub fn change_tempo(
 }
 
 #[allow(clippy::cast_precision_loss)] // Dates and lengths are far below 2^52.
-fn sort_rows(rows: &mut Vec<CatalogItem>, order: SongOrder, tempos: &HashMap<String, f64>) {
+fn sort_rows(rows: &mut Vec<CatalogItem>, order: SongOrder, tempos: &HashMap<String, SongTempo>) {
     for row in rows.iter_mut() {
-        row.bpm = tempos.get(&row.uri).copied().map(shown_bpm);
+        let tempo = tempos.get(&row.uri);
+        row.bpm = tempo.map(|tempo| shown_bpm(tempo.bpm));
+        row.about_bpm = tempo.is_some_and(|tempo| tempo.about);
     }
     sort_songs(rows, order, |row| SongFacts {
         title: &row.name,
@@ -452,14 +446,24 @@ mod tests {
             ..catalog::parse_item(&serde_json::json!({ "uri": uri }))
         };
         let mut rows = vec![row("a"), row("b"), row("c")];
-        let tempos = HashMap::from([("a".to_owned(), 174.4), ("c".to_owned(), 99.6)]);
+        let about = SongTempo {
+            bpm: 174.4,
+            about: true,
+        };
+        let sure = SongTempo::sure(99.6);
+        let tempos = HashMap::from([("a".to_owned(), about), ("c".to_owned(), sure)]);
         sort_rows(&mut rows, SongOrder::SlowestFirst, &tempos);
         let shown: Vec<_> = rows.iter().map(|row| (row.uri.as_str(), row.bpm)).collect();
         assert_eq!(shown, [("c", Some(100)), ("a", Some(174)), ("b", None)]);
-        // "Incorrect tempo" moves the song where it belongs.
+        assert_eq!(
+            [0, 1, 2].map(|row| rows[row].about_bpm),
+            [false, true, false]
+        );
+        // "Incorrect tempo" moves the song where it belongs, and it is sure.
         let mut corrected = rows.clone();
         let place = change_tempo(&mut corrected, SongOrder::SlowestFirst, 1, 87.0);
         assert_eq!((place, corrected[0].bpm), (0, Some(87)));
+        assert!(!corrected[0].about_bpm);
         let place = change_tempo(&mut corrected, SongOrder::SlowestFirst, 2, 95.0);
         assert_eq!((place, corrected[place].uri.as_str()), (1, "b"));
         let list = SortedList {

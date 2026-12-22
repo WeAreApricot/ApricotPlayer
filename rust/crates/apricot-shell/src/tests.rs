@@ -1133,6 +1133,7 @@ mod spotify_lists {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         }
     }
 
@@ -1170,6 +1171,7 @@ mod spotify_lists {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         };
         let mut shell = super::keyboard::shell();
         let mut ui = Ui::default();

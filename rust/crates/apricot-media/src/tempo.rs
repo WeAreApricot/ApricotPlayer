@@ -364,6 +364,32 @@ pub fn agreed_tempo(sections: &SectionTempos, named: Option<f64>) -> Option<f64>
         .find(|tempo| named.is_some_and(|named| same_tempo(*tempo, named)))
 }
 
+/// The tempo a song has in a list sorted by tempo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SongTempo {
+    pub bpm: f64,
+    /// Only its source names it, so it can be a multiple of the true one.
+    pub about: bool,
+}
+
+impl SongTempo {
+    /// A tempo that was measured or chosen by the user.
+    #[must_use]
+    pub const fn sure(bpm: f64) -> Self {
+        Self { bpm, about: false }
+    }
+}
+
+/// What `sections` agree on, or else about `named`: a song that cannot be
+/// measured clearly still gets a place among the others.
+#[must_use]
+pub fn sorting_tempo(sections: Option<&SectionTempos>, named: Option<f64>) -> Option<SongTempo> {
+    sections
+        .and_then(|sections| agreed_tempo(sections, named))
+        .map(SongTempo::sure)
+        .or_else(|| named.map(|bpm| SongTempo { bpm, about: true }))
+}
+
 /// The tempos a song can have when the one it has is wrong.
 const POSSIBLE_TEMPO: std::ops::RangeInclusive<f64> = 40.0..=250.0;
 
@@ -413,8 +439,8 @@ pub fn other_tempo(sections: &SectionTempos, named: Option<f64>, now: Option<f64
 #[cfg(test)]
 mod tests {
     use super::{
-        TEMPO_SAMPLE_RATE, agreed_tempo, estimate_tempo_from_pcm16_stereo, other_tempo,
-        section_tempos_from_pcm16_stereo,
+        SongTempo, TEMPO_SAMPLE_RATE, agreed_tempo, estimate_tempo_from_pcm16_stereo, other_tempo,
+        section_tempos_from_pcm16_stereo, sorting_tempo,
     };
 
     /// A click track: short full-band bursts on every beat, with a matching
@@ -493,6 +519,16 @@ mod tests {
         assert_eq!(tempo(119.0, 140.0, 155.0, Some(155.0)), Some(155.0));
         assert_eq!(tempo(103.0, 140.0, 61.0, Some(155.0)), None);
         assert_eq!(agreed_tempo(&[None, Some(125.0), None], None), None);
+        // Without agreement or a preview the named one counts, but not as sure.
+        let about = |bpm| Some(SongTempo { bpm, about: true });
+        let unclear = [Some(103.0), Some(140.0), Some(61.0)];
+        assert_eq!(sorting_tempo(Some(&unclear), Some(155.0)), about(155.0));
+        assert_eq!(sorting_tempo(None, Some(155.0)), about(155.0));
+        assert_eq!(sorting_tempo(Some(&unclear), None), None);
+        assert_eq!(
+            sorting_tempo(Some(&[Some(100.0); 3]), Some(200.0)),
+            Some(SongTempo::sure(100.0))
+        );
     }
 
     #[test]

@@ -91,6 +91,7 @@ impl ItemKind {
 
 /// One row of a Spotify list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts about a row.
 pub struct CatalogItem {
     pub kind: ItemKind,
     pub uri: String,
@@ -121,6 +122,9 @@ pub struct CatalogItem {
     /// The tempo, in a list sorted by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bpm: Option<u16>,
+    /// That tempo is only the one Spotify names, not a measured one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub about_bpm: bool,
 }
 
 impl CatalogItem {
@@ -143,6 +147,7 @@ impl CatalogItem {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         }
     }
 }
@@ -375,6 +380,7 @@ pub fn parse_item(value: &Value) -> CatalogItem {
             .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
             .map(|date| date.timestamp()),
         bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -1442,6 +1448,7 @@ pub fn artist_of_section_row(row: &CatalogItem) -> Option<CatalogItem> {
         format: String::new(),
         added: None,
         bpm: None,
+        about_bpm: false,
     })
 }
 
@@ -1470,6 +1477,7 @@ fn artist_section_row(
         format: String::new(),
         added: None,
         bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -2292,6 +2300,7 @@ mod tests {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         };
         let kept = unique_songs([
             song("spotify:track:new", "Sun Goes Down", 180_000),

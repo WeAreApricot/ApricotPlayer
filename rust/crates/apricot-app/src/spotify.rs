@@ -49,6 +49,7 @@ pub fn playing_item(item: &apricot_core::MediaItem) -> Option<CatalogItem> {
         format: String::new(),
         added: None,
         bpm: None,
+        about_bpm: false,
     })
 }
 
@@ -659,7 +660,7 @@ pub fn item_label(
         parts.push(duration_text(duration));
     }
     if let Some(bpm) = item.bpm {
-        parts.push(format!("{bpm} BPM"));
+        parts.push(tempo_text(catalog, f64::from(bpm), item.about_bpm));
     }
     if show_liked && item.kind.is_playable_item() && item.saved == Some(true) {
         parts.push(catalog.text("spotify_liked").to_owned());
@@ -669,6 +670,19 @@ pub fn item_label(
     }
     parts.retain(|part| !part.is_empty());
     parts.join(", ")
+}
+
+/// The tempo of a song in a list sorted by it; `about` when only its source
+/// names it.
+#[must_use]
+pub fn tempo_text(catalog: &TranslationCatalog, bpm: f64, about: bool) -> String {
+    if about {
+        catalog
+            .text("song_tempo_about")
+            .replace("{bpm}", &format!("{bpm:.0}"))
+    } else {
+        format!("{bpm:.0} BPM")
+    }
 }
 
 /// Sorting a list with more songs than this takes long enough to say so.
@@ -1037,6 +1051,7 @@ mod tests {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         }
     }
 
