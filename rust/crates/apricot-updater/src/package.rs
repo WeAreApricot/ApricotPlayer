@@ -483,6 +483,14 @@ pub(crate) mod tests {
     };
     use crate::release::{RUST_BETA_PACKAGE, ReleaseAsset};
 
+    fn crc32(data: &[u8]) -> u32 {
+        !data.iter().fold(u32::MAX, |crc, byte| {
+            (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+                (crc >> 1) ^ (0xedb8_8320 * (crc & 1))
+            })
+        })
+    }
+
     /// A stored (uncompressed) zip with the given members.
     pub(crate) fn zip_bytes(members: &[(&str, &[u8])]) -> Vec<u8> {
         let mut output = Vec::new();
@@ -492,7 +500,7 @@ pub(crate) mod tests {
             let size = u32::try_from(data.len()).expect("size");
             let name_length = u16::try_from(name.len()).expect("name");
             output.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            output.extend_from_slice(&0_u32.to_le_bytes());
+            output.extend_from_slice(&crc32(data).to_le_bytes());
             output.extend_from_slice(&size.to_le_bytes());
             output.extend_from_slice(&size.to_le_bytes());
             output.extend_from_slice(&name_length.to_le_bytes());
@@ -501,7 +509,7 @@ pub(crate) mod tests {
             output.extend_from_slice(data);
             directory.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02, 20, 0, 20, 0, 0, 0, 0, 0]);
             directory.extend_from_slice(&[0, 0, 0, 0]);
-            directory.extend_from_slice(&0_u32.to_le_bytes());
+            directory.extend_from_slice(&crc32(data).to_le_bytes());
             directory.extend_from_slice(&size.to_le_bytes());
             directory.extend_from_slice(&size.to_le_bytes());
             directory.extend_from_slice(&name_length.to_le_bytes());

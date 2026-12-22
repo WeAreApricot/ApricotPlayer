@@ -60,6 +60,9 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "ApricotPlayer.exe"; Flags: 
 [InstallDelete]
 ; Programs that earlier versions carried and nothing uses any more.
 Type: files; Name: "{app}\components\apricot-youtube-helper.exe"
+Type: files; Name: "{app}\components\yt-dlp.exe"
+; Every file of the folder build belongs to one yt-dlp version.
+Type: filesandordirs; Name: "{app}\components\yt-dlp_win"
 Type: files; Name: "{app}\mpv\mpv.exe"
 Type: files; Name: "{app}\mpv\d3dcompiler_43.dll"
 Type: filesandordirs; Name: "{app}\_internal"

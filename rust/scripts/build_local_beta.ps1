@@ -97,12 +97,13 @@ try {
     Copy-Item -LiteralPath $LibMpvSource -Destination $MpvDestination
     $ComponentsDestination = Join-Path $StagingDir "components"
     New-Item -ItemType Directory -Path $ComponentsDestination -Force | Out-Null
-    $YtDlpSource = Join-Path $RustRoot ".cargo-local\yt-dlp\yt-dlp.exe"
-    if (-not (Test-Path -LiteralPath $YtDlpSource -PathType Leaf)) {
-        & (Join-Path $PSScriptRoot "prepare_ytdlp.ps1")
-        if ($LASTEXITCODE -ne 0) { throw "yt-dlp preparation failed with exit code $LASTEXITCODE" }
+    # The folder build: the one-file program unpacks itself on every start.
+    & (Join-Path $PSScriptRoot "prepare_ytdlp.ps1")
+    $YtDlpSource = Join-Path $RustRoot ".cargo-local\yt-dlp\yt-dlp_win"
+    if (-not (Test-Path -LiteralPath (Join-Path $YtDlpSource "yt-dlp.exe") -PathType Leaf)) {
+        throw "yt-dlp was not found at $YtDlpSource"
     }
-    Copy-Item -LiteralPath $YtDlpSource -Destination $ComponentsDestination
+    Copy-Item -LiteralPath $YtDlpSource -Destination $ComponentsDestination -Recurse
     $FfmpegSource = Join-Path (Split-Path -Parent $RustRoot) "vendor\ffmpeg\ffmpeg.exe"
     if (-not (Test-Path -LiteralPath $FfmpegSource -PathType Leaf)) {
         throw "Bundled FFmpeg executable was not found at $FfmpegSource"
@@ -152,7 +153,7 @@ try {
         bundled_components = [ordered]@{
             nvda_controller_client = "nvda/nvdaControllerClient64.dll"
             libmpv = "mpv/libmpv-2.dll"
-            yt_dlp = "components/yt-dlp.exe"
+            yt_dlp = "components/yt-dlp_win/yt-dlp.exe"
             yt_dlp_version = "2026.08.19"
             ffmpeg = "ffmpeg/ffmpeg.exe"
             node = "node/node.exe"

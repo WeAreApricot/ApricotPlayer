@@ -17908,30 +17908,20 @@ unsafe fn start_ytdlp_update_check(window: HWND, manual: bool) {
     let Some(bundled) = application_directory().map(|path| path.join("components")) else {
         return;
     };
+    let Some(channel) =
+        state_mut(window).map(|state| state.application.settings().ytdlp_update_channel.clone())
+    else {
+        return;
+    };
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
-        let executable = apricot_platform::app_update::preferred_ytdlp_executable(&bundled);
-        if !executable.is_file() {
-            let _ = sender.send(UpdateMessage::YtdlpMissing);
-            return;
-        }
-        let current = apricot_platform::app_update::ytdlp_version(&executable);
-        let result = apricot_platform::app_update::user_components_directory()
-            .ok_or_else(|| "Application data path is unavailable".to_owned())
-            .and_then(|components| {
-                let mut transport =
-                    apricot_platform::app_update::update_transport(env!("CARGO_PKG_VERSION"));
-                let updating = sender.clone();
-                apricot_updater::update_ytdlp_component(
-                    transport.as_mut(),
-                    &current,
-                    &components,
-                    &mut || {
-                        let _ = updating.send(UpdateMessage::YtdlpUpdating);
-                    },
-                )
-            });
-        let _ = sender.send(UpdateMessage::YtdlpFinished { manual, result });
+        let result = apricot_platform::app_update::update_ytdlp(&bundled, &channel, &mut || {
+            let _ = sender.send(UpdateMessage::YtdlpUpdating);
+        });
+        let _ = sender.send(match result {
+            Some(result) => UpdateMessage::YtdlpFinished { manual, result },
+            None => UpdateMessage::YtdlpMissing,
+        });
     });
     watch_update_worker(window, receiver);
 }

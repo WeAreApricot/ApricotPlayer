@@ -28,27 +28,25 @@ pub const UPDATE_PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(350);
 /// The official standalone `yt-dlp` releases.
 pub const YTDLP_LATEST_RELEASE_API_URL: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest";
-/// Python `YTDLP_WHEEL_MAX_BYTES`, also the limit for `yt-dlp.exe`; the
-/// macOS folder build is a larger ZIP.
-pub const YTDLP_MAX_BYTES: u64 = if cfg!(target_os = "macos") {
-    160 * 1024 * 1024
-} else {
-    64 * 1024 * 1024
-};
-/// The standalone yt-dlp of this platform in the release and its name in
-/// the components folder. On macOS it is the folder build: the one-file
-/// `yt-dlp_macos` unpacks itself on every start, which made each search
-/// about four seconds slower than on Windows.
+/// The limit for the ZIP of the folder build.
+pub const YTDLP_MAX_BYTES: u64 = 160 * 1024 * 1024;
+/// The standalone yt-dlp of this platform in the release. It is the folder
+/// build: the one-file program unpacks itself on every start, which made
+/// each start about one second slower on Windows and four on macOS.
 pub const YTDLP_ASSET_NAME: &str = if cfg!(target_os = "macos") {
     "yt-dlp_macos.zip"
 } else {
-    "yt-dlp.exe"
+    "yt-dlp_win.zip"
 };
+/// The name of the yt-dlp program.
 pub const YTDLP_INSTALLED_NAME: &str = if cfg!(target_os = "macos") {
     "yt-dlp_macos"
 } else {
     "yt-dlp.exe"
 };
+/// Windows cannot replace the folder of a running program, so each version
+/// gets its own folder there: `yt-dlp-2026.09.20`.
+const YTDLP_FOLDER_PREFIX: &str = "yt-dlp-";
 const YTDLP_CHECKSUMS_ASSET_NAME: &str = "SHA2-256SUMS";
 
 /// Hosts GitHub metadata and downloads may come from.
@@ -418,27 +416,131 @@ pub fn update_ytdlp_component_from(
         );
     }
     verify_file_sha256(&downloaded, &digest)?;
-    if cfg!(target_os = "macos") {
-        install_component_folder(&downloaded, &components_dir.join(YTDLP_INSTALLED_NAME))?;
-        return Ok(YtdlpUpdate::Updated(latest));
+    let folder_name = if cfg!(target_os = "macos") {
+        YTDLP_INSTALLED_NAME.to_owned()
+    } else {
+        format!("{YTDLP_FOLDER_PREFIX}{latest}")
+    };
+    if !cfg!(target_os = "macos") && folder_build_version(&folder_name).is_none() {
+        return Err("the yt-dlp release has an unexpected version".to_owned());
     }
-    let mut header = [0_u8; 4];
-    fs::File::open(&downloaded)
-        .and_then(|mut file| file.read_exact(&mut header))
-        .map_err(|error| error.to_string())?;
-    if !is_platform_executable(header) {
-        return Err(if cfg!(target_os = "macos") {
-            "downloaded yt-dlp is not a macOS program".to_owned()
-        } else {
-            "downloaded yt-dlp is not a Windows executable".to_owned()
-        });
-    }
-    install_component(&downloaded, &components_dir.join(YTDLP_INSTALLED_NAME))?;
+    install_component_folder(&downloaded, &components_dir.join(folder_name))?;
     Ok(YtdlpUpdate::Updated(latest))
 }
 
-/// The macOS folder build: the ZIP is unpacked next to the current folder,
-/// checked and then swapped in, so a failed update keeps the working copy.
+/// The version in the name of an installed Windows folder build.
+fn folder_build_version(name: &str) -> Option<&str> {
+    name.strip_prefix(YTDLP_FOLDER_PREFIX).filter(|version| {
+        version.starts_with(|first: char| first.is_ascii_digit())
+            && version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// The program of the newest Windows folder build in the user's components
+/// folder.
+#[must_use]
+pub fn newest_ytdlp_folder_build(components_dir: &Path) -> Option<PathBuf> {
+    let mut newest: Option<(String, PathBuf)> = None;
+    for entry in fs::read_dir(components_dir).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(version) = folder_build_version(&name) else {
+            continue;
+        };
+        let program = entry.path().join(YTDLP_INSTALLED_NAME);
+        if program.is_file()
+            && newest
+                .as_ref()
+                .is_none_or(|(best, _)| is_component_version_newer(version, best))
+        {
+            newest = Some((version.to_owned(), program));
+        }
+    }
+    newest.map(|(_, program)| program)
+}
+
+/// Removes what a newer Windows folder build replaced: older folder builds,
+/// the one-file `yt-dlp.exe` and leftovers of a stopped update. A copy that
+/// still runs stays whole and goes next time.
+pub fn remove_superseded_ytdlp(components_dir: &Path) {
+    let Some(newest) = newest_ytdlp_folder_build(components_dir) else {
+        return;
+    };
+    for file in ["yt-dlp.exe", "yt-dlp.exe.old"] {
+        let _ = fs::remove_file(components_dir.join(file));
+    }
+    let Ok(entries) = fs::read_dir(components_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(YTDLP_FOLDER_PREFIX) || newest.parent() == Some(&path) {
+            continue;
+        }
+        // Renaming fails while a program inside runs, so its folder is never
+        // emptied under it.
+        let old = components_dir.join(format!("{}.old", name.trim_end_matches(".old")));
+        if path == old || fs::rename(&path, &old).is_ok() {
+            let _ = fs::remove_dir_all(&old);
+        }
+    }
+}
+
+/// Unpacks the ZIP with the tool every system carries.
+fn unpack_component(zip: &Path, folder: &Path) -> Result<bool, String> {
+    use std::process::{Command, Stdio};
+    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let mut command = if cfg!(target_os = "macos") {
+        let mut command = Command::new("ditto");
+        command.arg("-x").arg("-k").arg(zip).arg(folder);
+        command
+    } else {
+        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let mut command = Command::new(Path::new(&system).join(r"System32\tar.exe"));
+        command.arg("-xf").arg(zip).arg("-C").arg(folder);
+        command
+    };
+    hide_console(&mut command);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .map_err(|error| error.to_string())
+}
+
+/// No console window appears for a tool on Windows.
+fn hide_console(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+/// An antivirus may hold a just unpacked file for a moment on Windows,
+/// which stops the rename of its folder.
+fn rename_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    let attempts = if cfg!(windows) { 20 } else { 1 };
+    let mut result = fs::rename(from, to);
+    for _ in 1..attempts {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        result = fs::rename(from, to);
+    }
+    result
+}
+
+/// The folder build: the ZIP is unpacked next to the installed folder,
+/// checked and then put in place, so a failed update keeps the working copy.
 fn install_component_folder(zip: &Path, target: &Path) -> Result<(), String> {
     let parent = target
         .parent()
@@ -451,16 +553,10 @@ fn install_component_folder(zip: &Path, target: &Path) -> Result<(), String> {
     let old = parent.join(format!("{name}.old"));
     let _ = fs::remove_dir_all(&fresh);
     let _ = fs::remove_dir_all(&old);
-    let extracted = std::process::Command::new("ditto")
-        .arg("-x")
-        .arg("-k")
-        .arg(zip)
-        .arg(&fresh)
-        .status()
-        .map_err(|error| error.to_string())?;
-    let program = fresh.join(&name);
+    let extracted = unpack_component(zip, &fresh)?;
+    let program = fresh.join(YTDLP_INSTALLED_NAME);
     let mut header = [0_u8; 4];
-    let valid = extracted.success()
+    let valid = extracted
         && fresh.join("_internal").is_dir()
         && fs::File::open(&program)
             .and_then(|mut file| file.read_exact(&mut header))
@@ -468,7 +564,7 @@ fn install_component_folder(zip: &Path, target: &Path) -> Result<(), String> {
         && is_platform_executable(header);
     if !valid {
         let _ = fs::remove_dir_all(&fresh);
-        return Err("downloaded yt-dlp is not a macOS program".to_owned());
+        return Err("downloaded yt-dlp is not a program for this system".to_owned());
     }
     if let Err(error) = make_executable(&program)
         .map_err(|error| error.to_string())
@@ -480,8 +576,9 @@ fn install_component_folder(zip: &Path, target: &Path) -> Result<(), String> {
     if target.exists() {
         fs::rename(target, &old).map_err(|error| error.to_string())?;
     }
-    if let Err(error) = fs::rename(&fresh, target) {
+    if let Err(error) = rename_folder(&fresh, target) {
         let _ = fs::rename(&old, target);
+        let _ = fs::remove_dir_all(&fresh);
         return Err(error.to_string());
     }
     // A running search may still use the old copy; it goes next time.
@@ -490,17 +587,20 @@ fn install_component_folder(zip: &Path, target: &Path) -> Result<(), String> {
 }
 
 /// Validate the unpacked executable and its bundled runtime before replacing
-/// the working component. A Mach-O magic alone also accepts truncated files.
+/// the working component. The first bytes alone also accept truncated files.
 fn validate_component_start(program: &Path) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    hide_console(&mut command);
+    let mut child = command
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| format!("updated yt-dlp could not start: {error}"))?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // The first start of a new program also waits for the antivirus.
+    let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             break status;
@@ -588,34 +688,6 @@ fn make_executable(path: &Path) -> std::io::Result<()> {
         let _ = path;
         Ok(())
     }
-}
-
-/// Python's rename-aside replacement of the component package: the old copy
-/// comes back when the new one cannot be put in place.
-fn install_component(source: &Path, target: &Path) -> Result<(), String> {
-    let old = target.with_extension("exe.old");
-    if old.exists() {
-        let _ = fs::remove_file(&old);
-    }
-    let renamed_old = if target.exists() {
-        fs::rename(target, &old).map_err(|error| error.to_string())?;
-        true
-    } else {
-        false
-    };
-    let copied = fs::copy(source, target).and_then(|_| make_executable(target));
-    if let Err(error) = copied {
-        let _ = fs::remove_file(target);
-        if renamed_old && old.exists() {
-            let _ = fs::rename(&old, target);
-        }
-        return Err(error.to_string());
-    }
-    if old.exists() {
-        // A running search may still use the old copy; it goes next time.
-        let _ = fs::remove_file(&old);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -898,29 +970,70 @@ mod tests {
         );
     }
 
+    /// The Windows folder builds in the components folder.
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn ytdlp_update_replaces_the_component_only_when_newer_and_verified() {
+    fn a_newer_folder_build_replaces_the_older_copies() {
+        let folder = tempfile::tempdir().expect("folder");
+        let components = folder.path();
+        let program = super::YTDLP_INSTALLED_NAME;
+        assert_eq!(super::newest_ytdlp_folder_build(components), None);
+        fs::write(components.join("yt-dlp.exe"), b"one file").expect("one file");
+        // Without a folder build the one-file copy stays.
+        super::remove_superseded_ytdlp(components);
+        assert!(components.join("yt-dlp.exe").is_file());
+        for name in [
+            "yt-dlp-2026.09.20",
+            "yt-dlp-2026.12.12",
+            "yt-dlp-2026.12.12.232959",
+            "yt-dlp-2027.01.01.new",
+            "yt-dlp-2026.01.01.old",
+        ] {
+            fs::create_dir(components.join(name)).expect("folder");
+            fs::write(components.join(name).join(program), b"MZ").expect("program");
+        }
+        fs::create_dir(components.join("yt-dlp-2027.02.02")).expect("without a program");
+        fs::write(components.join("other.txt"), b"kept").expect("other");
+        let newest = components.join("yt-dlp-2026.12.12.232959").join(program);
+        assert_eq!(
+            super::newest_ytdlp_folder_build(components),
+            Some(newest.clone())
+        );
+        super::remove_superseded_ytdlp(components);
+        let mut left: Vec<_> = fs::read_dir(components)
+            .expect("components")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["other.txt", "yt-dlp-2026.12.12.232959"]);
+        assert!(newest.is_file());
+    }
+
+    /// A download that is no working program never takes the place of the
+    /// installed one.
+    #[test]
+    #[cfg(windows)]
+    fn a_broken_ytdlp_folder_build_is_not_installed() {
         let folder = tempfile::tempdir().expect("folder");
         let components = folder.path().join("components");
-        let header: &[u8] = b"MZ";
-        let program = |text: &[u8]| [header, text].concat();
-        let exe = program(b" new yt-dlp");
-        let (asset, installed) = (super::YTDLP_ASSET_NAME, super::YTDLP_INSTALLED_NAME);
+        let asset = super::YTDLP_ASSET_NAME;
+        let zip = crate::package::tests::zip_bytes(&[
+            ("yt-dlp.exe", b"MZ broken"),
+            ("_internal/python.dll", b"data"),
+        ]);
         let url = &format!("https://github.com/yt-dlp/yt-dlp/releases/download/2026.09.20/{asset}");
         let sums = "https://github.com/yt-dlp/yt-dlp/releases/download/2026.09.20/SHA2-256SUMS";
         let mut github = FakeGithub::default();
         github.json.insert(
             super::YTDLP_LATEST_RELEASE_API_URL.to_owned(),
             json!({"tag_name": "2026.09.20", "assets": [
-                {"name": asset, "size": exe.len(), "browser_download_url": url},
+                {"name": asset, "size": zip.len(), "browser_download_url": url},
                 {"name": "SHA2-256SUMS", "browser_download_url": sums},
             ]}),
         );
-        github.files.insert(url.clone(), exe.clone());
+        github.files.insert(url.clone(), zip.clone());
         github.files.insert(
             sums.to_owned(),
-            format!("{}  yt-dlp\n{}  {asset}\n", "0".repeat(64), sha(&exe)).into_bytes(),
+            format!("{}  yt-dlp.exe\n{}  {asset}\n", "0".repeat(64), sha(&zip)).into_bytes(),
         );
         let mut updating = 0;
         assert_eq!(
@@ -930,20 +1043,52 @@ mod tests {
         );
         assert_eq!(updating, 0);
         fs::create_dir_all(&components).expect("components");
-        fs::write(components.join(installed), program(b" old")).expect("old");
-        assert_eq!(
-            update_ytdlp_component(&mut github, "2026.08.19", &components, &mut || updating +=
-                1),
-            Ok(YtdlpUpdate::Updated("2026.09.20".to_owned()))
-        );
+        fs::write(components.join("yt-dlp.exe"), b"MZ old").expect("old");
+        let error = update_ytdlp_component(&mut github, "2026.08.19", &components, &mut || {
+            updating += 1;
+        })
+        .expect_err("no working program");
+        assert!(error.contains("could not start"), "{error}");
         assert_eq!(updating, 1);
-        assert_eq!(fs::read(components.join(installed)).expect("new"), exe);
-        assert!(!components.join("yt-dlp.exe.old").exists());
+        github.files.insert(url.clone(), b"tampered".repeat(4));
+        assert!(
+            update_ytdlp_component(&mut github, "2026.08.19", &components, &mut || {}).is_err()
+        );
+        let left: Vec<_> = fs::read_dir(&components)
+            .expect("components")
+            .map(|entry| entry.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, ["yt-dlp.exe"]);
+    }
 
-        github.files.insert(url.clone(), program(b" tampered"));
-        let result = update_ytdlp_component(&mut github, "2026.08.19", &components, &mut || {});
-        assert!(result.is_err());
-        assert_eq!(fs::read(components.join(installed)).expect("kept"), exe);
+    /// The real folder build, unpacked, started and put in place. Needs
+    /// `APRICOT_TEST_YTDLP_ZIP`, the official ZIP of this platform.
+    #[test]
+    #[ignore = "needs the official yt-dlp ZIP"]
+    #[cfg(windows)]
+    fn real_ytdlp_folder_build_is_installed_beside_a_running_one() {
+        let zip = std::env::var_os("APRICOT_TEST_YTDLP_ZIP").expect("APRICOT_TEST_YTDLP_ZIP");
+        let folder = tempfile::tempdir().expect("folder");
+        let old = folder.path().join("yt-dlp-2026.01.01");
+        super::install_component_folder(Path::new(&zip), &old).expect("first");
+        let mut running = std::process::Command::new(old.join(super::YTDLP_INSTALLED_NAME))
+            .args(["--ignore-config", "--batch-file", "-"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("running");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let new = folder.path().join("yt-dlp-2026.02.02");
+        super::install_component_folder(Path::new(&zip), &new).expect("second");
+        super::remove_superseded_ytdlp(folder.path());
+        assert!(old.join("_internal").is_dir(), "the running copy is whole");
+        assert_eq!(
+            super::newest_ytdlp_folder_build(folder.path()),
+            Some(new.join(super::YTDLP_INSTALLED_NAME))
+        );
+        running.kill().expect("kill");
+        running.wait().expect("wait");
+        super::remove_superseded_ytdlp(folder.path());
+        assert!(!old.exists());
     }
 
     /// The macOS folder build: a ZIP with `yt-dlp_macos` and `_internal`.

@@ -95,4 +95,4 @@ try {
 finally {
     Remove-Item -LiteralPath $Temporary -Recurse -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Windows runtimes are ready: $($Player.name), FFmpeg and Node.js $NodeVersion"
+Write-Host "Windows runtimes are ready: $($Library.name), FFmpeg and Node.js $NodeVersion"
