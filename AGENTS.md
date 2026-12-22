@@ -1,90 +1,104 @@
-# Codex navodila za ApricotPlayer
+# Navodila za vse agente v projektu ApricotPlayer
 
-Ta datoteka je trajni repozitorijski kontekst za Codex. Velja za celoten projekt.
+Ta datoteka je edini trajni vir pravil. Velja za Codex, Claude Code, Gemini in druge agente, na Windowsu in na Macu. `CLAUDE.md` jo samo vključi.
+
+Kadar uporabnik pove pravilo, ki naj velja tudi v prihodnje, ga zapiši sem in commitaj. Lokalni spomin agenta ostane na enem računalniku in ga drugi agenti ne vidijo. Repozitorij je javen, zato sem ne sodijo osebni podatki, gesla in ključi.
 
 ## Komunikacija
 
-- Privzeto odgovarjaj v slovenščini. Drug jezik uporabi, če ga uporabnik zahteva ali če pripravljaš vsebino za tuje uporabnike.
-- Najprej povej rezultat oziroma trenutno ugotovitev, nato podrobnosti.
+- Odgovarjaj v slovenščini. Vsebino za tuje uporabnike (README, CHANGELOG, release notes, izdaje, PR-ji, commiti) piši v angleščini.
+- Najprej povej rezultat, nato podrobnosti. Odgovor ne potrebuje naslova z imenom agenta.
+- Pošteno povej, kaj je preizkušeno in kaj ni. Samodejni test ni preizkus z NVDA, VoiceOverjem ali pravim predvajanjem.
+- Kar je za uporabnika novo, opiši s kratkim preizkusom: katere tipke naj pritisne in kaj naj sliši.
 
-## Produkt in prioritete
+## Izdelek in prioritete
 
-ApricotPlayer je dostopen medijski predvajalnik in downloader za Windows. Narejen je v Pythonu z wxPython, za predvajanje uporablja mpv, za spletne medije pa predvsem yt-dlp.
+ApricotPlayer je dostopen medijski predvajalnik in downloader za Windows in macOS. Od različice 2.0 je napisan v Rustu, z domačim vmesnikom na vsakem sistemu. Različica v Pythonu (`wx_main.py`, `apricot/`) je upokojena in služi le za primerjavo vedenja. Novih funkcij vanjo ne dodajaj.
 
-Popoln macOS feature-parity port je potrjeno prihodnje delo. Pred vsakim macOS
-posegom preberi `docs/MACOS_PORT_PLAN.md`. macOS izdaja ne sme biti okrnjena:
-vsaka trenutna in prihodnja funkcija mora delovati na Windows in macOS, z NVDA
-oziroma VoiceOver ter s popolno tipkovnično potjo.
+Prioritete po vrstnem redu:
 
-Prioritete so po vrstnem redu:
-
-1. Dostopnost za NVDA in druge bralnike zaslona.
-2. Pravilna tipkovnična navigacija in predvidljivo ohranjanje fokusa.
+1. Dostopnost z NVDA, VoiceOverjem in drugimi bralniki zaslona.
+2. Tipkovnična navigacija in predvidljiv fokus.
 3. Zanesljivo predvajanje, iskanje, prenosi, uporabniški podatki in posodobitve.
-4. Hiter začetek predvajanja in brez dodatnega dela na običajni uspešni poti.
+4. Hiter začetek predvajanja, brez dodatnega dela na običajni uspešni poti.
 5. Jasne, lokalizirane in uporabne napake.
 
-Vsaka nova ali spremenjena funkcija mora biti izvedljiva brez miške. Kjer obstaja kontekstni meni, mora delovati tudi z Applications key oziroma `Shift+F10`. Kontrole morajo imeti smiselna dostopna imena, spremembe se ne smejo po nepotrebnem oglašati večkrat, fokus pa se ne sme premikati zaradi osveževanja podatkov v ozadju.
+## Oba sistema
+
+- Vsaka funkcija in vsak popravek mora delovati na Windows in macOS. Izjema je le nekaj, česar drugi sistem ne pozna. To uporabniku izrecno povej.
+- Windows še nima celotne logike v skupni lupini: `apricot-ui-windows` vsebuje svojo kopijo dela `apricot-shell`. Pri spremembi vedenja preveri in popravi oba.
+- Bližnjice, ki na Windowsu uporabljajo Control, na Macu uporabljajo Command. Bližnjica ne sme prekriti sistemske.
+- Česar na svojem računalniku ne moreš preizkusiti, preveri v CI in povej, da ročni preizkus manjka.
+
+| | Windows | macOS |
+|---|---|---|
+| Bralnik zaslona | NVDA | VoiceOver |
+| Gradnja paketa | lokalno: `rust/scripts/package_windows.ps1 -Channel beta` ali `stable` | Blacksmith: `rust-macos-package.yml` z `release_identity=true` in kanalom |
+| Rezerva | `rust-windows-package.yml` | lokalno: `rust/scripts/build_macos_app.sh` |
+| Lokalni zagon za razvoj | `cargo run -p apricot-player` | `rust/scripts/run_macos_app.sh` |
+
+## Dostopnost
+
+- Vse mora biti izvedljivo brez miške. Kontekstni meni se odpre tudi z Applications key oziroma `Shift+F10`, na Macu z ustreznim ukazom VoiceOverja in tipkovnice.
+- Najprej uporabi domače kontrole sistema. Vsaka kontrola ima smiselno dostopno ime.
+- Sprememba se pove enkrat. Osveževanje v ozadju ne premika fokusa, ne ponastavi izbire in ne povzroči ponovnega branja.
+- Po zaprtju okna se fokus vrne tja, kjer je bil.
+- Vsaka običajna možnost glavnega menija mora biti v `CUSTOMIZABLE_MAIN_MENU` (`rust/crates/apricot-core/src/menu.rs`), da jo uporabnik lahko skrije. Skrita možnost ohrani svojo globalno bližnjico. Posodobitev, `Settings` in `Exit` so vedno vidni.
 
 ## Struktura
 
-- `wx_main.py` je vstopna točka in sestavi `MainFrame` iz mixinov.
-- `apricot/ui/` vsebuje zaslone, dialoge, menije in UI mixine.
-- `apricot/player/` vsebuje mpv, playback, EQ, glasnost in sorodno logiko.
-- `apricot/network/` vsebuje YouTube, cookies in spletne integracije.
-- `apricot/download/`, `library/`, `media/`, `search/`, `system/` in `updater/` vsebujejo pripadajoče domenske sklope.
-- `locales_json/` je vir lokaliziranih besedil.
-- `tests/` vsebuje regresijske teste.
-- `docs/PROJECT_CONTEXT.md`, `docs/DECISIONS.md` in `docs/BACKLOG.md` vsebujejo zgoščen kontekst, trajne odločitve in potrjeno prihodnje delo.
-- `docs/MACOS_PORT_PLAN.md` je obvezni feature-parity manifest in izvedbeni plan
-  za macOS.
-
-Za trenutno verzijo vedno preberi `apricot/__init__.py`, `apricot/constants.py`, vrh `CHANGELOG.md` in zadnje release notes. Stari chati niso vir resnice, kadar se razlikujejo od trenutne kode, Git zgodovine ali teh dokumentov.
+- `rust/apps/`: program in pomočnik za YouTube.
+- `rust/crates/apricot-app`, `apricot-core`, `apricot-storage`, `apricot-media`, `apricot-platform`, `apricot-playback`, `apricot-spotify`, `apricot-sync`, `apricot-updater`: logika, podatki, viri, predvajanje, računi in posodobitve.
+- `rust/crates/apricot-shell`: skupna lupina, ki jo uporablja Mac in deloma Windows. `apricot-ui-windows` in `apricot-ui-macos` sta domača vmesnika.
+- `rust/vendor/`: prilagojeni LibreSpot. Vsako spremembo opiši v pripadajoči datoteki `APRICOT-PATCH.md` ali `LISTENING-PATCH.md`.
+- `apricot/locales/`: prevodi, ki jih Rust vgradi v program. Zato te mape ne briši skupaj s Pythonom.
+- `apricot/__init__.py`: številka različice, ki mora biti enaka kot v `rust/Cargo.toml`.
+- `docs/DECISIONS.md` in `docs/BACKLOG.md`: trajne odločitve in potrjeno prihodnje delo. Drugi dokumenti so večinoma zgodovinski. Če se razlikujejo, veljajo trenutna koda, Git zgodovina, `CHANGELOG.md` in zadnje release notes.
 
 ## Pravila dela
 
-- Pred spremembami preveri `git status` in ohrani vse uporabnikove nepovezane ali nesledene spremembe.
-- Posebej ne spreminjaj ali vključuj `release-notes/v0.9.44.md`, dokler uporabnik tega izrecno ne zahteva.
-- Ne urejaj lokalnih buildov, ekstrahiranih EXE vsebin, recovery kopij ali starih diagnostičnih skript kot nadomestilo za spremembo izvorne kode.
-- Najprej sledi dejanskemu toku podatkov in stanju predvajalnika. Ne ugibaj na podlagi starega monolitnega `wx_main.py`, če je bila logika že preseljena v mixin.
-- Izogibaj se širokim refaktorjem med ozkim bugfixom. Ohrani vedenje, ki ni povezano z zahtevo.
-- Ne dodajaj čakanja, dodatnega yt-dlp klica, cookies poti ali omrežnega fallbacka na običajno uspešno pot brez dokazane potrebe.
-- Uporabniške nastavitve, zgodovina, favorites, playlisti, pozicije, bookmarks, subscriptions in RSS podatki se pri posodobitvah ne smejo izgubiti ali prepisati.
-- Vsako novo običajno možnost glavnega menija dodaj v `MAIN_MENU_CUSTOMIZABLE_ITEMS`, da jo lahko uporabnik skrije v sekciji Customize main menu. Skrivanje ne sme onemogočiti pripadajoče globalne bližnjice. Razpoložljiva posodobitev, `Settings` in `Exit` morajo vedno ostati vidni in zato ne sodijo v nastavljivi katalog.
+- Pred spremembami preveri `git status` in ohrani uporabnikove nepovezane ter nesledene datoteke. V commit daj samo svoje.
+- `release-notes/v0.9.44.md` ne spreminjaj in ne vključuj, dokler uporabnik tega ne zahteva.
+- Najprej sledi dejanskemu toku podatkov in poišči vzrok, šele nato popravljaj. Med ozkim popravkom ne delaj širokih refaktorjev.
+- Na običajno uspešno pot ne dodajaj čakanja, dodatnega klica yt-dlp, piškotkov ali omrežne rezervne poti brez dokazane potrebe.
+- Nastavitve, zgodovina, priljubljene, playliste, položaji, zaznamki, naročnine in računi se pri posodobitvi ne smejo izgubiti ali prepisati.
+- Uporabnikovega odprtega ApricotPlayerja ne zapiraj in ne moti. Lokalno namesti novo verzijo samo na zahtevo.
+- Gesel, žetonov in osebnih podatkov ne izpisuj, ne commitaj in ne pošiljaj drugim storitvam.
+- Privzeto dela en agent. Podagente uporabi le, kadar uporabnik to zahteva ali ločen pregled res izboljša rezultat, največ dva hkrati. Council je izjema, kadar ga uporabnik zahteva.
+
+## Prostor na disku
+
+Mac ima 512 GB, Windows računalnik 1 TB diska.
+
+- Delaj v obstoječem klonu, na veji. Ne ustvarjaj dodatnih klonov, kopij projekta ali delovnih map drugje.
+- Začasne mape, prenesene pakete, dnevnike in testne profile pobriši takoj po testu.
+- Ko `rust/target` preseže 20 GB, ga izprazni s `cargo clean`. V `rust/local-dist` ostaneta največ zadnji dve verziji.
+- Kar je veliko in ga je treba shraniti, gre po dogovoru z uporabnikom v njegov Google Drive.
+- Zunaj projekta ne briši ničesar brez dovoljenja, razen začasnih datotek, ki si jih v isti nalogi ustvaril sam.
 
 ## Preverjanje
 
-Preverjanje prilagodi tveganju spremembe. Osnovni nabor je:
+Preverjanje prilagodi tveganju spremembe. V mapi `rust`, enako na obeh sistemih:
 
-```powershell
-& .\.venv\Scripts\python.exe -m compileall -q wx_main.py apricot
-& .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-& .\.venv\Scripts\python.exe -m ruff check apricot wx_main.py tests scripts/zip_folder.py --select E9,F63,F7,F82,F811,E402
+```
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo test -p librespot-connect --locked
 git diff --check
 ```
 
-Če projektni `.venv` ni na voljo, uporabi drug interpreter šele po preverjanju, da ima nameščene `requirements-dev.txt`. Celoten nefiltriran Ruff trenutno ni baseline projekta; obvezna avtomatska vrata so kritične kategorije iz security workflowa, nove ali spremenjene datoteke pa naj bodo čiste tudi širše, kadar je to izvedljivo brez nepovezanega refaktorja.
+- Nov test dodaj, kadar varuje podatke, račune, posodobitve, fokus, bližnjice ali branje, ali kadar ponovi napako, ki se je res zgodila. Ne testiraj števil, konstant in celotnih izpisov. Raje dopolni obstoječi test.
+- Pri posodabljanju programa preveri uspešno zamenjavo in povrnitev po napaki.
+- CI in gradnja paketov porabljata omejeno kvoto Blacksmith. `rust-ci.yml` zaženi ročno enkrat, ko je sklop končan in lokalno preverjen, ne po vsakem commitu.
 
-Rust CI in gradnja paketov porabljata omejeno brezplačno kvoto Blacksmith. `rust-ci.yml` zaženi ročno šele, ko je sklop končan, lokalno preverjen in so pripombe pregledov popravljene, ne po vsakem vmesnem commitu.
+## PR-ji, verzije in objave
 
-Pakete za Windows gradi lokalno na uporabnikovem računalniku, iz commita, ki se objavlja: `rust/scripts/package_windows.ps1 -Channel beta` oziroma `-Channel stable`. Paket za macOS gradi na Blacksmithu (`rust-macos-package.yml`). `rust-windows-package.yml` je le rezerva, kadar lokalna gradnja ni mogoča.
-
-Pri UI, fokusu ali tipkovnični navigaciji dodaj pravi wxPython smoke test. Pri playerju preveri ustrezno mpv pot. Pri updaterju preveri uspešno zamenjavo in prisiljen rollback. Pri release spremembah preveri installer in portable ZIP iz istega svežega builda.
-
-## Verzije in objave
-
-- Predizdaje se pripravljajo na veji `beta`; stabilne izdaje se pripravljajo na `main`.
-- Ko uporabnik zahteva delo (funkcijo, popravek, dokumentacijo), agent spremembe sam commita, pusha na svojo delovno vejo in odpre PR, brez dodatnega vprašanja. Združitev v `main` ali `beta`, tag, GitHub release in lokalno namestitev naredi, ko uporabnik zahteva objavo oziroma novo verzijo.
-- Pri novi verziji uskladi `apricot/__init__.py`, verzijske konstante, README, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
-- Beta izdaja mora biti GitHub prerelease in mora biti zgrajena iz pravega beta commita oziroma taga.
-- Vsak release mora vsebovati točno `ApricotPlayerSetup.exe` in `ApricotPlayer.zip`.
-- Ko je macOS release pipeline aktiviran, mora isti release dodatno vsebovati
-  `ApricotPlayer-macOS-arm64.dmg`; ločen macOS ZIP ni zahtevan. Dokler projekt
-  nima Apple Developer računa, je lahko DMG ad-hoc podpisan in nenotariziran,
-  vendar morajo release notes jasno opisati Gatekeeper opozorilo in varen
-  enkratni postopek odobritve.
-- Issues zapri šele, ko je popravek objavljen in so build, testi ter oba release artefakta preverjeni.
-
-## Obseg različice 1.0
-
-Obstoječi `docs/ROADMAP_1.0.md` in potrjeni AudioVault obseg sta izvedena v 1.0. Podrobnosti in prihodnje delo so v `docs/BACKLOG.md`.
+- Končano delo sam commitaj, pushaj na delovno vejo in odpri PR. Združitev, tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo ali novo verzijo.
+- PR-jev ne spremljaj in ne čakaj na komentarje ali preglede, ker projekt izdajajo samo uporabnik in njegovi agenti. Preveri le rezultat CI, kadar ga potrebuje izdaja, nato združi in nadaljuj.
+- Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
+- Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `apricot/__init__.py`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
+- Paketa zgradi iz združenega commita, ki ga objavljaš. Preveri kontrolne vsote, različico, commit in kanal.
+- Vsaka izdaja vsebuje štiri datoteke: `ApricotPlayerSetup.exe`, `ApricotPlayer.zip`, `ApricotPlayer-macOS-arm64.dmg` in `ApricotPlayer-macos-arm64.zip`. Imen ne spreminjaj, ker se nanje zanaša posodabljanje.
+- Mac paket ni notariziran. Release notes morajo opisati opozorilo Gatekeeperja in enkratno odobritev.
+- Issue zapri šele, ko je popravek objavljen in preverjen.
