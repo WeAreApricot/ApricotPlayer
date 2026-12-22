@@ -2,20 +2,22 @@
 
 ## D-001: Dostopnost je osnovna zahteva
 
-Vse uporabniške funkcije morajo delovati s tipkovnico in NVDA. Focus order, dostopna imena, kontekstni meniji, Escape vedenje in screen-reader obvestila so del funkcionalnosti, ne naknadna izboljšava.
+Vse uporabniške funkcije morajo delovati s tipkovnico ter z NVDA in VoiceOverjem. Focus order, dostopna imena, kontekstni meniji, Escape vedenje in screen-reader obvestila so del funkcionalnosti, ne naknadna izboljšava.
 
 ## D-002: Beta razvoj ostane ločen od stable veje
 
 Predizdaje se pripravljajo na `beta` in objavljajo kot prerelease, stabilne izdaje pa na `main`. Updater na stable kanalu ne sme ponujati beta izdaje.
 
-## D-003: Release ima dve nespremenljivi imeni artefaktov
+## D-003: Imena datotek izdaje so nespremenljiva
 
-Vsak release vsebuje:
+Vsaka izdaja vsebuje:
 
 - `ApricotPlayerSetup.exe`
 - `ApricotPlayer.zip`
+- `ApricotPlayer-macOS-arm64.dmg`
+- `ApricotPlayer-macos-arm64.zip` (za posodabljanje na Macu)
 
-Updater in uporabniška dokumentacija se zanašata na ti imeni.
+Updater in uporabniška dokumentacija se zanašata na ta imena.
 
 ## D-004: Uporabniški podatki imajo prednost pred udobjem implementacije
 
@@ -41,48 +43,25 @@ tipkovnične poti, ki obstajajo na Windows. Windows uporablja Control, macOS pa
 Command kot primarni modifier. Razlike so dovoljene samo za native sistemske
 površine, kjer mora macOS implementacija ohraniti isto uporabniško dejanje.
 
-Port ostane v enem skupnem codebaseu s platformnimi adapterji. Po prvi macOS
-izdaji mora biti vsak nov feature implementiran in preverjen na obeh platformah
-v istem razvojnem ciklu. Celoten obseg in acceptance manifest sta v
-`docs/MACOS_PORT_PLAN.md`.
+Koda ostane v enem skupnem codebaseu s platformnimi adapterji. Vsak nov feature
+mora biti implementiran in preverjen na obeh platformah v istem razvojnem ciklu.
 
-## D-009: macOS javni paket je DMG
+## D-009: macOS paket še ni notariziran
 
-Windows release ohrani nespremenljivi imeni `ApricotPlayerSetup.exe` in
-`ApricotPlayer.zip`. Ko je macOS release pipeline aktiviran, isti release doda
-`ApricotPlayer-macOS-arm64.dmg`. Ločen macOS ZIP ni del zahtevanega javnega
-releasea.
+Dokler ni Apple Developer računa, je macOS paket nenotariziran. Release notes
+morajo to jasno povedati in opisati opozorilo Gatekeeperja ter enkratno odobritev
+v System Settings. Lastna kriptografska preverjanja updaterja ostanejo obvezna.
 
-Dokler ni Apple Developer računa, je lahko DMG ad-hoc podpisan in nenotariziran.
-Release mora to jasno povedati in opisati pričakovano Gatekeeper opozorilo ter
-uradno pot za enkratno odobritev v macOS System Settings. Lastna kriptografska
-preverjanja updaterja ostanejo obvezna. Developer ID podpis in notarizacija sta
-poznejša izboljšava ter ne blokirata prve zasebne ali zgodnje javne macOS izdaje.
+## D-010: ApricotPlayer je od 2.0 napisan v Rustu
 
-## D-010: ApricotPlayer 2.0 je popoln Rust rewrite
+Rust je nadomestil različico v Pythonu, z istimi imeni paketov in istimi
+uporabniškimi podatki. mpv, yt-dlp, FFmpeg, Node in Rubber Band ostanejo zunanji
+programi; njihovo ponovno pisanje ni del izdelka. Različica v Pythonu služi le za
+primerjavo vedenja.
 
-ApricotPlayerjeva lastna aplikacijska koda bo za 2.0 prepisana v Rust brez
-namerno izpuščenih funkcij. mpv, yt-dlp, FFmpeg, Node in Rubber Band ostanejo
-izolirani third-party enginei; njihovo ponovno pisanje ni del produkta.
+## D-011: (zaključena) Rust 2.0 je bil do javne izdaje samo lokalen
 
-Windows Rust izdaja mora najprej doseči popolno funkcijsko, podatkovno,
-tipkovnično in NVDA pariteto s trenutno Python izdajo. macOS implementacija se
-začne šele po tem gateu in uporablja isti Rust core s platformnim AppKit
-adapterjem. Spotify ni del osnovnega rewrita in se obravnava pozneje.
-
-Avtoritativna izvedbena dokumenta sta `docs/RUST_REWRITE_PLAN.md` in
-`docs/RUST_PARITY_MANIFEST.md`.
-
-## D-011: Rust 2.0 alphe in bete ostanejo lokalne
-
-Razvoj poteka na lokalni `rust-2.0` veji z lokalnimi commiti in tagi. Razvojnih
-2.0 buildov se brez izrecne uporabnikove odobritve ne pusha, taga ali objavlja na
-GitHubu. Namestijo se vzporedno kot `ApricotPlayer 2 Beta`, uporabljajo ločen
-app-data direktorij in ne zamenjajo stabilne Python namestitve.
-
-Prvi javni Rust build je odobreni 2.0 release. To je ozka izjema od D-002 za čas
-rewrita; obstoječe 1.x beta/stable vedenje in končni 2.0 release se vedno ravnajo
-po pravilih kanalov.
+Omejitev je veljala do objave 2.0. Zdaj za vse izdaje velja D-002.
 
 ## D-012: Sinhronizacija naprav najprej samo prek Google Drive
 
