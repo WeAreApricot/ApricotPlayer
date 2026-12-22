@@ -364,11 +364,10 @@ mod tests {
     fn duplicate_names_expose_visibility_and_distinct_destinations() {
         let catalog = apricot_core::TranslationCatalog::new(
             "en",
-            [
-                ("youtube_private".to_owned(), "Private".to_owned()),
-                ("youtube_public".to_owned(), "Public".to_owned()),
-            ]
-            .into(),
+            std::collections::BTreeMap::from([
+                ("youtube_private", "Private"),
+                ("youtube_public", "Public"),
+            ]),
             std::collections::BTreeMap::new(),
         );
         let item = |id: &str, privacy: &str| {

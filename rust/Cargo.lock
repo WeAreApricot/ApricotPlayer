@@ -97,6 +97,7 @@ dependencies = [
  "apricot-storage",
  "chrono",
  "encoding_rs",
+ "flate2",
  "html-escape",
  "rand 0.9.5",
  "regex",

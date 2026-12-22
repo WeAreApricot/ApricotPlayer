@@ -139,28 +139,31 @@ pub const LANGUAGES: &[LanguageDefinition] = &[
     },
 ];
 
+/// The texts of one language by key, embedded in the program.
+pub type Texts = BTreeMap<&'static str, &'static str>;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TranslationCatalog {
-    selected_code: String,
-    english: Arc<BTreeMap<String, String>>,
-    selected: Arc<BTreeMap<String, String>>,
+    selected_code: &'static str,
+    english: Arc<Texts>,
+    selected: Arc<Texts>,
 }
 
 impl TranslationCatalog {
     pub fn new(
-        selected_code: impl Into<String>,
-        english: BTreeMap<String, String>,
-        selected: BTreeMap<String, String>,
+        selected_code: &'static str,
+        english: impl Into<Arc<Texts>>,
+        selected: impl Into<Arc<Texts>>,
     ) -> Self {
         Self {
-            selected_code: selected_code.into(),
-            english: Arc::new(english),
-            selected: Arc::new(selected),
+            selected_code,
+            english: english.into(),
+            selected: selected.into(),
         }
     }
 
     pub fn selected_code(&self) -> &str {
-        &self.selected_code
+        self.selected_code
     }
 
     pub fn text<'a>(&'a self, key: &'a str) -> &'a str {
@@ -168,8 +171,8 @@ impl TranslationCatalog {
             let short = format!("{key}_short");
             if let Some(text) = self
                 .selected
-                .get(&short)
-                .or_else(|| self.english.get(&short))
+                .get(short.as_str())
+                .or_else(|| self.english.get(short.as_str()))
             {
                 return text;
             }
@@ -177,7 +180,7 @@ impl TranslationCatalog {
         self.selected
             .get(key)
             .or_else(|| self.english.get(key))
-            .map_or(key, String::as_str)
+            .map_or(key, |text| text)
     }
 
     /// The full form of `key`, whatever the announcement length.
@@ -185,7 +188,7 @@ impl TranslationCatalog {
         self.selected
             .get(key)
             .or_else(|| self.english.get(key))
-            .map_or(key, String::as_str)
+            .map_or(key, |text| text)
     }
 
     pub fn english_key_count(&self) -> usize {
@@ -202,9 +205,9 @@ mod tests {
     #[test]
     fn short_announcements_use_the_short_form_only_where_one_exists() {
         let english = std::collections::BTreeMap::from([
-            ("volume".to_owned(), "Volume: {volume}".to_owned()),
-            ("volume_short".to_owned(), "{volume}".to_owned()),
-            ("label".to_owned(), "Label".to_owned()),
+            ("volume", "Volume: {volume}"),
+            ("volume_short", "{volume}"),
+            ("label", "Label"),
         ]);
         let catalog =
             super::TranslationCatalog::new("en", english, std::collections::BTreeMap::new());
@@ -234,17 +237,14 @@ mod tests {
     fn translation_lookup_uses_selected_then_english_then_key() {
         let catalog = TranslationCatalog::new(
             "sl",
-            [("play".to_owned(), "Play".to_owned())].into(),
-            [("play".to_owned(), "Predvajaj".to_owned())].into(),
+            BTreeMap::from([("play", "Play")]),
+            BTreeMap::from([("play", "Predvajaj")]),
         );
         assert_eq!(catalog.text("play"), "Predvajaj");
         assert_eq!(catalog.text("missing"), "missing");
 
-        let fallback = TranslationCatalog::new(
-            "sl",
-            [("pause".to_owned(), "Pause".to_owned())].into(),
-            BTreeMap::new(),
-        );
+        let fallback =
+            TranslationCatalog::new("sl", BTreeMap::from([("pause", "Pause")]), BTreeMap::new());
         assert_eq!(fallback.text("pause"), "Pause");
     }
 }
