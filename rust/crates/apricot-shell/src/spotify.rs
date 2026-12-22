@@ -219,6 +219,14 @@ impl Shell {
         self.spotify.service.clone()
     }
 
+    /// A service without accounts that keeps its data in `app_data`.
+    #[cfg(test)]
+    pub(crate) fn spotify_test_service(&mut self, app_data: &std::path::Path) {
+        let (service, receiver) = SpotifyService::new(app_data, Arc::new(|| {}));
+        self.spotify.service = Some(Arc::new(service));
+        self.spotify.receiver = Some(receiver);
+    }
+
     /// The runtime when it already runs.
     pub(crate) fn spotify_service_ref(&self) -> Option<&SpotifyService> {
         self.spotify.service.as_deref()

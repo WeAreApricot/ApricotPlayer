@@ -86,6 +86,10 @@ pub enum ContextCommand {
     SpotifyEditDescription,
     SpotifyToggleVisibility,
     SpotifyPlayPreview,
+    /// Sorts the open playlist or Liked Songs.
+    SpotifySort,
+    /// Gives a song of a list sorted by tempo another tempo.
+    SpotifyWrongTempo,
     /// The Recycle Bin on Windows, the Trash on macOS.
     TrashFile,
     DeleteFilePermanently,
@@ -474,6 +478,10 @@ pub struct SpotifyRowMenu {
     pub hidden: bool,
     /// A track, artist, album or playlist Spotify makes a radio for.
     pub radio: bool,
+    /// The open list is a playlist or Liked Songs.
+    pub sort: bool,
+    /// A song in a list that is sorted by tempo now.
+    pub wrong_tempo: bool,
 }
 
 /// Spotify lists: Play or Open first, then Shuffle play, Add to Spotify
@@ -661,6 +669,12 @@ pub fn spotify_browse_context_menu(
     }
     if menu.link {
         entries.push(context.command("copy_link", C::SpotifyCopyLink));
+    }
+    if menu.sort {
+        entries.push(context.command("song_order", C::SpotifySort));
+    }
+    if menu.wrong_tempo {
+        entries.push(context.command("song_tempo_wrong", C::SpotifyWrongTempo));
     }
     entries
 }

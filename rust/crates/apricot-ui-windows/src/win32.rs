@@ -2811,7 +2811,9 @@ unsafe fn execute_context_command(
         | C::SpotifyGoToOwner
         | C::SpotifyEditDescription
         | C::SpotifyToggleVisibility
-        | C::SpotifyPlayPreview => spotify_browse::command(window, command),
+        | C::SpotifyPlayPreview
+        | C::SpotifySort
+        | C::SpotifyWrongTempo => spotify_browse::command(window, command),
         C::Play | C::OpenUserPlaylist => activate_selection(window),
         C::DownloadAudio => start_active_download(window, DownloadChoice::Audio),
         C::DownloadVideo => start_active_download(window, DownloadChoice::Video),

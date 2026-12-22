@@ -1,12 +1,12 @@
 //! Listening lists use durable item locations, never the temporary stream address.
 use crate::Application;
-use apricot_core::{MediaItem, MediaKind, MediaSource};
+use apricot_core::{MediaItem, MediaKind, MediaSource, SongOrder};
 use apricot_storage::{MediaListFile, read_json, write_json_atomic};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -146,13 +146,8 @@ impl Rule {
                                 .and_then(Value::as_bool)
                                 .unwrap_or_default()
                     }
-                    Self::Tempo(lo, hi) => ["apricot_bpm", "bpm"]
-                        .iter()
-                        .find_map(|k| {
-                            i.metadata
-                                .get(*k)
-                                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
-                        })
+                    Self::Tempo(lo, hi) => known_tempo(i, true)
+                        .or_else(|| known_tempo(i, false))
                         .is_some_and(|n| (*lo..=*hi).contains(&n)),
                     Self::Surprise => i.kind == MediaKind::Audio && event(i, "played").is_none(),
                 }
@@ -180,6 +175,9 @@ pub struct Preferences {
     pub folders: Vec<PathBuf>,
     pub remove_finished: bool,
     pub rules: Vec<(String, Rule)>,
+    /// How the songs of smart playlists are sorted, by the name of the
+    /// playlist, or by its text key when Apricot made it.
+    pub orders: BTreeMap<String, SongOrder>,
 }
 
 impl Preferences {
@@ -199,6 +197,37 @@ impl Preferences {
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         write_json_atomic(&dir.join("listening.json"), self).map_err(|e| e.to_string())
     }
+}
+
+/// When an item that is not in a Spotify library came to this device: its
+/// download, the time of its file, or the entry it was saved with.
+#[must_use]
+pub fn date_added(item: &MediaItem) -> Option<f64> {
+    event(item, "downloaded")
+        .or_else(|| {
+            let changed = item.local_path.as_ref()?;
+            let changed = std::fs::metadata(changed).ok()?.modified().ok()?;
+            let since = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some(since.as_secs_f64())
+        })
+        .or_else(|| item.metadata.get("timestamp")?.as_f64())
+}
+
+/// The tempo the user measured in the player, or else the one its source or
+/// file names.
+#[must_use]
+pub fn known_tempo(item: &MediaItem, measured: bool) -> Option<f64> {
+    let tempo = item
+        .metadata
+        .get(if measured { "apricot_bpm" } else { "bpm" })?;
+    let tempo: f64 = tempo.as_f64().or_else(|| tempo.as_str()?.parse().ok())?;
+    (tempo.is_finite() && tempo > 0.0).then_some(tempo)
+}
+
+/// Where a track of a CUE sheet begins in its file.
+#[must_use]
+pub fn segment_start(item: &MediaItem) -> f64 {
+    segment(item).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
 /// Saving, removing and naming run on different threads; none may write

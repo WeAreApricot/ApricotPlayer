@@ -115,6 +115,12 @@ pub struct CatalogItem {
     pub editable: bool,
     /// Spotify's playlist format (`daily-mix`, ...), empty for others.
     pub format: String,
+    /// When it was added to its list (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
+    /// The tempo, in a list sorted by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<u16>,
 }
 
 impl CatalogItem {
@@ -135,6 +141,8 @@ impl CatalogItem {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
         }
     }
 }
@@ -361,6 +369,12 @@ pub fn parse_item(value: &Value) -> CatalogItem {
             "" if kind == ItemKind::Album => text(node, "/type").to_owned(),
             format => format.to_owned(),
         },
+        added: value
+            .pointer("/addedAt/isoString")
+            .and_then(Value::as_str)
+            .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
+            .map(|date| date.timestamp()),
+        bpm: None,
     }
 }
 
@@ -1426,6 +1440,8 @@ pub fn artist_of_section_row(row: &CatalogItem) -> Option<CatalogItem> {
         count: None,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
     })
 }
 
@@ -1452,6 +1468,8 @@ fn artist_section_row(
         count,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
     }
 }
 
@@ -1782,6 +1800,13 @@ pub fn remember_shown_songs(context: &str, rows: &[CatalogItem]) {
         .collect();
     if let Ok(mut lists) = SHOWN_SONGS.lock() {
         lists.insert(context.to_owned(), songs);
+    }
+}
+
+/// The list `context` plays in its own order again.
+pub fn forget_shown_songs(context: &str) {
+    if let Ok(mut lists) = SHOWN_SONGS.lock() {
+        lists.remove(context);
     }
 }
 
@@ -2265,6 +2290,8 @@ mod tests {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
         };
         let kept = unique_songs([
             song("spotify:track:new", "Sun Goes Down", 180_000),

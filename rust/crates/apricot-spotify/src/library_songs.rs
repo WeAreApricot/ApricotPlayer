@@ -38,9 +38,11 @@ const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 const WHOLE_LIMIT: Duration = Duration::from_secs(600);
 /// The marks "liked" of a list hold it up no longer than this.
 const LIKED_LIMIT: Duration = Duration::from_secs(5);
+/// The time one song may take on a slow connection, for long lists.
+const MEASURING_LIMIT: Duration = Duration::from_millis(300);
 /// How many playlists or batches load at once: playback and the browser use
 /// the same connection.
-const AT_ONCE: usize = 4;
+pub(crate) const AT_ONCE: usize = 4;
 /// How many songs one metadata request names.
 const BATCH: usize = 500;
 /// How many previews are measured at once.
@@ -295,7 +297,9 @@ impl SpotifyService {
         let measured = if unmeasured.is_empty() {
             Ok(true)
         } else {
-            self.waiting(cancel, WHOLE_LIMIT, |session| async move {
+            let songs = u32::try_from(unmeasured.len()).unwrap_or(u32::MAX);
+            let limit = WHOLE_LIMIT.max(MEASURING_LIMIT.saturating_mul(songs));
+            self.waiting(cancel, limit, |session| async move {
                 let asked = missing(&unmeasured, |uri| self.known().previews.contains_key(uri));
                 let answers = read_previews(&session, asked).await;
                 let songs: Vec<(String, String)> = {
@@ -348,6 +352,44 @@ impl SpotifyService {
         }
     }
 
+    /// "Incorrect tempo" of a song that has the tempo `now`: another one from
+    /// what is known of it, kept from now on. `None` when there is no other.
+    ///
+    /// # Errors
+    ///
+    /// The tempo could not be saved.
+    pub fn correct_tempo(
+        &self,
+        uri: &str,
+        now: Option<f64>,
+    ) -> Result<Option<f64>, apricot_storage::JsonFileError> {
+        let (sections, named) = {
+            let mut known = self.known();
+            let sections = known.measured.songs().get(uri).copied();
+            (
+                sections.unwrap_or_default(),
+                known.tempos.get(uri).copied().flatten(),
+            )
+        };
+        let tempo = apricot_platform::other_tempo(&sections, named, now);
+        if let Some(tempo) = tempo {
+            self.tempo_corrections.keep(uri, tempo)?;
+        }
+        Ok(tempo)
+    }
+
+    /// How many songs are measured already.
+    pub(crate) fn measured_count(&self) -> u64 {
+        self.known().measured.songs().len() as u64
+    }
+
+    /// How many of these songs are not measured yet.
+    pub(crate) fn unmeasured<'a>(&self, uris: impl Iterator<Item = &'a str>) -> u64 {
+        let mut known = self.known();
+        let songs = known.measured.songs();
+        uris.filter(|uri| !songs.contains_key(*uri)).count() as u64
+    }
+
     /// Title, artists, album and length of these songs.
     ///
     /// # Errors
@@ -381,7 +423,7 @@ impl SpotifyService {
 
     /// Runs `work` with the connected session until it is done, cancelled or
     /// over its time.
-    fn waiting<T, F: Future<Output = Result<T, String>>>(
+    pub(crate) fn waiting<T, F: Future<Output = Result<T, String>>>(
         &self,
         cancel: &AtomicBool,
         limit: Duration,
@@ -603,7 +645,7 @@ async fn limited<T, E: std::fmt::Display>(
 
 /// Runs `work` for every part, at most `limit` at a time. The answers come in
 /// the order of the parts.
-async fn at_once<P, T, F>(
+pub(crate) async fn at_once<P, T, F>(
     parts: Vec<P>,
     limit: usize,
     work: impl Fn(P) -> F,

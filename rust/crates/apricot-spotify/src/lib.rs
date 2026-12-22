@@ -20,6 +20,7 @@ pub mod queue;
 pub mod service;
 pub mod settings;
 pub mod smart_shuffle;
+pub mod sorted_lists;
 
 pub use accounts::{AccountStore, SpotifyAccount, SpotifyAccounts};
 pub use catalog::{CatalogItem, CatalogPage, Collection, ItemKind, LibraryFilter, SearchKind};
@@ -30,3 +31,4 @@ pub use oauth::CallbackPage;
 pub use playback::{PlaybackNotice, RepeatMode, SpotifyPlayback, SpotifyTrack};
 pub use queue::{QueueEdit, QueueEntry, QueueSection, SpotifyQueue};
 pub use service::{CatalogRequest, CatalogResult, SpotifyError, SpotifyEvent, SpotifyService};
+pub use sorted_lists::{SortedList, Sorting};

@@ -10,6 +10,7 @@ pub mod screen;
 pub mod setting;
 pub mod settings_layout;
 pub mod shortcut;
+pub mod song_order;
 pub mod spotify;
 pub mod youtube_session;
 
@@ -29,6 +30,7 @@ pub use setting::SettingId;
 pub use settings_layout::{
     INTERNAL_SETTINGS, SETTINGS_SECTIONS, SettingsSection, SettingsSectionDefinition,
 };
+pub use song_order::{SongFacts, SongOrder, sort_songs};
 pub use spotify::{
     CapabilityState, SpotifyCapability, SpotifyEntityKind, SpotifyEpochs, SpotifyRef, SpotifyStamp,
 };

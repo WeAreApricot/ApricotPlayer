@@ -6,10 +6,10 @@
 
 use std::collections::BTreeMap;
 
-use apricot_core::{TranslationCatalog, action::action_by_id};
+use apricot_core::{SongOrder, TranslationCatalog, action::action_by_id};
 use apricot_spotify::{
     CatalogItem, ItemKind, QueueSection, SearchKind, SpotifyAccount, SpotifyAccounts, SpotifyError,
-    SpotifyQueue,
+    SpotifyQueue, sorted_lists::MeasuringCost,
 };
 
 /// The playing Spotify item projected as a catalog row. This deliberately has
@@ -47,6 +47,8 @@ pub fn playing_item(item: &apricot_core::MediaItem) -> Option<CatalogItem> {
         count: None,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
     })
 }
 
@@ -656,6 +658,9 @@ pub fn item_label(
     if let Some(duration) = item.duration_ms.filter(|_| item.kind.is_playable_item()) {
         parts.push(duration_text(duration));
     }
+    if let Some(bpm) = item.bpm {
+        parts.push(format!("{bpm} BPM"));
+    }
     if show_liked && item.kind.is_playable_item() && item.saved == Some(true) {
         parts.push(catalog.text("spotify_liked").to_owned());
     }
@@ -664,6 +669,78 @@ pub fn item_label(
     }
     parts.retain(|part| !part.is_empty());
     parts.join(", ")
+}
+
+/// Sorting a list with more songs than this takes long enough to say so.
+pub const LONG_LIST: u64 = 500;
+
+/// The orders a playlist can be sorted in, as `SongOrder::ALL` has them.
+#[must_use]
+pub fn song_order_labels(catalog: &TranslationCatalog) -> Vec<String> {
+    SongOrder::ALL
+        .map(|order| catalog.text(order.text_key()).to_owned())
+        .into()
+}
+
+/// The name of a list with its order, unless that is its own.
+#[must_use]
+pub fn sorted_title(catalog: &TranslationCatalog, title: &str, order: SongOrder) -> String {
+    if order == SongOrder::Original {
+        title.to_owned()
+    } else {
+        format!("{title}, {}", catalog.text(order.text_key()))
+    }
+}
+
+/// What to say once a list is sorted.
+#[must_use]
+pub fn sorted_message(
+    catalog: &TranslationCatalog,
+    order: SongOrder,
+    without_tempo: usize,
+    complete: bool,
+) -> String {
+    let mut message = catalog
+        .text("song_order_done")
+        .replace("{order}", catalog.text(order.text_key()));
+    if without_tempo > 0 {
+        message.push_str(". ");
+        message.push_str(
+            &catalog
+                .text("song_order_unknown")
+                .replace("{count}", &without_tempo.to_string()),
+        );
+    }
+    if !complete {
+        message.push_str(". Spotify: ");
+        message.push_str(catalog.text("listen_error"));
+    }
+    message
+}
+
+/// What to say when "Incorrect tempo" moved a song to row `place`.
+#[must_use]
+pub fn tempo_changed_message(
+    catalog: &TranslationCatalog,
+    tempo: f64,
+    place: usize,
+    count: usize,
+) -> String {
+    catalog
+        .text("song_tempo_changed")
+        .replace("{bpm}", &format!("{tempo:.0}"))
+        .replace("{place}", &(place + 1).to_string())
+        .replace("{count}", &count.to_string())
+}
+
+/// The question before many songs are measured for the first time.
+#[must_use]
+pub fn measuring_question(catalog: &TranslationCatalog, cost: MeasuringCost) -> String {
+    catalog
+        .text("song_order_measure")
+        .replace("{count}", &cost.songs.to_string())
+        .replace("{minutes}", &cost.minutes.to_string())
+        .replace("{size}", &cost.gigabytes.to_string())
 }
 
 /// Labels of the search type choice, in `SearchKind::ALL` order.
@@ -958,6 +1035,8 @@ mod tests {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
         }
     }
 

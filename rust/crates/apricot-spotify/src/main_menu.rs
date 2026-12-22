@@ -91,6 +91,8 @@ impl MenuPin {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
         }
     }
 }
