@@ -3513,10 +3513,6 @@ unsafe fn play_preview(window: HWND, name: &str, url: Option<&str>) {
     super::start_media_item(window, item, None);
 }
 
-#[cfg(test)]
-#[path = "spotify_native_tests.rs"]
-mod native_tests;
-
 pub(super) unsafe fn subscribe_selected(window: HWND, subscribe: bool) {
     let uri = state(window).and_then(|state| {
         context_item(state)

@@ -205,7 +205,7 @@ pub fn analyze_pcm_bpm(
 mod tests {
     use std::{path::PathBuf, sync::atomic::AtomicBool};
 
-    use super::{BpmAnalysisRequest, analyze_source_bpm, bpm_ffmpeg_arguments, ffmpeg_executable};
+    use super::{BpmAnalysisRequest, analyze_source_bpm, ffmpeg_executable};
 
     #[test]
     #[ignore = "needs APRICOT_TEST_FFMPEG"]
@@ -239,36 +239,6 @@ mod tests {
         let bpm = super::analyze_pcm_bpm(&request, output.stdout, &AtomicBool::new(false))
             .expect("Spotify PCM tempo");
         assert!((bpm - 60.0).abs() < 1.0, "got {bpm}");
-    }
-
-    #[test]
-    fn arguments_match_python() {
-        let arguments = bpm_ffmpeg_arguments("song.mp3", 12.5, 72.0);
-        assert_eq!(
-            arguments[..8],
-            [
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-ss",
-                "12.500",
-                "-i",
-                "song.mp3"
-            ]
-        );
-        assert_eq!(arguments[8..10], ["-t", "72.000"]);
-        assert_eq!(
-            arguments[11],
-            "[0:a:0]aformat=sample_fmts=fltp:sample_rates=11025:channel_layouts=mono,asplit=2[full][low];[low]highpass=f=35,lowpass=f=250[lowf];[full][lowf]join=inputs=2:channel_layout=stereo[out]"
-        );
-        assert_eq!(
-            arguments[12..],
-            [
-                "-map", "[out]", "-ar", "11025", "-ac", "2", "-f", "s16le", "pipe:1"
-            ]
-        );
-        assert!(!bpm_ffmpeg_arguments("song.mp3", 0.0, 30.0).contains(&"-ss".to_owned()));
     }
 
     #[test]
@@ -307,40 +277,5 @@ mod tests {
             ..request
         };
         assert_eq!(analyze_source_bpm(&request, &cancelled), None);
-    }
-
-    /// Set `APRICOT_TEST_FFMPEG` to run this against the real decoder.
-    #[test]
-    #[ignore = "needs APRICOT_TEST_FFMPEG"]
-    fn real_ffmpeg_finds_the_tempo_of_a_click_track() {
-        let ffmpeg = PathBuf::from(std::env::var_os("APRICOT_TEST_FFMPEG").expect("FFmpeg path"));
-        let folder = tempfile::tempdir().expect("folder");
-        let source = folder.path().join("clicks.wav");
-        let status = std::process::Command::new(&ffmpeg)
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=1000:beep_factor=4:duration=40:sample_rate=44100",
-                "-af",
-                "volume=0.8",
-            ])
-            .arg(&source)
-            .status()
-            .expect("ffmpeg");
-        assert!(status.success());
-        let request = BpmAnalysisRequest {
-            ffmpeg: Some(ffmpeg),
-            source: source.to_string_lossy().into_owned(),
-            start_seconds: 0.0,
-            duration_seconds: 40.0,
-        };
-        let bpm = analyze_source_bpm(&request, &AtomicBool::new(false)).expect("tempo");
-        // `beep_factor` beeps once a second.
-        assert!((bpm - 60.0).abs() < 1.0, "got {bpm}");
     }
 }

@@ -32,16 +32,22 @@ try {
         throw "Version $Version is a prerelease; build it with -Channel beta"
     }
     if (-not $SkipChecks -and -not $AllowDirty) {
-        # Rust CI runs the same tests and lints. When it already passed for
-        # exactly these files, running them again shows nothing new.
+        # Rust CI runs the same tests and lints. When its Windows job already
+        # passed for exactly these files, running them again shows nothing new.
+        # Most runs test only macOS; those do not count here.
         $Tree = (git rev-parse "HEAD^{tree}").Trim()
-        $Passed = @()
+        $Api = "repos/WeAreApricot/ApricotPlayer/actions"
         try {
-            $Passed = @(gh api "repos/WeAreApricot/ApricotPlayer/actions/workflows/rust-ci.yml/runs?status=success&per_page=50" --jq ".workflow_runs[].head_commit.tree_id")
+            $Runs = @(gh api "$Api/workflows/rust-ci.yml/runs?status=success&per_page=50" --jq ".workflow_runs[] | [.id, .head_commit.tree_id] | @tsv")
+            foreach ($Run in $Runs) {
+                $Id, $RunTree = $Run -split "`t"
+                if ($RunTree -ne $Tree) { continue }
+                $Jobs = @(gh api "$Api/runs/$Id/jobs" --jq ".jobs[] | [.name, .conclusion] | @tsv")
+                if ($Jobs -contains "Windows`tsuccess") { $SkipChecks = $true; break }
+            }
         } catch { }
-        if ($Passed -contains $Tree) {
-            Write-Host "Rust CI already passed for these files; skipping the repeated tests"
-            $SkipChecks = $true
+        if ($SkipChecks) {
+            Write-Host "Rust CI already passed on Windows for these files; skipping the repeated tests"
         }
     }
 }

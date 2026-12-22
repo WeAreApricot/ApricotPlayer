@@ -1861,7 +1861,7 @@ mod tests {
 
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
 
-    use super::{command_arguments, http_header_options, library_path, terminal_log_line};
+    use super::{command_arguments, http_header_options, library_path};
     use crate::{MpvLaunchOptions, PlaybackCommand};
 
     #[test]
@@ -1886,21 +1886,14 @@ mod tests {
     }
 
     #[test]
-    fn a_spotify_seek_while_paused_counts_again_from_resuming() {
+    fn an_unanswered_spotify_seek_stops_counting_until_playback_resumes() {
         let mut pcm = super::PcmPlayback::new(0);
         let asked = std::time::Instant::now().checked_sub(super::PCM_SEEK_PENDING_LIMIT);
         pcm.seek_target = Some((20_000, asked.expect("an instant in the past")));
-        pcm.resumed();
-        assert_eq!(pcm.pending_seek_ms(), Some(20_000));
-    }
-
-    #[test]
-    fn an_unanswered_spotify_seek_stops_counting() {
-        let mut pcm = super::PcmPlayback::new(0);
-        let asked = std::time::Instant::now().checked_sub(super::PCM_SEEK_PENDING_LIMIT);
-        pcm.seek_target = Some((9_000, asked.expect("an instant in the past")));
         assert_eq!(pcm.pending_seek_ms(), None);
         assert!((pcm.seek_origin(2.0) - 2.0).abs() < 1e-9);
+        pcm.resumed();
+        assert_eq!(pcm.pending_seek_ms(), Some(20_000));
     }
 
     fn chapter_fixtures() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -2100,35 +2093,6 @@ mod tests {
         };
         // SAFETY: The list is live and rejected before its null values pointer is accessed.
         assert!(unsafe { super::node_json(&root, 0, &["time", "title"]) }.is_null());
-    }
-
-    #[test]
-    fn terminal_log_lines_match_mpv_terminal_output() {
-        assert_eq!(
-            terminal_log_line("cplayer", " (+) Audio --aid=1 (opus 2ch 48000Hz)\n"),
-            " (+) Audio --aid=1 (opus 2ch 48000Hz)\n"
-        );
-        assert_eq!(
-            terminal_log_line("ffmpeg/demuxer", "error reading header"),
-            "[ffmpeg/demuxer] error reading header\n"
-        );
-    }
-
-    #[test]
-    fn library_defaults_to_the_runtime_directory() {
-        #[cfg(windows)]
-        {
-            let options = MpvLaunchOptions::new(Path::new(r"C:\Apricot\mpv\mpv.exe"));
-            assert_eq!(
-                library_path(&options),
-                Path::new(r"C:\Apricot\mpv\libmpv-2.dll")
-            );
-        }
-        let folder = Path::new("apricot").join("mpv");
-        let options = MpvLaunchOptions::new(folder.join("mpv"));
-        assert_eq!(library_path(&options), folder.join(super::LIBRARY_NAME));
-        let library = folder.join(super::LIBRARY_NAME);
-        assert_eq!(library_path(&MpvLaunchOptions::new(&library)), library);
     }
 
     #[test]

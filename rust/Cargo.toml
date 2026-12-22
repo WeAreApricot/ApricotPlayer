@@ -13,15 +13,9 @@ members = [
     "crates/apricot-spotify",
     "crates/apricot-storage",
     "crates/apricot-sync",
-    "crates/apricot-test-support",
     "crates/apricot-ui-macos",
     "crates/apricot-ui-windows",
     "crates/apricot-updater",
-    "tools/media-process-spike",
-    "tools/libmpv-spike",
-    "tools/mpv-ipc-spike",
-    "tools/windows-accessibility-spike",
-    "tools/macos-accessibility-spike",
 ]
 
 [workspace.package]
@@ -40,7 +34,6 @@ apricot-playback = { path = "crates/apricot-playback" }
 apricot-spotify = { path = "crates/apricot-spotify" }
 apricot-storage = { path = "crates/apricot-storage" }
 apricot-sync = { path = "crates/apricot-sync" }
-apricot-test-support = { path = "crates/apricot-test-support" }
 apricot-ui-macos = { path = "crates/apricot-ui-macos" }
 apricot-ui-windows = { path = "crates/apricot-ui-windows" }
 apricot-updater = { path = "crates/apricot-updater" }
@@ -56,7 +49,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
-tracing = "0.1"
 url = { version = "2", features = ["serde"] }
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
@@ -72,7 +64,6 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_System_JobObjects",
     "Win32_System_Com",
-    "Win32_System_Pipes",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_System_Variant",

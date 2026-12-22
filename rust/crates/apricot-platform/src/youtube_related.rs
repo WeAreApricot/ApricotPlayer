@@ -83,20 +83,7 @@ fn validate_youtube_url(url: &Url) -> Result<(), RelatedVideosError> {
 mod tests {
     use url::Url;
 
-    use super::{RelatedVideosError, fetch_related_videos, validate_youtube_url};
-
-    #[test]
-    #[ignore = "needs network access to YouTube"]
-    fn live_watch_page_has_related_videos() {
-        let videos = fetch_related_videos("https://www.youtube.com/watch?v=jNQXAC9IVRw")
-            .expect("watch page");
-        assert!(!videos.is_empty());
-        assert!(
-            videos
-                .iter()
-                .all(|video| video.youtube_video_id().is_some())
-        );
-    }
+    use super::{RelatedVideosError, validate_youtube_url};
 
     #[test]
     fn only_https_youtube_pages_are_fetched() {

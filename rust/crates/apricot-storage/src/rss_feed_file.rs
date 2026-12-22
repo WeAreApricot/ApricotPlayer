@@ -295,8 +295,10 @@ mod tests {
     }
 
     #[test]
-    fn malformed_episode_blocks_loading_without_rewriting() {
+    fn a_missing_file_is_empty_and_a_malformed_one_is_kept() {
         let root = tempdir().expect("temporary directory");
+        let missing = RssFeedFile::new(root.path().join("missing.json"));
+        assert!(missing.load().expect("missing is empty").is_empty());
         let path = root.path().join("rss_feeds.json");
         let bytes = br#"[{"title":"Feed","items":[{"title":"No location"}]}]"#;
         fs::write(&path, bytes).expect("fixture");
@@ -317,16 +319,5 @@ mod tests {
             RssFeedFile::new(path).load(),
             Err(RssFeedFileError::TooLarge { .. })
         ));
-    }
-
-    #[test]
-    fn missing_file_is_an_empty_collection() {
-        let root = tempdir().expect("temporary directory");
-        assert!(
-            RssFeedFile::new(root.path().join("missing.json"))
-                .load()
-                .expect("missing is empty")
-                .is_empty()
-        );
     }
 }

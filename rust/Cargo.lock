@@ -118,33 +118,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apricot-libmpv-spike"
-version = "2.3.0-beta.7"
-dependencies = [
- "apricot-core",
- "apricot-playback",
- "libloading",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "apricot-macos-accessibility-spike"
-version = "2.3.0-beta.7"
-dependencies = [
- "apricot-core",
- "apricot-playback",
- "dispatch2",
- "libloading",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-video",
- "objc2-foundation",
- "objc2-open-gl",
- "objc2-quartz-core",
-]
-
-[[package]]
 name = "apricot-media"
 version = "2.3.0-beta.7"
 dependencies = [
@@ -157,23 +130,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.20",
  "url",
-]
-
-[[package]]
-name = "apricot-media-process-spike"
-version = "2.3.0-beta.7"
-dependencies = [
- "apricot-platform",
- "serde_json",
-]
-
-[[package]]
-name = "apricot-mpv-ipc-spike"
-version = "2.3.0-beta.7"
-dependencies = [
- "apricot-core",
- "apricot-playback",
- "serde_json",
 ]
 
 [[package]]
@@ -319,13 +275,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "apricot-test-support"
-version = "2.3.0-beta.7"
-dependencies = [
- "apricot-platform",
-]
-
-[[package]]
 name = "apricot-ui-macos"
 version = "2.3.0-beta.7"
 dependencies = [
@@ -379,13 +328,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "url",
-]
-
-[[package]]
-name = "apricot-windows-accessibility-spike"
-version = "2.3.0-beta.7"
-dependencies = [
- "windows 0.62.2",
 ]
 
 [[package]]

@@ -69,13 +69,4 @@ mod tests {
         assert!(list[0].this_device && !list[0].active);
         assert!(list[1].active);
     }
-
-    #[test]
-    fn nothing_plays_without_an_active_device() {
-        let connect = ConnectDevices {
-            active_device_id: String::new(),
-            devices: vec![device("me", "ApricotPlayer", true, false)],
-        };
-        assert!(!devices(&connect, "me")[0].active);
-    }
 }

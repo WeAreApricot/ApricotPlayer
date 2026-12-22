@@ -336,17 +336,4 @@ mod tests {
             &Url::parse("http://api-v2.soundcloud.com/search").expect("url")
         ));
     }
-
-    #[test]
-    #[ignore = "uses the network"]
-    fn live_playlist_and_user_search() {
-        for kind in [
-            SoundcloudCollectionSearch::Playlist,
-            SoundcloudCollectionSearch::User,
-        ] {
-            let items = search_soundcloud_collections("daft punk", kind, 25, None).expect("search");
-            assert_eq!(items.len(), 25, "{kind:?}");
-            assert!(items.iter().all(|item| item.get("permalink_url").is_some()));
-        }
-    }
 }

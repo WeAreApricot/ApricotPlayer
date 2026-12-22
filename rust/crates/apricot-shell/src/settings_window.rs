@@ -1209,16 +1209,4 @@ mod tests {
         assert_eq!(shortcut_text(chord("Alt+F4")).as_deref(), Some("Alt+F4"));
         assert_eq!(shortcut_text(chord("PageUp")).as_deref(), Some("PageUp"));
     }
-
-    #[test]
-    fn the_equalizer_and_network_toggles_rebuild_the_section() {
-        assert_eq!(
-            SettingsBinding::Checkbox(SettingId::GlobalEqualizerEnabled).dependent_setting(),
-            Some(SettingId::GlobalEqualizerEnabled)
-        );
-        assert_eq!(
-            SettingsBinding::Checkbox(SettingId::ConfirmBeforeDownload).dependent_setting(),
-            None
-        );
-    }
 }

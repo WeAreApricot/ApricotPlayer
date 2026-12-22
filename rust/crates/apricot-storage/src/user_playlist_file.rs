@@ -255,8 +255,10 @@ mod tests {
     }
 
     #[test]
-    fn malformed_nested_item_blocks_loading_without_rewriting() {
+    fn a_missing_file_is_empty_and_a_malformed_one_is_kept() {
         let root = tempdir().expect("temporary directory");
+        let missing = UserPlaylistFile::new(root.path().join("missing.json"));
+        assert!(missing.load().expect("missing is empty").is_empty());
         let path = root.path().join("playlists.json");
         let bytes = br#"[{"title":"Mix","items":[{"title":"missing location"}]}]"#;
         fs::write(&path, bytes).expect("fixture");
@@ -292,16 +294,5 @@ mod tests {
         file.save(&playlists).expect("save");
         let restored: Value = serde_json::from_slice(&fs::read(path).expect("read")).expect("JSON");
         assert_eq!(restored, original);
-    }
-
-    #[test]
-    fn missing_file_is_an_empty_collection() {
-        let root = tempdir().expect("temporary directory");
-        assert!(
-            UserPlaylistFile::new(root.path().join("missing.json"))
-                .load()
-                .expect("missing file")
-                .is_empty()
-        );
     }
 }

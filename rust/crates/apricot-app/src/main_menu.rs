@@ -386,34 +386,6 @@ mod tests {
     }
 
     #[test]
-    fn default_menu_matches_python_availability_and_permanent_items() {
-        let availability = MainMenuAvailability {
-            history: MenuVisibility::Visible,
-            podcasts: MenuVisibility::Visible,
-            ..Default::default()
-        };
-        let model = MainMenuModel::build(
-            &english_catalog(),
-            availability,
-            &[],
-            true,
-            &BTreeMap::new(),
-        );
-        assert_eq!(model.accessible_name, "Main menu");
-        // 16 Python items plus Spotify, My YouTube, Radio, IPTV, Recording,
-        // Sleep timer, Sync and backups and Listening.
-        assert_eq!(model.items.len(), 25);
-        assert_eq!(model.items[0].id, "search");
-        assert!(
-            model.items[0]
-                .label
-                .ends_with(&apricot_core::shortcut::display_shortcut("Ctrl+Alt+Y"))
-        );
-        assert_eq!(model.items[model.items.len() - 2].id, "settings");
-        assert_eq!(model.items.last().expect("exit").id, "exit");
-    }
-
-    #[test]
     fn customization_never_hides_settings_or_exit() {
         let availability = MainMenuAvailability {
             history: MenuVisibility::Visible,

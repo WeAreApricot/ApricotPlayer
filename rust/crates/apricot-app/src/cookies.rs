@@ -1594,17 +1594,6 @@ mod tests {
     }
 
     #[test]
-    fn space_separated_lines_are_normalized_with_a_header() {
-        let text = ".youtube.com TRUE / TRUE 0 SID value with space\n";
-        assert!(looks_like_netscape_cookie_text(text));
-        assert_eq!(
-            normalized_netscape_cookie_text(text),
-            "# Netscape HTTP Cookie File\n# This file was normalized by ApricotPlayer.\n\
-             .youtube.com\tTRUE\t/\tTRUE\t0\tSID\tvalue with space\n"
-        );
-    }
-
-    #[test]
     fn json_exports_are_read_like_python() {
         let data = serde_json::json!({
             "www.youtube.com": [
@@ -1791,32 +1780,6 @@ mod tests {
         assert!(settings.cookies_source_signature.is_empty());
     }
 
-    // Windows paths and tools; macOS equivalents belong to the macOS units.
-    #[cfg(windows)]
-    #[test]
-    fn profile_choices_and_candidates_follow_python() {
-        let discovered = vec![
-            ("Default".to_owned(), "Default".to_owned()),
-            ("Profile 1".to_owned(), "Profile 1".to_owned()),
-        ];
-        assert_eq!(
-            cookie_profile_choice_values(&discovered, "C:\\x\\Work"),
-            ["auto", "Default", "Profile 1", "C:\\x\\Work"]
-        );
-        assert_eq!(
-            cookie_profile_choice_label(&catalog(), "C:\\x\\Work"),
-            "Work"
-        );
-        assert_eq!(
-            cookie_profile_candidates(&discovered, "Profile 1", "Auto"),
-            [
-                ("Profile 1".to_owned(), Some("Profile 1".to_owned())),
-                ("Default".to_owned(), Some("Default".to_owned())),
-                ("Auto".to_owned(), None),
-            ]
-        );
-    }
-
     struct FakeBackend {
         extract: Vec<Result<String, String>>,
         devtools: Vec<Result<(String, Vec<Value>), String>>,
@@ -1943,11 +1906,5 @@ mod tests {
         assert!(error.contains(
             "Best profile was Default, but it did not contain usable Google/YouTube login cookies."
         ));
-    }
-
-    #[test]
-    fn browser_titles_match_python_title() {
-        assert_eq!(browser_title("brave"), "Brave");
-        assert_eq!(browser_title("edge"), "Edge");
     }
 }

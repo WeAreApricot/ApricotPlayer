@@ -306,23 +306,14 @@ mod tests {
     }
 
     #[test]
-    fn malformed_new_item_blocks_loading_without_rewriting() {
+    fn a_missing_file_is_empty_and_a_malformed_one_is_kept() {
         let root = tempdir().expect("temporary directory");
+        let missing = SubscriptionFile::new(root.path().join("missing.json"));
+        assert!(missing.load().expect("missing is empty").is_empty());
         let path = root.path().join("subscriptions.json");
         let bytes = br#"[{"title":"Channel","url":"https://www.youtube.com/@channel","last_new_items":[{"title":"missing URL"}]}]"#;
         fs::write(&path, bytes).expect("fixture");
         assert!(SubscriptionFile::new(&path).load().is_err());
         assert_eq!(fs::read(path).expect("preserved"), bytes);
-    }
-
-    #[test]
-    fn missing_file_is_an_empty_collection() {
-        let root = tempdir().expect("temporary directory");
-        assert!(
-            SubscriptionFile::new(root.path().join("missing.json"))
-                .load()
-                .expect("missing is empty")
-                .is_empty()
-        );
     }
 }

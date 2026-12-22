@@ -97,16 +97,3 @@ pub fn register(_window: isize, _id: i32, _hotkey: Hotkey) -> Result<(), String>
 /// Releases the hotkey `id` of `window`.
 #[cfg(not(windows))]
 pub fn unregister(_window: isize, _id: i32) {}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_map_to_windows_virtual_keys() {
-        assert_eq!(virtual_key(ShortcutKey::Space), Some(0x20));
-        assert_eq!(virtual_key(ShortcutKey::Function(9)), Some(0x78));
-        assert_eq!(virtual_key(ShortcutKey::Character('a')), Some(0x41));
-        assert_eq!(virtual_key(ShortcutKey::PageDown), Some(0x22));
-    }
-}

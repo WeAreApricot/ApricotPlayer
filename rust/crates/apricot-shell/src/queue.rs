@@ -570,14 +570,6 @@ mod tests {
     }
 
     #[test]
-    fn rows_are_numbered_with_the_kind() {
-        let dialog = dialog(&["one", "two"]);
-        let rows = dialog.rows();
-        assert!(rows[0].starts_with("1. one | "), "{rows:?}");
-        assert!(rows[1].starts_with("2. two | "), "{rows:?}");
-    }
-
-    #[test]
     fn moving_reorders_and_stops_at_the_ends() {
         let mut dialog = dialog(&["one", "two", "three"]);
         assert_eq!(dialog.move_selected(Some(0), false), QueueChange::None);

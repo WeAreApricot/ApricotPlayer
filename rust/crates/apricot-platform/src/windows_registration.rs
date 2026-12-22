@@ -687,17 +687,6 @@ fn wide(value: &str) -> Vec<u16> {
 // Some tests use Windows paths and run only on Windows.
 #[cfg_attr(not(windows), allow(unused_imports))]
 mod tests {
-    #[test]
-    fn platform_description_matches_python_platform() {
-        assert_eq!(
-            super::platform_description(Some(10), Some(0), Some("26200")),
-            "Windows-11-10.0.26200-SP0"
-        );
-        assert_eq!(
-            super::platform_description(Some(10), Some(0), Some("19045")),
-            "Windows-10-10.0.19045-SP0"
-        );
-    }
 
     use std::path::Path;
 

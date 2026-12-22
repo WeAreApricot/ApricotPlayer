@@ -274,12 +274,6 @@ mod tests {
     }
 
     #[test]
-    fn jaws_client_is_absent_or_resolved_without_panicking() {
-        // Only a registered ProgID yields a client; nothing is spoken here.
-        let _ = unsafe { super::JawsClient::load() };
-    }
-
-    #[test]
     fn nvda_libraries_are_loaded_only_from_absolute_candidates() {
         let candidates = nvda_client_candidates();
         assert!(!candidates.is_empty());

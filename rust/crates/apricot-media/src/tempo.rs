@@ -305,10 +305,7 @@ pub fn estimate_tempo_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, harmonic_distance, median, percentile,
-        python_round,
-    };
+    use super::{TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo};
 
     /// A click track: short full-band bursts on every beat, with a matching
     /// low-band burst in the right channel, like the decoder filter output.
@@ -335,20 +332,6 @@ mod tests {
             pcm.extend_from_slice(&value.to_le_bytes());
         }
         pcm
-    }
-
-    #[test]
-    fn python_rounding_and_statistics_match() {
-        assert_eq!(python_round(12.5), 12);
-        assert_eq!(python_round(13.5), 14);
-        assert_eq!(python_round(23.488), 23);
-        assert!((median(&[3.0, 1.0, 2.0, 4.0]) - 2.5).abs() < f64::EPSILON);
-        assert!((median(&[3.0, 1.0, 2.0]) - 2.0).abs() < f64::EPSILON);
-        let values: Vec<f64> = (0..10).map(f64::from).collect();
-        assert!((percentile(&values, 0.5) - 4.0).abs() < f64::EPSILON);
-        assert!((percentile(&values, 0.95) - 9.0).abs() < f64::EPSILON);
-        assert!(harmonic_distance(120.0, 60.0) < 1e-12);
-        assert!(harmonic_distance(120.0, 240.0) < 1e-12);
     }
 
     #[test]

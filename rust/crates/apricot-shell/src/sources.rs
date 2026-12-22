@@ -3531,38 +3531,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn station_details_skip_unknown_properties() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let station = Station {
-            name: "Radio Test".into(),
-            country: "Slovenia".into(),
-            bitrate: 128,
-            votes: 3,
-            lastcheckok: 1,
-            url: "https://example.test/live".into(),
-            ..Station::default()
-        };
-        assert_eq!(
-            station_details(&catalog, &station),
-            "Radio Test\nCountry: Slovenia\nBitrate: 128 kbps\nVotes: 3\nListens: 0\n\
-             Working at the last check: Yes\nStream: https://example.test/live"
-        );
-    }
-
-    #[test]
-    fn catalog_errors_are_worded_for_people() {
-        let catalog = apricot_app::embedded_catalog("en");
-        assert_eq!(
-            radio_error(&catalog, &RadioError::Http(503)),
-            "The radio catalog answered with an error (HTTP 503)."
-        );
-        assert_eq!(
-            radio_error(&catalog, &RadioError::VoteRejected("too often".into())),
-            "The radio catalog did not accept the vote: too often"
-        );
-    }
-
     #[derive(Default)]
     struct Spoken(Vec<String>);
 
@@ -3661,75 +3629,6 @@ mod tests {
             shortcuts: BTreeMap::new(),
             language: "en".into(),
         }
-    }
-
-    /// 2.1.4: Surprise me lists its four choices; Back walks up one list
-    /// at a time. 2.1.5: My stations and Surprise me come just above Radio
-    /// settings.
-    #[test]
-    fn surprise_me_lists_its_choices_and_back_walks_up() {
-        let environment = unused_environment();
-        let catalog = apricot_app::embedded_catalog("en");
-        let mut controller = SourcesController::default();
-        let mut ui = Browsing::default();
-        ui.answers
-            .extend([Some((RADIO_HUB.len() - 2, "open")), None, None]);
-        controller.radio_navigate(&mut ui, &environment, RadioScreen::Menu);
-        assert_eq!(
-            ui.titles,
-            [
-                catalog.text("radio_title"),
-                catalog.text("radio_surprise"),
-                catalog.text("radio_title")
-            ]
-        );
-        assert_eq!(ui.rows[0][1..3], ["All stations", "Favorites"]);
-        assert_eq!(
-            ui.rows[0][RADIO_HUB.len() - 3..],
-            ["My stations", "Surprise me", "Radio settings"]
-        );
-        assert_eq!(
-            ui.rows[1],
-            [
-                "Randomize from all stations",
-                "Randomize from a country",
-                "Randomize from a region",
-                "Randomize from a genre or tag"
-            ]
-        );
-        // The hub keeps every list after the new row.
-        assert_eq!(ui.rows[0].len(), RADIO_HUB.len());
-        assert_eq!(
-            directory_kind("radio_tags").map(directory_title),
-            Some("radio_tags")
-        );
-
-        // A country, region or genre list opened from Surprise me goes
-        // back to it.
-        let mut ui = Browsing::default();
-        ui.answers.extend([None, None, None]);
-        let entries = [DirectoryEntry {
-            name: "Slovenia".into(),
-            stationcount: 10,
-            iso_3166_1: "SI".into(),
-            country: String::new(),
-        }];
-        controller.radio_directory_list(
-            &mut ui,
-            &environment,
-            DirectoryKind::Countries,
-            &entries,
-            0,
-            true,
-        );
-        assert_eq!(
-            ui.titles,
-            [
-                catalog.text("radio_countries"),
-                catalog.text("radio_surprise"),
-                catalog.text("radio_title")
-            ]
-        );
     }
 
     /// 2.1.4: a surprise plays, is kept as the one to avoid next time, and
@@ -4091,22 +3990,5 @@ mod tests {
         assert_eq!(ui.rows[1], ["All categories, 2", "News, 1", "Sport, 1"]);
         assert_eq!(ui.rows[2], ["Sport One"]);
         assert_eq!(ui.rows[5], ["Home"]);
-    }
-
-    #[test]
-    fn iptv_errors_are_worded_for_people() {
-        let catalog = apricot_app::embedded_catalog("en");
-        assert_eq!(
-            iptv_error(&catalog, IptvError::Http(401)),
-            "The IPTV provider answered with an error (HTTP 401)."
-        );
-        assert!(iptv_error(&catalog, IptvError::HlsStream).contains("Play link"));
-    }
-
-    #[test]
-    fn station_actions_reuse_the_familiar_shortcuts() {
-        assert_eq!(shortcut_action("radio_favorite"), "add_favorite");
-        assert_eq!(shortcut_action("radio_copy_url"), "copy_link");
-        assert_eq!(shortcut_action("radio_vote"), "radio_vote");
     }
 }

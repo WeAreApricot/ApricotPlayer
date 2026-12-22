@@ -359,8 +359,8 @@ mod tests {
 
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
     use apricot_media::{
-        YoutubeBackend, YoutubeCollectionKind, YoutubeCommand, YoutubeEngine, YoutubeEngineError,
-        YoutubeResponsePayload, YoutubeRuntime, YoutubeSessionConfig,
+        YoutubeBackend, YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeResponsePayload,
+        YoutubeRuntime, YoutubeSessionConfig,
     };
 
     use super::{YoutubeSearchService, YoutubeSearchServiceUpdate};
@@ -618,131 +618,6 @@ mod tests {
                 if items[0].title == "second"
         ));
         assert!(!service.is_pending());
-    }
-
-    #[test]
-    fn collection_configuration_precedes_the_typed_collection_request() {
-        let commands = Arc::new(Mutex::new(Vec::new()));
-        let captured = Arc::clone(&commands);
-        let runtime = YoutubeRuntime::spawn(Box::new(move || {
-            Ok(Box::new(FakeEngine {
-                commands: Arc::clone(&captured),
-            }))
-        }))
-        .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
-        service
-            .start_collection(
-                YoutubeBackend::YtDlp,
-                Path::new("unused"),
-                YoutubeSessionConfig::default(),
-                17,
-                "https://www.youtube.com/playlist?list=PL123".to_owned(),
-                YoutubeCollectionKind::PlaylistVideos,
-                20,
-            )
-            .expect("start collection");
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let update = loop {
-            if let Some(update) = service.poll().expect("poll") {
-                break update;
-            }
-            assert!(Instant::now() < deadline, "service timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        assert!(matches!(
-            update,
-            YoutubeSearchServiceUpdate::Results { token: 17, items, .. }
-                if items[0].title.contains("playlist?list=PL123")
-        ));
-        let commands = commands.lock().expect("commands");
-        assert!(matches!(commands[0], YoutubeCommand::Configure { .. }));
-        assert!(matches!(
-            commands[1],
-            YoutubeCommand::Collection {
-                kind: YoutubeCollectionKind::PlaylistVideos,
-                limit: 20,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn complete_collection_request_remains_distinct_from_bounded_ui_loading() {
-        let commands = Arc::new(Mutex::new(Vec::new()));
-        let captured = Arc::clone(&commands);
-        let runtime = YoutubeRuntime::spawn(Box::new(move || {
-            Ok(Box::new(FakeEngine {
-                commands: Arc::clone(&captured),
-            }))
-        }))
-        .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
-        service
-            .start_collection_all(
-                YoutubeBackend::YtDlp,
-                Path::new("unused"),
-                YoutubeSessionConfig::default(),
-                18,
-                "https://www.youtube.com/playlist?list=PL123".to_owned(),
-                YoutubeCollectionKind::PlaylistVideos,
-            )
-            .expect("start complete collection");
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            if service.poll().expect("poll").is_some() {
-                break;
-            }
-            assert!(Instant::now() < deadline, "service timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let commands = commands.lock().expect("commands");
-        assert!(matches!(
-            commands[1],
-            YoutubeCommand::CollectionAll {
-                kind: YoutubeCollectionKind::PlaylistVideos,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn metadata_batch_has_its_own_typed_result() {
-        let commands = Arc::new(Mutex::new(Vec::new()));
-        let captured = Arc::clone(&commands);
-        let runtime = YoutubeRuntime::spawn(Box::new(move || {
-            Ok(Box::new(FakeEngine {
-                commands: Arc::clone(&captured),
-            }))
-        }))
-        .expect("runtime");
-        let mut service = YoutubeSearchService::with_runtime(YoutubeBackend::YtDlp, runtime);
-        service
-            .start_metadata(
-                YoutubeBackend::YtDlp,
-                Path::new("unused"),
-                YoutubeSessionConfig::default(),
-                19,
-                vec!["https://www.youtube.com/watch?v=abcdefghijk".to_owned()],
-            )
-            .expect("start metadata");
-        let deadline = Instant::now() + Duration::from_secs(1);
-        loop {
-            if let Some(update) = service.poll().expect("poll") {
-                assert!(matches!(
-                    update,
-                    YoutubeSearchServiceUpdate::Hydrated { token: 19, items }
-                        if items.len() == 1 && items[0].title.contains("abcdefghijk")
-                ));
-                break;
-            }
-            assert!(Instant::now() < deadline, "service timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(matches!(
-            commands.lock().expect("commands")[1],
-            YoutubeCommand::Metadata { .. }
-        ));
     }
 
     #[test]

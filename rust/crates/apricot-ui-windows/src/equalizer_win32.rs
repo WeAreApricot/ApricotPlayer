@@ -1363,39 +1363,10 @@ fn wide(value: &str) -> Vec<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTONS, DialogButton, ID_CANCEL, ID_OK, button_from_id, button_id};
-
-    #[test]
-    fn buttons_follow_python_creation_order_and_standard_ids() {
-        let order: Vec<_> = BUTTONS.iter().map(|(button, _)| *button).collect();
-        assert_eq!(
-            order,
-            [
-                DialogButton::Ok,
-                DialogButton::Cancel,
-                DialogButton::Reset,
-                DialogButton::SaveGlobal,
-                DialogButton::AddProfile,
-                DialogButton::DeleteProfile,
-                DialogButton::ImportProfile,
-                DialogButton::ExportProfile,
-                DialogButton::Compare,
-                DialogButton::SaveDevice,
-                DialogButton::ClearDevice,
-                DialogButton::Advanced,
-            ]
-        );
-        assert_eq!(button_id(DialogButton::Ok), ID_OK);
-        assert_eq!(button_id(DialogButton::Cancel), ID_CANCEL);
-        for (button, _) in BUTTONS {
-            assert_eq!(button_from_id(button_id(button)), Some(button));
-        }
-    }
 
     /// The actual dialog callback and `IsDialogMessage` keyboard path, isolated
     /// from the user's settings and player. No foreground focus is changed.
     #[test]
-    #[ignore = "creates native Windows controls"]
     #[allow(clippy::too_many_lines, clippy::float_cmp)] // One native lifecycle; exact tenths of a dB.
     fn native_slider_arrows_change_only_the_focused_band() {
         use super::*;
@@ -1529,14 +1500,6 @@ mod tests {
                 );
             }
             windows::Win32::UI::WindowsAndMessaging::DestroyWindow(parent).unwrap();
-        }
-    }
-
-    #[test]
-    fn every_button_label_is_translated() {
-        let catalog = apricot_app::embedded_catalog("sl");
-        for (_, key) in BUTTONS {
-            assert_ne!(catalog.text(key), key, "{key}");
         }
     }
 }

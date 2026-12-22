@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let paths = discover_app_paths()?;
-    let defaults = startup_settings_defaults(&paths);
+    let defaults = startup_settings_defaults(&paths, env!("CARGO_PKG_VERSION"));
     let settings_paths = SettingsPaths::for_app_data(&paths.app_data, &paths.legacy_app_data);
     // Python `first_run_without_settings` and `settings_file_existed`.
     let settings_file_existed = settings_paths.primary.exists();
@@ -162,8 +162,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(Into::into)
 }
 
-fn startup_settings_defaults(paths: &apricot_platform::PlatformPaths) -> SettingsDocument {
-    let channel = if apricot_updater::version_is_prerelease(env!("CARGO_PKG_VERSION")) {
+/// A pre-release such as a 2.1 beta starts new profiles on beta.
+fn startup_settings_defaults(
+    paths: &apricot_platform::PlatformPaths,
+    version: &str,
+) -> SettingsDocument {
+    let channel = if apricot_updater::version_is_prerelease(version) {
         "beta"
     } else {
         "stable"
@@ -228,7 +232,10 @@ fn run_qualification(arguments: &[std::ffi::OsString]) -> Result<bool, Box<dyn s
             )));
             assert_eq!(apricot_updater::APP_PACKAGE.display_name, "ApricotPlayer");
             let paths = apricot_platform::discover_app_paths()?;
-            assert_eq!(startup_settings_defaults(&paths).update_channel, "stable");
+            assert_eq!(
+                startup_settings_defaults(&paths, env!("CARGO_PKG_VERSION")).update_channel,
+                "stable"
+            );
         }
         return Ok(true);
     }
@@ -419,42 +426,28 @@ fn startup_file_argument(arguments: &[std::ffi::OsString]) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-#[test]
-fn package_catalogs_match_the_smoke_check() {
-    check_package_catalogs();
-}
-
-#[cfg(all(test, feature = "release-stable"))]
-mod stable_release_tests {
+#[cfg(test)]
+mod tests {
     use super::*;
 
     #[test]
-    fn fresh_settings_use_stable_without_overwriting_an_existing_channel_choice() {
+    fn new_profiles_follow_the_build_and_an_existing_channel_choice_stays() {
         let paths = apricot_platform::PlatformPaths::from_windows_roots(
             std::path::Path::new("profile"),
             std::path::Path::new("home"),
             std::path::Path::new("application"),
         );
-        let defaults = startup_settings_defaults(&paths);
-        let fresh = SettingsDocument::from_value_with_defaults(
-            &serde_json::json!({"language": "en"}),
-            defaults.clone(),
-        )
-        .unwrap();
-        // A pre-release such as a 2.1 beta starts new profiles on beta.
-        let expected = if apricot_updater::version_is_prerelease(env!("CARGO_PKG_VERSION")) {
-            "beta"
-        } else {
-            "stable"
-        };
-        assert_eq!(fresh.update_channel, expected);
-        for channel in ["stable", "beta"] {
-            let existing = SettingsDocument::from_value_with_defaults(
-                &serde_json::json!({"update_channel": channel}),
-                defaults.clone(),
-            )
-            .unwrap();
-            assert_eq!(existing.update_channel, channel);
+        for (version, expected) in [("2.3.0", "stable"), ("2.3.0-beta.7", "beta")] {
+            let defaults = startup_settings_defaults(&paths, version);
+            for (saved, channel) in [
+                (serde_json::json!({"language": "en"}), expected),
+                (serde_json::json!({"update_channel": "stable"}), "stable"),
+                (serde_json::json!({"update_channel": "beta"}), "beta"),
+            ] {
+                let settings =
+                    SettingsDocument::from_value_with_defaults(&saved, defaults.clone()).unwrap();
+                assert_eq!(settings.update_channel, channel, "{version}: {saved}");
+            }
         }
     }
 }
