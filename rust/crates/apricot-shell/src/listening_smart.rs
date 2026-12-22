@@ -7,7 +7,9 @@ use apricot_core::{
     MediaItem, MediaSource, SongFacts, SongOrder, SpotifyRef, TranslationCatalog,
     spotify::SpotifyEntityKind,
 };
-use apricot_platform::{SectionTempos, agreed_tempo, analyze_local_sections, other_tempo};
+use apricot_platform::{
+    SectionTempos, SongTempo, agreed_tempo, analyze_local_sections, other_tempo, sorting_tempo,
+};
 use apricot_spotify::{Found, LibrarySong, SpotifyService, SpotifyTrack};
 use apricot_storage::{JsonFileError, TempoCorrectionFile, TempoCorrections};
 use std::{
@@ -103,7 +105,7 @@ pub(crate) struct SmartRows {
     /// `false` when something from Spotify is missing.
     pub complete: bool,
     /// The tempos of the songs, by identity, when they are sorted by them.
-    pub tempos: HashMap<String, f64>,
+    pub tempos: HashMap<String, SongTempo>,
 }
 
 impl SmartRows {
@@ -120,7 +122,7 @@ impl SmartRows {
     }
 
     /// The tempo the row of `item` tells.
-    pub fn tempo(&self, item: &MediaItem) -> Option<f64> {
+    pub fn tempo(&self, item: &MediaItem) -> Option<SongTempo> {
         self.tempos.get(&listening::identity(item)?).copied()
     }
 
@@ -143,7 +145,7 @@ impl SmartRows {
         else {
             return Ok(None);
         };
-        let now = self.tempo(item);
+        let now = self.tempo(item).map(|tempo| tempo.bpm);
         let tempo = if let Some(uri) = song_uri(item) {
             match spotify {
                 Some(spotify) => spotify.correct_tempo(&uri, now)?,
@@ -162,7 +164,7 @@ impl SmartRows {
         let Some(tempo) = tempo else {
             return Ok(None);
         };
-        self.tempos.insert(key.clone(), tempo);
+        self.tempos.insert(key.clone(), SongTempo::sure(tempo));
         self.arrange(order, &HashMap::new());
         let is_song = |item: &MediaItem| listening::identity(item).as_ref() == Some(&key);
         let row = self.items.iter().position(is_song);
@@ -192,7 +194,7 @@ impl SmartRows {
                 .and_then(|album| album.as_str())
                 .unwrap_or_default(),
             added: *added,
-            tempo: *tempo,
+            tempo: tempo.map(|tempo| tempo.bpm),
             seconds: item.duration_seconds,
         });
         self.items = songs.into_iter().map(|(item, ..)| item).collect();
@@ -212,7 +214,7 @@ pub(crate) fn has_spotify_songs(items: &[MediaItem]) -> bool {
 /// title, artists, length and "liked". A list sorted by tempo names it.
 pub(crate) fn row_label(
     item: &MediaItem,
-    tempo: Option<f64>,
+    tempo: Option<SongTempo>,
     liked: &HashSet<String>,
     catalog: &TranslationCatalog,
 ) -> String {
@@ -228,7 +230,8 @@ pub(crate) fn row_label(
         ));
     }
     if let Some(tempo) = tempo {
-        parts.push(format!("{tempo:.0} BPM"));
+        let text = apricot_app::spotify::tempo_text(catalog, tempo.bpm, tempo.about);
+        parts.push(text);
     }
     if uri.is_some_and(|uri| liked.contains(&uri)) {
         parts.push(catalog.text("spotify_liked").to_owned());
@@ -454,7 +457,7 @@ fn file_tempos(
     ffmpeg: &Path,
     progress: &AtomicUsize,
     cancel: &AtomicBool,
-) -> HashMap<String, f64> {
+) -> HashMap<String, SongTempo> {
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let found = Mutex::new(HashMap::new());
     thread::scope(|scope| {
@@ -469,7 +472,7 @@ fn file_tempos(
                         found
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
-                            .insert(key, tempo);
+                            .insert(key, SongTempo::sure(tempo));
                     }
                     let done = done.fetch_add(1, Ordering::AcqRel) + 1;
                     progress.store(done * 100 / items.len(), Ordering::Release);
@@ -498,9 +501,9 @@ pub(crate) fn use_chosen_tempos(items: &mut [MediaItem], chosen: &TempoCorrectio
     }
 }
 
-/// One tempo for each song that has a clear one. What the user chose or
-/// measured in the player counts alone; everything else is measured in three
-/// sections.
+/// One tempo for each song. What the user chose or measured in the player
+/// counts alone; everything else is measured in three sections. A Spotify
+/// song without a clear tempo has about the one Spotify names.
 fn tempos(
     rows: &mut SmartRows,
     chosen: &TempoCorrections,
@@ -516,7 +519,7 @@ fn tempos(
         let measured = listening::known_tempo(item, true);
         match (measured, listening::identity(item)) {
             (Some(tempo), Some(key)) if chosen_tempo(item, chosen).is_none() => {
-                rows.tempos.insert(key, tempo);
+                rows.tempos.insert(key, SongTempo::sure(tempo));
             }
             _ => unsure.push(item),
         }
@@ -531,15 +534,8 @@ fn tempos(
         rows.complete &= named.complete;
         let sections = library.sections(&uris, cancel);
         for (uri, key) in &songs {
-            let named = named.found.get(uri).copied();
-            let tempo = match &sections {
-                Some(sections) => sections
-                    .found
-                    .get(uri)
-                    .and_then(|sections| agreed_tempo(sections, named)),
-                None => named,
-            };
-            if let Some(tempo) = tempo {
+            let sections = sections.as_ref().and_then(|known| known.found.get(uri));
+            if let Some(tempo) = sorting_tempo(sections, named.found.get(uri).copied()) {
                 rows.tempos.insert(key.clone(), tempo);
             }
         }
@@ -555,13 +551,13 @@ fn tempos(
                 listening::known_tempo(item, false),
                 listening::identity(item),
             ) {
-                rows.tempos.insert(key, tempo);
+                rows.tempos.insert(key, SongTempo::sure(tempo));
             }
         }
     }
     for item in &rows.items {
         if let (Some(tempo), Some(key)) = (chosen_tempo(item, chosen), listening::identity(item)) {
-            rows.tempos.insert(key, tempo);
+            rows.tempos.insert(key, SongTempo::sure(tempo));
         }
     }
 }
@@ -904,6 +900,48 @@ mod tests {
             row_label(&video, None, &rows.liked, &catalog),
             "Song 1, Band"
         );
+    }
+
+    #[test]
+    fn a_song_without_a_clear_tempo_has_about_the_one_spotify_names() {
+        // Song 1 is measured, song 2 has no preview, the sections of song 3
+        // do not agree, and nobody knows a tempo of song 5.
+        let library = Fake {
+            measured: Some(HashMap::from([
+                (uri(1), [Some(170.0); 3]),
+                (uri(3), [Some(60.0), Some(100.0), Some(80.0)]),
+            ])),
+            ..Fake::default()
+        };
+        let items = [1, 5, 2, 3].map(|n| track(n).media_item()).into();
+        let mut rows = sort(
+            SmartRows::own(items, None),
+            SongOrder::SlowestFirst,
+            &TempoCorrections::new(),
+            Some(&library),
+            None,
+            &AtomicUsize::new(0),
+            &AtomicBool::new(false),
+        );
+        let catalog = apricot_app::embedded_catalog("en");
+        let labels = |rows: &SmartRows| -> Vec<_> {
+            let label = |item| row_label(item, rows.tempo(item), &rows.liked, &catalog);
+            rows.items.iter().map(label).collect()
+        };
+        assert_eq!(
+            labels(&rows),
+            [
+                "Song 3, Band, 5:55, about 128 BPM",
+                "Song 2, Band, 5:55, about 150 BPM",
+                "Song 1, Band, 5:55, 170 BPM",
+                "Song 5, Band, 5:55",
+            ]
+        );
+        // The tempo the user chooses is no longer about.
+        let key = listening::identity(&rows.items[1]).unwrap();
+        rows.tempos.insert(key, SongTempo::sure(75.0));
+        rows.arrange(SongOrder::SlowestFirst, &HashMap::new());
+        assert_eq!(labels(&rows)[0], "Song 2, Band, 5:55, 75 BPM");
     }
 
     #[test]

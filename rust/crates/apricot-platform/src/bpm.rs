@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use apricot_media::tempo::{SectionTempos, agreed_tempo, other_tempo};
+pub use apricot_media::tempo::{
+    SectionTempos, SongTempo, agreed_tempo, other_tempo, sorting_tempo,
+};
 use apricot_media::tempo::{
     TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempo_from_pcm16_stereo,
     section_tempos_from_pcm16_stereo,

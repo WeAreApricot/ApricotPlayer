@@ -93,6 +93,7 @@ impl MenuPin {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         }
     }
 }

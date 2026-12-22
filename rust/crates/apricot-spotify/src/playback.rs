@@ -2561,6 +2561,7 @@ mod tests {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         };
         crate::catalog::remember_shown_songs(context, &[row("b", "2"), row("a", "1")]);
         let request = format!("{:?}", load());
@@ -2589,6 +2590,7 @@ mod tests {
             format: String::new(),
             added: None,
             bpm: None,
+            about_bpm: false,
         };
         let mut item = SpotifyTrack {
             uri: "spotify:track:second".into(),

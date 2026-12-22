@@ -1930,6 +1930,7 @@ fn section_row(section: &apricot_spotify::catalog::Section) -> CatalogItem {
         format: String::new(),
         added: None,
         bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -3593,6 +3594,7 @@ pub(super) unsafe fn edited(
                 format: String::new(),
                 added: None,
                 bpm: None,
+                about_bpm: false,
             };
             if let Some(playlists) = &mut state.spotify_browse.playlists {
                 playlists.insert(0, created.clone());
