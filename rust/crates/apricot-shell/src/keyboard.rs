@@ -178,7 +178,10 @@ const fn details_text_navigation_key(chord: ShortcutChord) -> bool {
             | ShortcutKey::End
             | ShortcutKey::PageUp
             | ShortcutKey::PageDown
-    ) || (chord.control && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
+    ) || (chord.control
+        && !chord.alt
+        && !chord.shift
+        && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
 }
 
 /// Windows `view_shortcut_scope`.
@@ -265,6 +268,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_details_field_keeps_copy_and_select_all_but_no_other_shortcuts() {
+        let mut shell = shell();
+        shell.view = View::Player;
+        for key in ["Ctrl+A", "Ctrl+C"] {
+            assert_eq!(
+                shell.route_key(
+                    ShortcutChord::parse(key).unwrap(),
+                    false,
+                    FocusKind::DetailsText
+                ),
+                KeyRoute::Unhandled,
+                "{key}"
+            );
+        }
+        assert_eq!(
+            shell.route_key(
+                ShortcutChord::parse("Ctrl+Alt+Shift+A").unwrap(),
+                false,
+                FocusKind::DetailsText
+            ),
+            KeyRoute::Run("spotify_add_to_playlist")
+        );
     }
 
     fn media(id: &str, source: apricot_core::MediaSource) -> apricot_core::MediaItem {

@@ -21,10 +21,10 @@ use windows::{
             Input::KeyboardAndMouse::{GetFocus, SetFocus},
             WindowsAndMessaging::{
                 CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
-                ES_AUTOHSCROLL, GetWindowTextLengthW, GetWindowTextW, KillTimer, LB_GETCURSEL,
-                LB_RESETCONTENT, LB_SETCURSEL, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW,
-                SetTimer, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD,
-                WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+                ES_AUTOHSCROLL, GetWindowTextLengthW, GetWindowTextW, IsChild, IsWindowVisible,
+                KillTimer, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, MoveWindow, SW_HIDE,
+                SW_SHOW, SendMessageW, SetTimer, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -2903,8 +2903,17 @@ unsafe fn rename_selected(window: HWND) {
     restore_focus(window);
 }
 
+/// After a dialog. In the player and outside the Spotify lists the control
+/// the dialog was opened from has focus again already and keeps it.
 unsafe fn restore_focus(window: HWND) {
     if let Some(state) = state(window) {
+        let focus = GetFocus();
+        if (state.view != MainView::SpotifyBrowse || super::focus_in_background_player(state))
+            && IsChild(window, focus).as_bool()
+            && IsWindowVisible(focus).as_bool()
+        {
+            return;
+        }
         let _ = SetFocus(Some(super::active_primary_control(state)));
     }
 }
@@ -2924,7 +2933,7 @@ unsafe fn add_to_playlist(window: HWND, uris: Vec<String>) {
     };
     let texts = super::spotify::catalog(state);
     let text = texts.text("spotify_loading").to_owned();
-    set_status(state, &text, false);
+    set_status(state, &text, true);
     let stamp = state.spotify.epochs_begin();
     state.spotify_browse.pending = Some((stamp, Pending::Playlists { uris }));
     service.load_catalog(stamp, CatalogRequest::EditablePlaylists);
@@ -2963,6 +2972,14 @@ pub(super) unsafe fn add_to_playlist_command(window: HWND) {
         set_status(state, &text, true);
         return;
     };
+    // An answer still to come, such as that of a like, is not lost.
+    if state.spotify_browse.pending.is_some() {
+        let text = super::spotify::catalog(state)
+            .text("spotify_loading")
+            .to_owned();
+        set_status(state, &text, true);
+        return;
+    }
     if state.view == MainView::SpotifyBrowse && !super::focus_in_background_player(state) {
         begin_selection(window, &song, None);
     } else {

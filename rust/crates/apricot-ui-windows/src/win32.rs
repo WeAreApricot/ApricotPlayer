@@ -14133,7 +14133,10 @@ fn details_text_navigation_key(chord: apricot_core::shortcut::ShortcutChord) -> 
             | ShortcutKey::End
             | ShortcutKey::PageUp
             | ShortcutKey::PageDown
-    ) || (chord.control && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
+    ) || (chord.control
+        && !chord.alt
+        && !chord.shift
+        && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
 }
 
 /// Python `player_back` on the player page: it first hides details, then
@@ -21700,7 +21703,15 @@ mod tests {
                 "{key}"
             );
         }
-        for key in ["Space", "C", "Escape", "F7", "Ctrl+L"] {
+        for key in [
+            "Space",
+            "C",
+            "Escape",
+            "F7",
+            "Ctrl+L",
+            "Ctrl+Alt+Shift+A",
+            "Ctrl+Shift+C",
+        ] {
             assert!(
                 !details_text_navigation_key(ShortcutChord::parse(key).unwrap()),
                 "{key}"
