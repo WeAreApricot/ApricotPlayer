@@ -234,6 +234,7 @@ const ACTION_CATEGORIES: &[(&str, &str)] = &[
     ("spotify_queue", "spotify"),
     ("spotify_devices", "spotify"),
     ("spotify_toggle_saved", "spotify"),
+    ("spotify_add_to_playlist", "spotify"),
     ("spotify_dislike", "spotify"),
     ("spotify_daily_mixes", "spotify"),
     ("spotify_radio", "spotify"),

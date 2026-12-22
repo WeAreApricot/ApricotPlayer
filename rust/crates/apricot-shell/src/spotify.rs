@@ -889,6 +889,10 @@ impl Shell {
                 self.spotify_toggle_saved(ui);
                 return true;
             }
+            "spotify_add_to_playlist" => {
+                self.spotify_add_to_playlist(ui);
+                return true;
+            }
             "spotify_dislike" => {
                 self.spotify_toggle_hidden(ui);
                 return true;

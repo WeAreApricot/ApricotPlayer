@@ -433,6 +433,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Ctrl+Alt+Shift+Q**: Open the Spotify queue.
 - **Ctrl+Alt+Shift+O**: Open Spotify Connect devices.
 - **Ctrl+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Ctrl+Alt+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Ctrl+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Ctrl+Alt+Shift+M**: Open Spotify Daily mixes.
 - **Ctrl+Alt+Shift+R**: Start Spotify radio from a supported item.
@@ -569,6 +570,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Command+Option+Shift+U**: Open the Spotify queue.
 - **Command+Option+Shift+O**: Open Spotify Connect devices.
 - **Command+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Command+Option+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Command+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Command+Option+Shift+M**: Open Spotify Daily mixes.
 - **Command+Option+Shift+R**: Start Spotify radio from a supported item.

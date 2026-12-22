@@ -246,8 +246,9 @@ mod tests {
                     && !apricot_core::action::SPOTIFY_PLAYER_ACTIONS.contains(&action.id.as_str())
             })
             .collect();
-        // 12 Spotify actions plus the four 2.1 subscription actions.
-        assert_eq!(spotify.len(), 16);
+        // 12 Spotify actions, the four 2.1 subscription actions and Add to
+        // Spotify playlist.
+        assert_eq!(spotify.len(), 17);
         for action in spotify {
             let chord = ShortcutChord::parse(action.default_shortcut()).unwrap();
             let global = action.scopes.contains(&ActionScope::Global);

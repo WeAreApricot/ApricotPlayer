@@ -14615,6 +14615,7 @@ unsafe fn activate_action(window: HWND, action_id: &str) {
         "spotify_unsubscribe_playlist" => spotify_browse::subscribe_selected(window, false),
         "spotify_check_subscriptions" => check_spotify_subscriptions(window),
         "spotify_toggle_saved" => spotify_browse::toggle_saved(window),
+        "spotify_add_to_playlist" => spotify_browse::add_to_playlist_command(window),
         "spotify_dislike" => spotify_browse::toggle_hidden(window),
         "spotify_daily_mixes" => spotify::show_daily_mixes(window),
         "spotify_radio" => spotify_browse::radio(window),

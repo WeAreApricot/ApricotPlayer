@@ -382,6 +382,18 @@ mod tests {
     }
 
     #[test]
+    fn a_spotify_song_is_added_to_a_playlist_from_lists_and_the_player() {
+        let chord = ShortcutChord::parse("Ctrl+Alt+Shift+A").unwrap();
+        for scope in [ActionScope::List, ActionScope::Player] {
+            let context = ShortcutContext::new(scope, false);
+            for resolve in [action_for_shortcut, focused_action_for_shortcut] {
+                let action = resolve(&BTreeMap::new(), chord, context).unwrap();
+                assert_eq!(action.id.as_str(), "spotify_add_to_playlist");
+            }
+        }
+    }
+
+    #[test]
     fn background_transport_works_in_menus_and_results() {
         for (key, expected) in [
             ("Ctrl+PageUp", "player_previous"),

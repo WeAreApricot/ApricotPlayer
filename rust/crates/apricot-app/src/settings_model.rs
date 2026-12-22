@@ -2323,10 +2323,12 @@ pub fn default_rate_options(
         .filter(|rate| (rate - 1000) % step == 0)
         .map(|rate| f64::from(rate) / 1000.0)
         .collect();
-    let place = rates.partition_point(|rate| *rate < current - 1e-9);
-    if rates.get(place).is_none_or(|rate| *rate > current + 1e-9) {
-        rates.insert(place, current);
-    }
+    let place = rates
+        .binary_search_by(|rate| rate.total_cmp(&current))
+        .unwrap_or_else(|place| {
+            rates.insert(place, current);
+            place
+        });
     // "1.0", as the player says it.
     let text = |rate: &f64| format!("{rate:?}");
     let value = text(&rates[place]);

@@ -13,6 +13,7 @@
 
 ## Spotify
 
+- Add to Spotify playlist now has a shortcut: Ctrl+Alt+Shift+A on Windows, Command+Option+Shift+A on Mac. It adds the selected, marked or playing song. You can change it with the other keyboard shortcuts in Settings.
 - Previous (Ctrl+PageUp) now goes back song by song to the start of a playlist or album. Before, it stopped after ten songs when you started playback in the middle.
 - When you go back and then forward again in a long playlist, no songs are left out.
 
