@@ -85,3 +85,6 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   ten. Tracks dropped from the end of the full next list are filled in again
   (`fill_up_again_from`); upstream left them out after going back and forward.
   The current index follows the previous song itself instead of counting down.
+  A song that cannot play does not return into the previous tracks (Previous
+  could never pass it), a changed playlist drops previous tracks that are out
+  of its order, and a song dropped by `add_to_queue` is filled in again.
