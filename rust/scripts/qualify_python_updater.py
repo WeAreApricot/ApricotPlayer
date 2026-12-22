@@ -64,7 +64,7 @@ def legacy_updater():
 def run_update(legacy, package: Path, target: Path, work: Path) -> subprocess.CompletedProcess:
     log = work / "updater.log"
     with package.open("rb") as handle:
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        digest = hashlib.sha256(handle.read()).hexdigest()
     script = legacy.write_portable_zip_update_script(
         str(package), str(target), str(target / "ApricotPlayer.exe"), 0, str(log),
         restart=False, expected_sha256=digest,

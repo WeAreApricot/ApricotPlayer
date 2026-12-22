@@ -15,7 +15,7 @@ Kadar uporabnik pove pravilo, ki naj velja tudi v prihodnje, ga zapiši sem in c
 
 ## Izdelek in prioritete
 
-ApricotPlayer je dostopen medijski predvajalnik in downloader za Windows in macOS. Od različice 2.0 je napisan v Rustu, z domačim vmesnikom na vsakem sistemu. Različica v Pythonu (`wx_main.py`, `apricot/`) je upokojena in služi le za primerjavo vedenja. Novih funkcij vanjo ne dodajaj.
+ApricotPlayer je dostopen medijski predvajalnik in downloader za Windows in macOS. Od različice 2.0 je napisan v Rustu, z domačim vmesnikom na vsakem sistemu. Upokojena različica v Pythonu je odstranjena iz repozitorija; za primerjavo vedenja je v tagu `v1.0.21`.
 
 Prioritete po vrstnem redu:
 
@@ -61,8 +61,7 @@ Prioritete po vrstnem redu:
 - `rust/crates/apricot-app`, `apricot-core`, `apricot-storage`, `apricot-media`, `apricot-platform`, `apricot-playback`, `apricot-spotify`, `apricot-sync`, `apricot-updater`: logika, podatki, viri, predvajanje, računi in posodobitve.
 - `rust/crates/apricot-shell`: skupna lupina, ki jo uporablja Mac in deloma Windows. `apricot-ui-windows` in `apricot-ui-macos` sta domača vmesnika.
 - `rust/vendor/`: prilagojeni LibreSpot. Vsako spremembo opiši v pripadajoči datoteki `APRICOT-PATCH.md` ali `LISTENING-PATCH.md`.
-- `apricot/locales/`: prevodi, ki jih Rust vgradi v program. Zato te mape ne briši skupaj s Pythonom.
-- `apricot/__init__.py`: številka različice, ki mora biti enaka kot v `rust/Cargo.toml`.
+- `apricot/locales/`: prevodi, ki jih Rust vgradi v program.
 - `site/`: spletna stran in politika zasebnosti. `installer/ApricotPlayer.iss`: namestitveni program za Windows. Uskladi ju, kadar sprememba vpliva na podatke, povezave ali namestitev.
 - Kode za poskuse in enkratnih skript ne puščaj v repozitoriju, ko je delo končano.
 - `docs/DECISIONS.md` in `docs/BACKLOG.md`: trajne odločitve in potrjeno prihodnje delo. Drugi dokumenti so večinoma zgodovinski. Če se razlikujejo, veljajo trenutna koda, Git zgodovina, `CHANGELOG.md` in zadnje release notes.
@@ -119,7 +118,7 @@ git diff --check
 - Končano delo sam commitaj, pushaj na delovno vejo in odpri PR. Združitev, tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo ali novo verzijo.
 - PR-jev ne spremljaj in ne čakaj na komentarje ali preglede, ker projekt izdajajo samo uporabnik in njegovi agenti. Preveri le rezultat CI, kadar ga potrebuje izdaja, nato združi in nadaljuj.
 - Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
-- Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `apricot/__init__.py`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
+- Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
 - Ko uporabnik naroči izdajo, jo izpelji do konca: združitev, paketa, tag, objava z vsemi datotekami in preverjanje objavljenega. Vmes ne sprašuj znova.
 - CHANGELOG in release notes razdeli na Added, Changed in Fixed ter opiši, kaj uporabnik opazi. Stabilna izdaja povzame vse iz svojih bet.
 - Paketa zgradi iz združenega commita, ki ga objavljaš. Preveri kontrolne vsote, različico, commit in kanal.
