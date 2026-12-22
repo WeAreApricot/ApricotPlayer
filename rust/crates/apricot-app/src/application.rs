@@ -2320,6 +2320,14 @@ impl Application {
                 "spotify_shuffle".to_owned(),
                 shuffle.unwrap_or(false).into(),
             );
+            // Apricot's own list goes on after this song, not Spotify's
+            // recommendations.
+            if self.state.player_sequence.contains(&item) {
+                item.metadata
+                    .insert("spotify_own_list".to_owned(), true.into());
+            } else {
+                item.metadata.remove("spotify_own_list");
+            }
         }
         let generation = self.start_player_item_at(item, initial_position_seconds);
         if let Some(enabled) = shuffle {
@@ -5259,6 +5267,13 @@ mod tests {
         app.set_player_sequence_items(&items, &items[1]);
         app.start_player_item(items[1].clone());
         assert!(app.spotify_song_follows_own_list());
+        // Spotify gets the song alone: after it this list goes on.
+        for item in &items {
+            app.start_player_item_with_shuffle(item.clone(), Some(false));
+            let started = app.player_session().current_item().expect("item");
+            assert_eq!(started.metadata.get("spotify_own_list"), Some(&true.into()));
+        }
+        app.start_player_item(items[1].clone());
         for (delta, expected) in [(-1, 0), (1, 2)] {
             let PlayerNavigationOutcome::Item { item, .. } =
                 app.request_relative_player_item(delta)

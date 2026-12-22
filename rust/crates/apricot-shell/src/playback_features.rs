@@ -2272,8 +2272,7 @@ pub fn automatic_crossfade_due(app: &mut Application) -> bool {
             .enabled_toggles()
             .contains(&apricot_app::SessionToggle::Repeat)
         || session.current_item().is_none_or(|item| {
-            item.source == apricot_core::MediaSource::Spotify
-                || item.kind == apricot_core::MediaKind::Video
+            item.kind == apricot_core::MediaKind::Video
                 // Python plays a related video at the end instead of the next item.
                 || (app.settings().autoplay_related && item.youtube_video_id().is_some())
         })
@@ -2289,19 +2288,29 @@ pub fn automatic_crossfade_due(app: &mut Application) -> bool {
     {
         return false;
     }
-    let Some(duration) = session
-        .duration_seconds()
-        .filter(|duration| *duration > settings.transitions.crossfade_seconds)
-    else {
-        return false;
-    };
-    let remaining = duration - session.position_seconds();
-    if remaining <= 0.0 || remaining > settings.transitions.crossfade_seconds {
-        return false;
+    // Spotify fades its own songs into each other. Only after the last one it
+    // knows, whose end is still to be heard, does the next item start here.
+    let spotify =
+        |item: &apricot_core::MediaItem| item.source == apricot_core::MediaSource::Spotify;
+    let from_spotify = session.current_item().is_some_and(spotify);
+    if from_spotify {
+        if !apricot_playback::pcm_source::pcm_source().is_some_and(|source| source.ending()) {
+            return false;
+        }
+    } else {
+        let Some(duration) = session
+            .duration_seconds()
+            .filter(|duration| *duration > settings.transitions.crossfade_seconds)
+        else {
+            return false;
+        };
+        let remaining = duration - session.position_seconds();
+        if remaining <= 0.0 || remaining > settings.transitions.crossfade_seconds {
+            return false;
+        }
     }
     if app.prefetch_candidate().is_none_or(|item| {
-        item.kind == apricot_core::MediaKind::Video
-            || item.source == apricot_core::MediaSource::Spotify
+        item.kind == apricot_core::MediaKind::Video || (spotify(&item) && !from_spotify)
     }) {
         return false;
     }
@@ -2783,6 +2792,86 @@ mod form_tick_tests {
                 duration: Some(60.0),
             },
         ));
+    }
+
+    /// 2.3 beta 9: a Spotify song of a smart playlist is decoded ahead by the
+    /// crossfade; the next song starts then, and only when Autoplay next is on.
+    #[test]
+    fn an_own_list_goes_on_when_the_spotify_song_is_decoded_to_its_end() {
+        use apricot_playback::pcm_source::{
+            PcmGeneration, PcmSource, PcmSourceEvent, PcmStream, set_pcm_source,
+        };
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        #[derive(Default)]
+        struct Source(AtomicBool);
+        impl PcmSource for Source {
+            fn start(
+                &self,
+                _: &apricot_core::MediaItem,
+                _: u32,
+                _: bool,
+                _: bool,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            fn ending(&self) -> bool {
+                self.0.load(Ordering::SeqCst)
+            }
+            fn set_paused(&self, _: bool) {}
+            fn seek(&self, _: u32) {}
+            fn stop(&self) {}
+            fn take_generation(&self) -> Option<PcmGeneration> {
+                None
+            }
+            fn open(&self, _: u64) -> Option<Arc<dyn PcmStream>> {
+                None
+            }
+            fn poll_event(&self) -> Option<PcmSourceEvent> {
+                None
+            }
+            fn format(&self) -> (String, Option<f64>) {
+                (String::new(), None)
+            }
+        }
+        let mut shell = crate::tests::keyboard::shell();
+        let app = &mut shell.application;
+        let mut settings = AudioProcessingSettings::default();
+        settings.transitions.crossfade = true;
+        app.set_feature_settings(
+            "audio_processing_v1",
+            serde_json::to_value(settings).expect("settings"),
+        );
+        let song = |id: &str| {
+            let mut item = crate::player::local_file_item(std::path::Path::new(id));
+            item.source = apricot_core::MediaSource::Spotify;
+            item
+        };
+        let items = [song("/a"), song("/b")];
+        app.set_player_sequence_items(&items, &items[0]);
+        let generation = app.start_player_item(items[0].clone());
+        app.apply_playback_event(generation, apricot_playback::PlaybackEvent::Started);
+        app.apply_playback_event(
+            generation,
+            apricot_playback::PlaybackEvent::Position {
+                elapsed: 59.0,
+                duration: Some(60.0),
+            },
+        );
+        let source = Arc::new(Source::default());
+        set_pcm_source(Some(source.clone()));
+        app.set_player_toggle(apricot_app::SessionToggle::AutoplayNext, true);
+        let before = automatic_crossfade_due(app);
+        app.set_player_toggle(apricot_app::SessionToggle::AutoplayNext, false);
+        source.0.store(true, Ordering::SeqCst);
+        let off = automatic_crossfade_due(app);
+        app.set_player_toggle(apricot_app::SessionToggle::AutoplayNext, true);
+        let on = automatic_crossfade_due(app);
+        let again = automatic_crossfade_due(app);
+        set_pcm_source(None);
+        assert_eq!((before, off, on, again), (false, false, true, false));
     }
 
     #[test]

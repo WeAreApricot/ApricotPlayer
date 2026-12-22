@@ -298,6 +298,11 @@ struct Generation {
     written: AtomicU64,
     data: Mutex<(VecDeque<u8>, bool)>,
     cond: Condvar,
+    /// The decoder reached the end of the last song: what the ring still
+    /// holds is its last sound.
+    finished: AtomicBool,
+    /// The next song goes on in this stream, over that last sound.
+    continues: AtomicBool,
 }
 
 /// Bytes of s16le stereo 44.1 kHz per second.
@@ -312,7 +317,22 @@ impl Generation {
             written: AtomicU64::new(0),
             data: Mutex::new((VecDeque::with_capacity(RING_BYTES), false)),
             cond: Condvar::new(),
+            finished: AtomicBool::new(false),
+            continues: AtomicBool::new(false),
         })
+    }
+
+    /// Opens a finished stream again while its last sound still plays.
+    fn reopen(&self) -> bool {
+        let Ok(mut guard) = self.data.lock() else {
+            return false;
+        };
+        if guard.0.is_empty() || !guard.1 || !self.finished.swap(false, Ordering::SeqCst) {
+            return false;
+        }
+        guard.1 = false;
+        self.continues.store(true, Ordering::SeqCst);
+        true
     }
 
     fn is_closed(&self) -> bool {
@@ -464,6 +484,12 @@ pub struct Shared {
     /// The user chose another song and it has not started yet (review 5, B6).
     chosen_change: AtomicBool,
     track: Mutex<Option<SpotifyTrack>>,
+    /// The item Apricot started last, for a seek after its decoder ended.
+    item: Mutex<Option<MediaItem>>,
+    /// The user paused the last sound of a finished song.
+    ending_paused: AtomicBool,
+    /// The song that starts now goes on in the current stream.
+    continuing: AtomicBool,
     bitrate_kbps: u32,
     notify: Notify,
 }
@@ -550,8 +576,20 @@ impl Shared {
         if let Ok(current) = self.current.lock()
             && let Some((_, generation)) = current.as_ref()
         {
+            generation.finished.store(false, Ordering::SeqCst);
+            generation.continues.store(false, Ordering::SeqCst);
             generation.close();
         }
+    }
+
+    /// The stream whose song is decoded to its end, while it is current.
+    fn finished_generation(&self) -> Option<Arc<Generation>> {
+        let current = self.current.lock().ok()?;
+        let (_, generation) = current.as_ref()?;
+        generation
+            .finished
+            .load(Ordering::SeqCst)
+            .then(|| generation.clone())
     }
 
     fn push_event(&self, event: PcmSourceEvent) {
@@ -743,7 +781,10 @@ impl BridgeSink {
                         .lock()
                         .ok()
                         .and_then(|current| current.as_ref().map(|(_, g)| g.clone()))
-                        .filter(|generation| self.ended && !generation.is_closed());
+                        .filter(|generation| {
+                            let continues = generation.continues.swap(false, Ordering::SeqCst);
+                            (self.ended || continues) && !generation.is_closed()
+                        });
                     self.ended = false;
                     if let Some(generation) = continuing {
                         let options = self
@@ -871,6 +912,9 @@ impl SpotifyPlayback {
             loading: AtomicBool::new(false),
             chosen_change: AtomicBool::new(false),
             track: Mutex::default(),
+            item: Mutex::default(),
+            ending_paused: AtomicBool::new(false),
+            continuing: AtomicBool::new(false),
             bitrate_kbps,
             notify,
         });
@@ -931,6 +975,11 @@ impl SpotifyPlayback {
     /// Previous; `restarts` when the song played 3 s or more, so Connect
     /// only returns to its start and no other song is chosen (review 5, B6).
     pub fn previous(&self, restarts: bool) {
+        // Connect has already stopped after a song decoded to its end.
+        if restarts && self.shared.finished_generation().is_some() {
+            self.seek(0);
+            return;
+        }
         let revision = self.shared.manual_selection(false);
         if restarts {
             self.shared.chosen_change.store(false, Ordering::SeqCst);
@@ -1190,6 +1239,35 @@ impl SpotifyPlayback {
         }
     }
 
+    /// The song that has just been decoded to its end: the started item, or
+    /// the song of its list that Spotify reached since.
+    fn finished_item(&self) -> Option<MediaItem> {
+        let mut item = self.shared.item.lock().ok()?.clone()?;
+        let track = self.shared.track.lock().ok()?.clone();
+        if let Some(track) = track
+            && track.uri != item.id.0
+            && [
+                "spotify_context",
+                "spotify_artist_songs",
+                "spotify_collection",
+            ]
+            .iter()
+            .any(|key| item.metadata.contains_key(*key))
+        {
+            let reached = track.media_item();
+            // An album saved as an item is itself the list of its songs.
+            if item.metadata.remove("spotify_collection").is_some() {
+                item.metadata
+                    .entry("spotify_context".to_owned())
+                    .or_insert_with(|| item.id.0.clone().into());
+            }
+            item.id = reached.id;
+            item.url = reached.url;
+            item.metadata.remove("spotify_uid");
+        }
+        Some(item)
+    }
+
     pub fn set_premium(&self, premium: bool) {
         self.premium.store(premium, Ordering::SeqCst);
     }
@@ -1216,6 +1294,7 @@ impl SpotifyPlayback {
     pub async fn listen(shared: Arc<Shared>, mut events: PlayerEventChannel) {
         let mut paused = false;
         let mut request_id = None;
+        let mut ended_request = None;
         let mut availability = AvailabilityNotices::default();
         let mut event_request = None;
         let mut chosen = ChosenSong::default();
@@ -1268,6 +1347,9 @@ impl SpotifyPlayback {
                 _ => {}
             }
             match event {
+                PlayerEvent::EndOfTrack {
+                    play_request_id, ..
+                } => ended_request = Some(play_request_id),
                 PlayerEvent::TrackChanged { audio_item } => {
                     if let Ok(mut track) = shared.track.lock() {
                         *track = Some(SpotifyTrack::from_audio_item(&audio_item));
@@ -1324,6 +1406,10 @@ impl SpotifyPlayback {
                         && generation.request_id.load(Ordering::SeqCst) == play_request_id
                     {
                         log::info!("request {play_request_id} stopped; its generation ends");
+                        if ended_request == Some(play_request_id) {
+                            shared.ending_paused.store(false, Ordering::SeqCst);
+                            generation.finished.store(true, Ordering::SeqCst);
+                        }
                         generation.close();
                     }
                 }
@@ -1471,6 +1557,28 @@ fn load_request(
     }
 }
 
+/// The request of a new start. A song of Apricot's own list ends with
+/// itself: that list goes on, not Spotify's recommendations.
+fn start_request(
+    item: &MediaItem,
+    uri: String,
+    position_ms: u32,
+    paused: bool,
+    repeat_mode: RepeatMode,
+) -> (LoadRequest, bool) {
+    let (request, names_song) = load_request(item, uri, position_ms, paused, repeat_mode);
+    let own_list = item
+        .metadata
+        .get("spotify_own_list")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if own_list {
+        (request.without_autoplay(), names_song)
+    } else {
+        (request, names_song)
+    }
+}
+
 impl PcmSource for SpotifyPlayback {
     #[allow(
         clippy::cast_possible_truncation,
@@ -1506,6 +1614,7 @@ impl PcmSource for SpotifyPlayback {
         paused: bool,
         attach: bool,
     ) -> Result<(), String> {
+        let continuing = self.shared.continuing.swap(false, Ordering::SeqCst);
         if !self.premium.load(Ordering::SeqCst) {
             return Err("spotify_premium_required".to_owned());
         }
@@ -1556,9 +1665,14 @@ impl PcmSource for SpotifyPlayback {
         } else {
             RepeatMode::Off
         };
-        let (request, names_song) = load_request(item, uri, position_ms, paused, repeat_mode);
+        let (request, names_song) = start_request(item, uri, position_ms, paused, repeat_mode);
         let revision = self.shared.manual_selection(names_song);
-        self.shared.close_current();
+        if !continuing {
+            self.shared.close_current();
+        }
+        if let Ok(mut last) = self.shared.item.lock() {
+            *last = Some(item.clone());
+        }
         if let Ok(mut pending) = self.shared.pending.lock() {
             *pending = None;
         }
@@ -1572,7 +1686,36 @@ impl PcmSource for SpotifyPlayback {
         result
     }
 
+    fn ending(&self) -> bool {
+        self.shared.finished_generation().is_some_and(|generation| {
+            generation
+                .data
+                .lock()
+                .is_ok_and(|guard| guard.1 && !guard.0.is_empty())
+        })
+    }
+
+    fn continue_stream(&self) -> bool {
+        let continues = self
+            .shared
+            .finished_generation()
+            .is_some_and(|generation| generation.reopen());
+        if continues {
+            log::info!("the next song goes on in the current stream");
+            self.shared.continuing.store(true, Ordering::SeqCst);
+        }
+        continues
+    }
+
     fn set_paused(&self, paused: bool) {
+        // Connect has already stopped after the last song it knows, so it
+        // cannot pause the last sound, which still plays here.
+        if self.shared.finished_generation().is_some() {
+            self.shared.ending_paused.store(paused, Ordering::SeqCst);
+            self.shared.push_event(PcmSourceEvent::Paused(paused));
+            (self.shared.notify)();
+            return;
+        }
         // A song that still loads has no player state to pause until it
         // loads, which may take as long as Spotify's key limit; the sound
         // stops here at once. Its own Playing resumes it after a Play, and
@@ -1589,6 +1732,18 @@ impl PcmSource for SpotifyPlayback {
     }
 
     fn seek(&self, position_ms: u32) {
+        // Nor can it seek in a song that it has already stopped: the song
+        // loads again at that position.
+        if self.shared.finished_generation().is_some()
+            && let Some(item) = self.finished_item()
+        {
+            let paused = self.shared.ending_paused.load(Ordering::SeqCst);
+            if let Err(error) = self.start(&item, position_ms, paused, false) {
+                self.shared.push_event(PcmSourceEvent::Failed(error));
+                (self.shared.notify)();
+            }
+            return;
+        }
         self.with_spirc(|spirc| {
             let _ = spirc.set_position_ms(position_ms);
         });
@@ -1645,6 +1800,95 @@ mod tests {
 
     fn shared() -> Arc<Shared> {
         SpotifyPlayback::new(320, Arc::new(|| {})).1
+    }
+
+    /// The song that plays when its decoder reaches the end, with `ring`
+    /// bytes of it still to be heard.
+    async fn at_the_end(shared: &Arc<Shared>, ring: &[u8]) {
+        shared.open_generation(1, 0, Some(1000));
+        shared.current.lock().unwrap().clone().unwrap().1.push(ring);
+        let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+        let track_id =
+            librespot_core::SpotifyUri::from_uri("spotify:track:0000000000000000000001").unwrap();
+        sender
+            .send(PlayerEvent::EndOfTrack {
+                track_id: track_id.clone(),
+                play_request_id: 1,
+            })
+            .unwrap();
+        sender
+            .send(PlayerEvent::Stopped {
+                track_id,
+                play_request_id: 1,
+            })
+            .unwrap();
+        drop(sender);
+        SpotifyPlayback::listen(shared.clone(), events).await;
+    }
+
+    #[tokio::test]
+    async fn the_next_song_of_an_own_list_starts_over_the_last_sound() {
+        let (playback, shared) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        *shared.crossfade.lock().unwrap() = CrossfadeOptions {
+            bytes: 16,
+            manual: false,
+            equal_power: false,
+        };
+        assert!(!playback.ending());
+        at_the_end(&shared, &[1; 16]).await;
+        // Nothing pauses the player: the last sound plays on.
+        assert_eq!(playback.poll_event(), None);
+        assert!(playback.ending());
+        let (id, first) = shared.current.lock().unwrap().clone().unwrap();
+        let mut heard = [0_u8; 4];
+        let reader = Reader {
+            generation: first.clone(),
+            cancelled: AtomicBool::new(false),
+        };
+        assert_eq!(reader.read(&mut heard), 4);
+        assert!(playback.continue_stream());
+        assert!(!playback.ending());
+
+        let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+        let mut sink = SpotifyPlayback::sink(shared.clone(), Arc::new(Mutex::new(Some(events))));
+        sender
+            .send(PlayerEvent::Playing {
+                track_id: librespot_core::SpotifyUri::from_uri(
+                    "spotify:track:0000000000000000000002",
+                )
+                .unwrap(),
+                play_request_id: 2,
+                position_ms: 0,
+            })
+            .unwrap();
+        sink.fence();
+        let (current, generation) = shared.current.lock().unwrap().clone().unwrap();
+        assert_eq!(current, id, "the same stream goes on");
+        assert!(generation.crossfade.lock().unwrap().is_some());
+        assert!(matches!(
+            playback.poll_event(),
+            Some(PcmSourceEvent::Boundary { base_ms: 0, .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_last_sound_can_be_paused_and_ends_by_itself() {
+        let (playback, shared) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        at_the_end(&shared, &[1; 8]).await;
+        playback.set_paused(true);
+        assert_eq!(playback.poll_event(), Some(PcmSourceEvent::Paused(true)));
+        playback.set_paused(false);
+        assert_eq!(playback.poll_event(), Some(PcmSourceEvent::Paused(false)));
+        let generation = shared.current.lock().unwrap().clone().unwrap().1;
+        let reader = Reader {
+            generation,
+            cancelled: AtomicBool::new(false),
+        };
+        let mut heard = [0_u8; 16];
+        assert_eq!(reader.read(&mut heard), 8);
+        assert_eq!(reader.read(&mut heard), 0, "then mpv reports the end");
+        assert!(!playback.ending());
+        assert!(!playback.continue_stream());
     }
 
     #[test]

@@ -69,6 +69,17 @@ pub trait PcmSource: Send + Sync {
         paused: bool,
         attach: bool,
     ) -> Result<(), String>;
+    /// The item is decoded to its end and only its last sound still plays,
+    /// so the next item can start over it.
+    fn ending(&self) -> bool {
+        false
+    }
+    /// Keeps the stream of an ending item open: the item started next goes on
+    /// in it from a [`PcmSourceEvent::Boundary`], over the last sound of this
+    /// one. `false` when that sound is over or was cut off.
+    fn continue_stream(&self) -> bool {
+        false
+    }
     fn set_paused(&self, paused: bool);
     fn seek(&self, position_ms: u32);
     fn stop(&self);
