@@ -48,6 +48,9 @@ impl ApiError {
     }
 }
 
+/// Where Spotify keeps the previews of songs; they need no account.
+const PREVIEW_BASE: &str = "https://p.scdn.co/mp3-preview/";
+
 pub struct Api {
     http: reqwest::Client,
     cache_file: Option<PathBuf>,
@@ -142,6 +145,21 @@ impl Api {
             hashes: Mutex::new(None),
             refreshing: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// The short public preview of a song, an MP3 file.
+    pub async fn preview(&self, file: &str) -> Result<Vec<u8>, ApiError> {
+        let network = |error: reqwest::Error| ApiError::Network(error.to_string());
+        let answer = self
+            .http
+            .get(format!("{PREVIEW_BASE}{file}"))
+            .send()
+            .await
+            .map_err(network)?;
+        if !answer.status().is_success() {
+            return Err(ApiError::Status(answer.status().as_u16()));
+        }
+        Ok(answer.bytes().await.map_err(network)?.to_vec())
     }
 
     fn cached(&self) -> Option<HashCache> {

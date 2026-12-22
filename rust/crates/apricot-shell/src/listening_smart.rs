@@ -6,16 +6,26 @@ use apricot_app::listening::Rule;
 use apricot_core::{
     MediaItem, MediaSource, SpotifyRef, TranslationCatalog, spotify::SpotifyEntityKind,
 };
+use apricot_platform::SectionTempos;
 use apricot_spotify::{Found, LibrarySong, SpotifyService, SpotifyTrack};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, atomic::AtomicBool},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
 
 /// How long opening waits, so a playlist that is ready opens with one Enter.
 const AT_ONCE: Duration = Duration::from_millis(300);
+
+/// How far a tempo measured in a short section may be from the true one.
+const MEASURING_ERROR: f64 = 0.02;
+/// Faster tempos are beyond what is measured.
+const MEASURED_UP_TO: f64 = 215.0;
 
 /// What smart playlists read from Spotify.
 pub(crate) trait SpotifyLibrary: Send + Sync {
@@ -25,6 +35,13 @@ pub(crate) trait SpotifyLibrary: Send + Sync {
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, f64>>, String>;
+    /// The tempos of three sections of each song, or `None` when nothing can
+    /// be measured here. A song without a preview has no answer.
+    fn sections(
+        &self,
+        uris: &[String],
+        cancel: &AtomicBool,
+    ) -> Option<Found<HashMap<String, SectionTempos>>>;
     fn details(
         &self,
         uris: &[String],
@@ -33,26 +50,45 @@ pub(crate) trait SpotifyLibrary: Send + Sync {
     fn liked(&self, cancel: &AtomicBool) -> Result<Arc<HashSet<String>>, String>;
 }
 
-impl SpotifyLibrary for SpotifyService {
+/// The library of the connected account.
+pub(crate) struct AccountLibrary {
+    pub service: Arc<SpotifyService>,
+    pub ffmpeg: Option<PathBuf>,
+    /// How many percent of the songs are measured.
+    pub progress: Arc<AtomicUsize>,
+}
+
+impl SpotifyLibrary for AccountLibrary {
     fn songs(&self, cancel: &AtomicBool) -> Result<Found<Arc<Vec<LibrarySong>>>, String> {
-        self.library_songs(cancel)
+        self.service.library_songs(cancel)
     }
     fn tempos(
         &self,
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, f64>>, String> {
-        self.song_tempos(uris, cancel)
+        self.service.song_tempos(uris, cancel)
+    }
+    fn sections(
+        &self,
+        uris: &[String],
+        cancel: &AtomicBool,
+    ) -> Option<Found<HashMap<String, SectionTempos>>> {
+        let ffmpeg = self.ffmpeg.as_ref()?;
+        Some(
+            self.service
+                .measured_tempos(uris, ffmpeg, cancel, &self.progress),
+        )
     }
     fn details(
         &self,
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, SpotifyTrack>>, String> {
-        self.song_details(uris, cancel)
+        self.service.song_details(uris, cancel)
     }
     fn liked(&self, cancel: &AtomicBool) -> Result<Arc<HashSet<String>>, String> {
-        self.liked_uris(cancel)
+        self.service.liked_uris(cancel)
     }
 }
 
@@ -139,6 +175,38 @@ fn leave_context(items: &mut [MediaItem]) {
     }
 }
 
+/// The tempo Spotify names is often two or three times that of a slower song,
+/// so its songs stay only when at least two of three sections measured in the
+/// sound are in the range as well. A tempo the user measured counts alone.
+/// `false` when some songs could not be measured now.
+fn keep_measured(
+    items: &mut Vec<MediaItem>,
+    low: f64,
+    high: f64,
+    library: &dyn SpotifyLibrary,
+    cancel: &AtomicBool,
+) -> bool {
+    let unsure =
+        |item: &MediaItem| song_uri(item).filter(|_| !item.metadata.contains_key("apricot_bpm"));
+    let uris: Vec<_> = items.iter().filter_map(unsure).collect();
+    if uris.is_empty() {
+        return true;
+    }
+    let Some(sections) = library.sections(&uris, cancel) else {
+        return true;
+    };
+    let range = low * (1.0 - MEASURING_ERROR)..=high * (1.0 + MEASURING_ERROR);
+    items.retain(|item| {
+        unsure(item).is_none_or(|uri| {
+            sections.found.get(&uri).is_some_and(|tempos| {
+                let inside = tempos.iter().flatten();
+                inside.filter(|tempo| range.contains(tempo)).count() >= 2
+            })
+        })
+    });
+    sections.complete
+}
+
 /// The songs `rule` chooses from `items` and the Spotify library.
 pub(crate) fn select(
     rule: &Rule,
@@ -200,6 +268,11 @@ pub(crate) fn select(
         }
     }
     let mut items = rule.select(items, now);
+    if let Rule::Tempo(low, high) = *rule
+        && low <= MEASURED_UP_TO
+    {
+        complete &= keep_measured(&mut items, low, high, library, cancel);
+    }
     let untitled: Vec<_> = items
         .iter()
         .filter(|item| item.title.is_empty())
@@ -243,6 +316,8 @@ pub(crate) fn select(
 pub(crate) struct SmartLists {
     names: Vec<String>,
     jobs: HashMap<usize, Job<SmartRows>>,
+    /// How many percent of a list are measured.
+    progress: HashMap<usize, Arc<AtomicUsize>>,
     loading: String,
     failed: String,
 }
@@ -252,6 +327,7 @@ impl SmartLists {
         Self {
             names: Vec::new(),
             jobs: HashMap::new(),
+            progress: HashMap::new(),
             loading,
             failed,
         }
@@ -265,6 +341,7 @@ impl SmartLists {
     /// The rows change places: nothing that loads belongs to them any more.
     pub fn clear(&mut self) {
         self.jobs.clear();
+        self.progress.clear();
     }
 
     pub fn labels(&mut self) -> Vec<String> {
@@ -287,6 +364,23 @@ impl SmartLists {
             .collect()
     }
 
+    /// Where the work on `row` tells how far it is.
+    pub fn progress(&mut self, row: usize) -> Arc<AtomicUsize> {
+        Arc::clone(self.progress.entry(row).or_default())
+    }
+
+    /// What to say when a list that still loads is opened again.
+    pub fn loading_text(&self, row: usize) -> String {
+        match self
+            .progress
+            .get(&row)
+            .map_or(0, |done| done.load(Ordering::Acquire))
+        {
+            0 => self.loading.clone(),
+            percent => format!("{} {percent} %", self.loading),
+        }
+    }
+
     pub fn is_loading(&mut self, row: usize) -> bool {
         self.jobs
             .get_mut(&row)
@@ -304,6 +398,7 @@ impl SmartLists {
             }
             thread::sleep(Duration::from_millis(10));
         }
+        self.progress.remove(&row);
         self.jobs.remove(&row)?.take()?.ok()
     }
 }
@@ -346,6 +441,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         offline: bool,
+        measured: Option<HashMap<String, SectionTempos>>,
         asked: std::sync::Mutex<Vec<String>>,
     }
 
@@ -381,6 +477,18 @@ mod tests {
                     .map(|(n, tempo)| (uri(n), tempo))
                     .filter(|(uri, _)| uris.contains(uri))
                     .collect(),
+                complete: true,
+            })
+        }
+        fn sections(
+            &self,
+            uris: &[String],
+            _: &AtomicBool,
+        ) -> Option<Found<HashMap<String, SectionTempos>>> {
+            let mut found = self.measured.clone()?;
+            found.retain(|uri, _| uris.contains(uri));
+            Some(Found {
+                found,
                 complete: true,
             })
         }
@@ -443,6 +551,39 @@ mod tests {
         let (titles, complete) = chosen(&Rule::Tempo(120.0, 130.0), items, &Fake::default());
         assert_eq!(titles, ["Song 1", "Song 3", "Song 9"]);
         assert!(complete);
+    }
+
+    /// 2.3 beta 9: waltzes and slow songs were in a list of hardcore, because
+    /// Spotify names three times or twice their tempo.
+    #[test]
+    fn a_song_needs_two_of_three_measured_sections_in_the_range() {
+        let rule = Rule::Tempo(95.0, 155.0);
+        let with = |sections: [SectionTempos; 3]| Fake {
+            measured: Some(
+                sections
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, tempos)| (uri(n + 1), tempos))
+                    .collect(),
+            ),
+            ..Fake::default()
+        };
+        // The edge of the range counts although the measuring is not exact.
+        let library = with([
+            [Some(94.0), Some(50.0), Some(100.0)],
+            [Some(150.0), Some(75.0), Some(75.0)],
+            [None, Some(128.0), Some(128.0)],
+        ]);
+        let (titles, complete) = chosen(&rule, Vec::new(), &library);
+        assert_eq!(titles, ["Song 1", "Song 3"]);
+        assert!(complete);
+        // What the user measured counts; a song without a preview does not.
+        let mut mine = played(2, 1.0);
+        mine.metadata.insert("apricot_bpm".into(), 150.into());
+        let library = with([[None; 3]; 3]);
+        assert_eq!(chosen(&rule, vec![mine], &library).0, ["Song 2"]);
+        // Without FFmpeg Spotify's own tempo decides, as before.
+        assert_eq!(chosen(&rule, Vec::new(), &Fake::default()).0.len(), 3);
     }
 
     #[test]

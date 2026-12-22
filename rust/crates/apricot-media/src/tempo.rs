@@ -303,9 +303,39 @@ pub fn estimate_tempo_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> Optio
     estimate_tempo_from_envelope(&envelope, frame_rate)
 }
 
+/// How many sections of a song are measured on their own.
+pub const TEMPO_SECTIONS: usize = 3;
+/// The tempo of each section; `None` where it is not clear.
+pub type SectionTempos = [Option<f64>; TEMPO_SECTIONS];
+/// The shortest section, in seconds. Sections of short audio overlap.
+const SECTION_SECONDS: usize = 8;
+
+/// The tempos of sections spread evenly over the audio, each measured on its
+/// own, so one break or one wrong multiple does not decide for the song.
+#[must_use]
+pub fn section_tempos_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> SectionTempos {
+    let frames = pcm.len() / 4;
+    let length = (frames / TEMPO_SECTIONS)
+        .max(sample_rate * SECTION_SECONDS)
+        .min(frames);
+    std::array::from_fn(|section| {
+        let start = (frames - length) * section / (TEMPO_SECTIONS - 1);
+        let (envelope, frame_rate) =
+            onset_envelope_from_pcm16_stereo(&pcm[start * 4..(start + length) * 4], sample_rate);
+        if envelope.is_empty() || percentile(&envelope, 0.95) < 0.08 {
+            return None;
+        }
+        tempo_candidate(&envelope, frame_rate)
+            .filter(|(_, correlation, contrast)| *correlation >= 0.12 && *contrast >= 0.035)
+            .map(|(bpm, _, _)| bpm)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo};
+    use super::{
+        TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempos_from_pcm16_stereo,
+    };
 
     /// A click track: short full-band bursts on every beat, with a matching
     /// low-band burst in the right channel, like the decoder filter output.
@@ -346,6 +376,26 @@ mod tests {
             );
             assert!(estimate.confidence >= 0.42);
         }
+    }
+
+    #[test]
+    fn each_section_has_its_own_tempo() {
+        let mut pcm = click_track(180.0, 20.0);
+        pcm.extend(vec![0; TEMPO_SAMPLE_RATE * 4 * 10]);
+        let [first, second, last] = section_tempos_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE);
+        for tempo in [first, second] {
+            let tempo = tempo.expect("tempo of the section");
+            assert!((tempo - 180.0).abs() < 2.0, "got {tempo}");
+        }
+        assert_eq!(last, None, "silence");
+        // Sections of a short preview overlap; much shorter audio has none.
+        let short = section_tempos_from_pcm16_stereo(&click_track(150.0, 15.0), 11_025);
+        assert!(short.iter().all(Option::is_some), "{short:?}");
+        assert_eq!(
+            section_tempos_from_pcm16_stereo(&click_track(150.0, 3.0), 11_025),
+            [None; 3]
+        );
+        assert_eq!(section_tempos_from_pcm16_stereo(&[], 11_025), [None; 3]);
     }
 
     #[test]

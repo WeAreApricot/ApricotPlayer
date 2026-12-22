@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use apricot_media::tempo::{TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo};
+pub use apricot_media::tempo::SectionTempos;
+use apricot_media::tempo::{
+    TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempos_from_pcm16_stereo,
+};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -19,7 +22,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Python gives ffmpeg 35 seconds before the analysis is abandoned.
 const ANALYSIS_DEADLINE: Duration = Duration::from_secs(35);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BpmAnalysisRequest {
@@ -111,6 +114,44 @@ fn analyze_input_bpm(
     cancelled: &AtomicBool,
     input: Option<Vec<u8>>,
 ) -> Option<f64> {
+    let format: &[&str] = if input.is_some() {
+        &["-f", "s16le", "-ar", "44100", "-ac", "2"]
+    } else {
+        &[]
+    };
+    let pcm = decode_for_tempo(request, cancelled, input, format)?;
+    if pcm.len() < TEMPO_SAMPLE_RATE * 2 * 2 * 6 {
+        return None;
+    }
+    estimate_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE).map(|estimate| estimate.bpm)
+}
+
+/// The tempos of the sections of an encoded sound file in memory, for example
+/// the preview of a song. `None` when `FFmpeg` cannot read it.
+#[must_use]
+pub fn analyze_file_sections(
+    ffmpeg: &Path,
+    file: Vec<u8>,
+    cancelled: &AtomicBool,
+) -> Option<SectionTempos> {
+    let request = BpmAnalysisRequest {
+        ffmpeg: Some(ffmpeg.to_owned()),
+        source: "pipe:0".to_owned(),
+        start_seconds: 0.0,
+        duration_seconds: 60.0,
+    };
+    let pcm = decode_for_tempo(&request, cancelled, Some(file), &[])?;
+    Some(section_tempos_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE))
+}
+
+/// The sound as the tempo estimator reads it. `input` goes to `FFmpeg` through
+/// its standard input, and `format` describes it when it has no header.
+fn decode_for_tempo(
+    request: &BpmAnalysisRequest,
+    cancelled: &AtomicBool,
+    input: Option<Vec<u8>>,
+    format: &[&str],
+) -> Option<Vec<u8>> {
     if cancelled.load(Ordering::Acquire) {
         return None;
     }
@@ -124,13 +165,8 @@ fn analyze_input_bpm(
         request.start_seconds,
         request.duration_seconds,
     );
-    if input.is_some() {
-        let index = arguments.iter().position(|argument| argument == "-i")?;
-        arguments.splice(
-            index..index,
-            ["-f", "s16le", "-ar", "44100", "-ac", "2"].map(str::to_owned),
-        );
-    }
+    let index = arguments.iter().position(|argument| argument == "-i")?;
+    arguments.splice(index..index, format.iter().map(|&part| part.to_owned()));
     command
         .args(arguments)
         .stdin(if input.is_some() {
@@ -182,10 +218,7 @@ fn analyze_input_bpm(
     if let Some(writer) = writer {
         let _ = writer.join();
     }
-    if !status?.success() || pcm.len() < TEMPO_SAMPLE_RATE * 2 * 2 * 6 {
-        return None;
-    }
-    estimate_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE).map(|estimate| estimate.bpm)
+    status?.success().then_some(pcm)
 }
 
 /// Apply the same analysis to decoded 44.1 kHz stereo s16le audio.

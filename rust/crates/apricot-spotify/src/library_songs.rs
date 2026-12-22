@@ -6,9 +6,10 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -17,12 +18,17 @@ use librespot_core::{SpotifyUri, session::Session};
 use librespot_protocol::{
     extended_metadata::{BatchedEntityRequest, EntityRequest, ExtensionQuery},
     extension_kind::ExtensionKind,
-    metadata::Track,
+    metadata::{Track, audio_file::Format},
     playlist4_external::SelectedListContent,
 };
 use protobuf::{EnumOrUnknown, Message};
 
-use crate::{EditOutcome, SpotifyService, SpotifyTrack, api::Api};
+use apricot_platform::SectionTempos;
+
+use crate::{
+    EditOutcome, SpotifyService, SpotifyTrack,
+    api::{Api, ApiError},
+};
 
 /// The library is read again after this time.
 const FRESH: Duration = Duration::from_secs(600);
@@ -37,6 +43,12 @@ const LIKED_LIMIT: Duration = Duration::from_secs(5);
 const AT_ONCE: usize = 4;
 /// How many songs one metadata request names.
 const BATCH: usize = 500;
+/// How many previews are measured at once.
+const MEASURED_AT_ONCE: usize = 6;
+/// The measured tempos are kept after every so many songs, and at the end.
+const KEPT_AFTER: usize = 200;
+/// Tempos measured in another way are not read back.
+const MEASURED_VERSION: u32 = 1;
 /// `spotify.playlistmixing.extensions.audio_attributes.v2.AudioAttributes`,
 /// which `LibreSpot`'s list of kinds does not have yet.
 const AUDIO_ATTRIBUTES_V2: i32 = 222;
@@ -68,6 +80,78 @@ pub(crate) struct Known {
     /// `None` when Spotify has no tempo for the song.
     tempos: HashMap<String, Option<f64>>,
     tracks: HashMap<String, SpotifyTrack>,
+    /// The preview of a song, or `None` when it has none.
+    previews: HashMap<String, Option<String>>,
+    measured: Measured,
+}
+
+/// The tempos measured in the sections of songs. They do not change, so they
+/// are kept in a file and no song is measured twice.
+#[derive(Default)]
+struct Measured {
+    file: PathBuf,
+    /// `None` until the file is read.
+    songs: Option<HashMap<String, SectionTempos>>,
+    unsaved: usize,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+struct MeasuredFile<T> {
+    version: u32,
+    songs: T,
+}
+
+impl Measured {
+    fn songs(&mut self) -> &mut HashMap<String, SectionTempos> {
+        let file = &self.file;
+        self.songs.get_or_insert_with(|| read_measured(file))
+    }
+
+    fn insert(&mut self, uri: String, tempos: SectionTempos) {
+        self.songs().insert(uri, tempos);
+        self.unsaved += 1;
+        if self.unsaved >= KEPT_AFTER {
+            self.save();
+        }
+    }
+
+    fn save(&mut self) {
+        if std::mem::take(&mut self.unsaved) == 0 {
+            return;
+        }
+        let file = MeasuredFile {
+            version: MEASURED_VERSION,
+            songs: self.songs.as_ref(),
+        };
+        let saved = serde_json::to_vec(&file)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                apricot_storage::write_bytes_atomic(&self.file, &bytes)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = saved {
+            log::warn!("smart playlists: the measured tempos were not saved: {error}");
+        }
+    }
+}
+
+/// A missing or unreadable file only means that songs are measured again.
+fn read_measured(file: &Path) -> HashMap<String, SectionTempos> {
+    apricot_storage::read_json::<MeasuredFile<_>>(file)
+        .ok()
+        .filter(|kept| kept.version == MEASURED_VERSION)
+        .map_or_else(HashMap::new, |kept| kept.songs)
+}
+
+/// An empty [`Known`] that keeps the measured tempos in `file`.
+pub(crate) fn known(file: PathBuf) -> KnownSlot {
+    Arc::new(Mutex::new(Known {
+        measured: Measured {
+            file,
+            ..Measured::default()
+        },
+        ..Known::default()
+    }))
 }
 
 impl Known {
@@ -193,6 +277,77 @@ impl SpotifyService {
         })
     }
 
+    /// The tempos of three sections of each song, measured in the preview
+    /// Spotify has for it. A song without a preview has no answer. `progress`
+    /// tells how many percent are done.
+    pub fn measured_tempos(
+        &self,
+        uris: &[String],
+        ffmpeg: &Path,
+        cancel: &AtomicBool,
+        progress: &Arc<AtomicUsize>,
+    ) -> Found<HashMap<String, SectionTempos>> {
+        let unmeasured = {
+            let mut known = self.known();
+            let songs = known.measured.songs();
+            missing(uris, |uri| songs.contains_key(uri))
+        };
+        let measured = if unmeasured.is_empty() {
+            Ok(true)
+        } else {
+            self.waiting(cancel, WHOLE_LIMIT, |session| async move {
+                let asked = missing(&unmeasured, |uri| self.known().previews.contains_key(uri));
+                let answers = read_previews(&session, asked).await;
+                let songs: Vec<(String, String)> = {
+                    let mut known = self.known();
+                    known.previews.extend(answers.found);
+                    unmeasured
+                        .into_iter()
+                        .filter_map(|uri| {
+                            let preview = known.previews.get(&uri)?.clone()?;
+                            Some((uri, preview))
+                        })
+                        .collect()
+                };
+                let started = Instant::now();
+                let all = songs.len();
+                let done = Arc::new(AtomicUsize::new(0));
+                let results = at_once(songs, MEASURED_AT_ONCE, |(uri, preview)| {
+                    let (api, slot) = (self.library_api_shared(), Arc::clone(&self.library_known));
+                    let (done, progress) = (Arc::clone(&done), Arc::clone(progress));
+                    let ffmpeg = ffmpeg.to_owned();
+                    async move {
+                        let result = measure(&api, &preview, ffmpeg).await;
+                        let done = done.fetch_add(1, Ordering::AcqRel) + 1;
+                        progress.store(done * 100 / all, Ordering::Release);
+                        slot.lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .measured
+                            .insert(uri, result?);
+                        Ok(())
+                    }
+                })
+                .await;
+                let failed = results.iter().filter(|result| result.is_err()).count();
+                log::info!(
+                    "smart playlists: measured {all} songs in {} ms, {failed} failed",
+                    started.elapsed().as_millis()
+                );
+                Ok(answers.complete && failed == 0)
+            })
+        };
+        let mut known = self.known();
+        known.measured.save();
+        let songs = known.measured.songs();
+        Found {
+            found: uris
+                .iter()
+                .filter_map(|uri| Some((uri.clone(), *songs.get(uri)?)))
+                .collect(),
+            complete: measured.unwrap_or(false),
+        }
+    }
+
     /// Title, artists, album and length of these songs.
     ///
     /// # Errors
@@ -287,7 +442,7 @@ pub async fn read_library(
         Ok((playlists, all)) => {
             complete &= all;
             let uris: Vec<_> = playlists.into_iter().map(|item| item.uri).collect();
-            let answers = at_once(uris, |uri| {
+            let answers = at_once(uris, AT_ONCE, |uri| {
                 let session = session.clone();
                 async move { limited(playlist_songs(&session, &uri)).await }
             })
@@ -358,6 +513,56 @@ pub async fn read_details(
     }
 }
 
+/// The preview of each song that was answered; `None` when it has none.
+pub async fn read_previews(
+    session: &Session,
+    uris: Vec<String>,
+) -> Found<HashMap<String, Option<String>>> {
+    let kind = EnumOrUnknown::new(ExtensionKind::TRACK_V4).value();
+    let answers = in_batches(session, uris, kind).await;
+    Found {
+        found: answers
+            .found
+            .into_iter()
+            .map(|(uri, answer)| (uri, preview(&answer)))
+            .collect(),
+        complete: answers.complete,
+    }
+}
+
+/// The MP3 preview of a track, or of the same song in another market.
+fn preview(answer: &[u8]) -> Option<String> {
+    let track = Track::parse_from_bytes(answer).ok()?;
+    std::iter::once(&track)
+        .chain(&track.alternative)
+        .flat_map(|track| &track.preview)
+        .find(|file| file.format() == Format::MP3_96 && !file.file_id().is_empty())
+        .map(|file| {
+            use std::fmt::Write;
+            file.file_id().iter().fold(String::new(), |mut name, byte| {
+                let _ = write!(name, "{byte:02x}");
+                name
+            })
+        })
+}
+
+/// Loads a preview and measures the tempos of its sections.
+async fn measure(api: &Api, preview: &str, ffmpeg: PathBuf) -> Result<SectionTempos, String> {
+    let file = match tokio::time::timeout(REQUEST_LIMIT, api.preview(preview)).await {
+        Ok(Ok(file)) => file,
+        // Spotify has no sound for it any more.
+        Ok(Err(ApiError::Status(404))) => return Ok(SectionTempos::default()),
+        Ok(Err(error)) => return Err(error.to_string()),
+        Err(_) => return Err("no answer in time".to_owned()),
+    };
+    tokio::task::spawn_blocking(move || {
+        apricot_platform::analyze_file_sections(&ffmpeg, file, &AtomicBool::new(false))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "FFmpeg".to_owned())
+}
+
 fn uris_of(songs: &[LibrarySong]) -> HashSet<String> {
     songs.iter().map(|song| song.uri.clone()).collect()
 }
@@ -396,14 +601,18 @@ async fn limited<T, E: std::fmt::Display>(
     }
 }
 
-/// Runs `work` for every part, at most [`AT_ONCE`] at a time. The answers
-/// come in the order of the parts.
-async fn at_once<P, T, F>(parts: Vec<P>, work: impl Fn(P) -> F) -> Vec<Result<T, String>>
+/// Runs `work` for every part, at most `limit` at a time. The answers come in
+/// the order of the parts.
+async fn at_once<P, T, F>(
+    parts: Vec<P>,
+    limit: usize,
+    work: impl Fn(P) -> F,
+) -> Vec<Result<T, String>>
 where
     T: Send + 'static,
     F: Future<Output = Result<T, String>> + Send + 'static,
 {
-    let room = Arc::new(tokio::sync::Semaphore::new(AT_ONCE));
+    let room = Arc::new(tokio::sync::Semaphore::new(limit));
     let mut tasks = tokio::task::JoinSet::new();
     for (place, part) in parts.into_iter().enumerate() {
         let room = Arc::clone(&room);
@@ -482,7 +691,7 @@ async fn in_batches(
     kind: i32,
 ) -> Found<HashMap<String, Vec<u8>>> {
     let batches: Vec<_> = uris.chunks(BATCH).map(<[String]>::to_vec).collect();
-    let answers = at_once(batches, |uris| {
+    let answers = at_once(batches, AT_ONCE, |uris| {
         let session = session.clone();
         async move {
             let request = BatchedEntityRequest {
@@ -668,6 +877,54 @@ mod tests {
     }
 
     #[test]
+    fn a_song_is_measured_in_its_own_preview_or_that_of_another_market() {
+        use librespot_protocol::metadata::AudioFile;
+        let file = |format, id: u8| AudioFile {
+            file_id: Some(vec![id, 0x0f]),
+            format: Some(EnumOrUnknown::new(format)),
+            ..Default::default()
+        };
+        let mut song = Track {
+            alternative: vec![Track {
+                preview: vec![file(Format::MP3_96, 0xab)],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            preview(&song.write_to_bytes().unwrap()).as_deref(),
+            Some("ab0f")
+        );
+        song.preview = vec![file(Format::OGG_VORBIS_96, 1), file(Format::MP3_96, 2)];
+        assert_eq!(
+            preview(&song.write_to_bytes().unwrap()).as_deref(),
+            Some("020f")
+        );
+        assert_eq!(preview(&[]), None);
+    }
+
+    #[test]
+    fn measured_tempos_are_kept_between_runs() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("spotify").join("tempos.json");
+        let tempos = [Some(180.25), None, Some(181.0)];
+        let slot = known(file.clone());
+        {
+            let mut first = slot.lock().unwrap();
+            first.measured.insert("spotify:track:a".into(), tempos);
+            first.measured.save();
+        }
+        let again = known(file.clone());
+        assert_eq!(
+            again.lock().unwrap().measured.songs()["spotify:track:a"],
+            tempos
+        );
+        // A damaged file only means measuring again.
+        std::fs::write(&file, b"{").unwrap();
+        assert!(known(file).lock().unwrap().measured.songs().is_empty());
+    }
+
+    #[test]
     fn only_unknown_songs_are_asked_for_and_once() {
         let uris = ["spotify:track:a", "spotify:track:b", "spotify:episode:c"]
             .iter()
@@ -686,14 +943,15 @@ mod tests {
             .enable_all()
             .build()
             .unwrap();
-        let answers = runtime.block_on(at_once((0..12_u64).collect(), |part| async move {
-            tokio::time::sleep(Duration::from_millis(12 - part)).await;
-            if part == 3 {
-                Err("three".to_owned())
-            } else {
-                Ok(part)
-            }
-        }));
+        let answers =
+            runtime.block_on(at_once((0..12_u64).collect(), AT_ONCE, |part| async move {
+                tokio::time::sleep(Duration::from_millis(12 - part)).await;
+                if part == 3 {
+                    Err("three".to_owned())
+                } else {
+                    Ok(part)
+                }
+            }));
         assert_eq!(answers.len(), 12);
         assert_eq!(answers[3], Err("three".to_owned()));
         assert_eq!(answers[11], Ok(11));

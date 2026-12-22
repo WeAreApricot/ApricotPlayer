@@ -43,8 +43,8 @@ pub mod ytdlp_youtube;
 pub mod zip_archive;
 
 pub use bpm::{
-    BpmAnalysisRequest, analyze_pcm_bpm, analyze_source_bpm, bpm_ffmpeg_arguments,
-    ffmpeg_executable,
+    BpmAnalysisRequest, SectionTempos, analyze_file_sections, analyze_pcm_bpm, analyze_source_bpm,
+    bpm_ffmpeg_arguments, ffmpeg_executable,
 };
 pub use clip_export::{
     ClipExportError, ClipExportMode, ClipExportRequest, build_clip_export_arguments,
