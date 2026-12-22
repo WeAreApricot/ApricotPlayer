@@ -486,6 +486,7 @@ pub struct LibMpvEngine {
 }
 
 /// A PCM item: mpv positions are relative to the loaded generation.
+#[allow(clippy::struct_excessive_bools)] // Independent facts about one stream.
 struct PcmPlayback {
     base_ms: u32,
     /// Stream time where the current track of the generation starts.
@@ -2769,6 +2770,7 @@ mod tests {
     /// is the playing item from its own first sound on.
     #[test]
     #[ignore = "requires APRICOT_TEST_MPV"]
+    #[allow(clippy::too_many_lines)] // One bounded stream of two songs.
     fn real_libmpv_next_pcm_song_goes_on_in_the_running_stream() {
         use crate::{
             PlaybackEngine, PlaybackEvent,
