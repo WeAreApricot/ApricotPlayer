@@ -38,10 +38,10 @@ use windows::{
 pub(super) const SUBSCRIPTION_TIMER_ID: usize = 112;
 
 use super::{
-    MainView, WM_SPOTIFY_EVENT, WindowState, add_list_string, cancel_local_folder_scan,
-    cancel_youtube_work, layout_controls_state, remember_menu_item, restore_from_tray,
-    resume_deferred_window_work, set_status, show_error_message, show_main_menu, start_media_item,
-    start_media_item_at, state, state_mut, stop_controlled_repeat, wide,
+    MainView, WM_SPOTIFY_EVENT, WindowState, cancel_local_folder_scan, cancel_youtube_work,
+    layout_controls_state, remember_menu_item, restore_from_tray, resume_deferred_window_work,
+    set_status, show_error_message, show_main_menu, start_media_item, start_media_item_at, state,
+    state_mut, stop_controlled_repeat, wide,
 };
 
 /// Where a finished login returns.
@@ -272,9 +272,7 @@ pub(super) unsafe fn show_hub(window: HWND) {
     super::set_open_button_label(state, "open");
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, &model.accessible_name);
-    for item in &model.items {
-        add_list_string(state.list, &item.label);
-    }
+    crate::list_win32::add_rows(state.list, model.items.iter().map(|item| &item.label));
     state.spotify.hub_entries = model.items.iter().map(|item| item.entry).collect();
     let selected = state
         .spotify
@@ -306,9 +304,11 @@ unsafe fn refresh_accounts(window: HWND, select: Option<&str>) {
     super::set_open_button_label(state, "open");
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, catalog.text("spotify_accounts"));
-    for row in &rows {
-        add_list_string(state.list, row.label());
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        rows.iter()
+            .map(apricot_app::spotify::SpotifyAccountRow::label),
+    );
     let wanted = select.or(accounts.active.as_deref());
     let selected = wanted
         .and_then(|key| rows.iter().position(|row| row.key() == Some(key)))

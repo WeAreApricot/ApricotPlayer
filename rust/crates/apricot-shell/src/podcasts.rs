@@ -817,24 +817,24 @@ impl Shell {
                     Ok(summary) => {
                         let timestamp = unix_timestamp();
                         let catalog = self.catalog();
+                        let mut notifications = Vec::new();
                         for (feed, item) in &summary.new_items {
                             let message = catalog
                                 .text("notification_new_podcast")
                                 .replace("{feed}", feed)
                                 .replace("{title}", &item.title);
-                            let _ = self.application.add_notification(
-                                apricot_app::AppNotification::new(
-                                    "podcast",
-                                    catalog.text("rss_feeds"),
-                                    &message,
-                                    Some(item.clone()),
-                                    timestamp,
-                                ),
-                            );
+                            notifications.push(apricot_app::AppNotification::new(
+                                "podcast",
+                                catalog.text("rss_feeds"),
+                                &message,
+                                Some(item.clone()),
+                                timestamp,
+                            ));
                             if self.application.settings().windows_notifications {
                                 ui.show_system_notification(catalog.text("rss_feeds"), &message);
                             }
                         }
+                        let _ = self.application.add_notifications(notifications);
                         self.sync_notification_center(ui);
                         if !silent {
                             let message = if summary.failures == 0 {

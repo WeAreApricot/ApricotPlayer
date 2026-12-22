@@ -42,19 +42,12 @@ impl PlaybackQueueFile {
     /// Returns an error when the file cannot be read or parsed, or when any
     /// entry cannot be converted into a playable media item.
     pub fn load(&self) -> Result<Vec<MediaItem>, PlaybackQueueFileError> {
+        parse_items(&self.read_values()?)
+    }
+
+    fn read_values(&self) -> Result<Vec<Value>, PlaybackQueueFileError> {
         match read_json::<Value>(&self.path) {
-            Ok(Value::Array(values)) => {
-                let items = values
-                    .iter()
-                    .enumerate()
-                    .map(|(index, value)| {
-                        media_item_from_python_value(value)
-                            .filter(MediaItem::is_playable)
-                            .ok_or(PlaybackQueueFileError::InvalidItem { index })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(items)
-            }
+            Ok(Value::Array(values)) => Ok(values),
             Ok(_) => Err(PlaybackQueueFileError::InvalidItem { index: 0 }),
             Err(JsonFileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Vec::new())
@@ -72,8 +65,12 @@ impl PlaybackQueueFile {
     ///
     /// As [`Self::load`], or when the cleaned queue cannot be written.
     pub fn load_repairing(&self) -> Result<Vec<MediaItem>, PlaybackQueueFileError> {
-        let items = self.load()?;
-        if crate::legacy_media::file_holds_private_address(&self.path, None) {
+        let values = self.read_values()?;
+        let items = parse_items(&values)?;
+        if values
+            .iter()
+            .any(crate::legacy_media::holds_private_address)
+        {
             self.save(&items)?;
         }
         Ok(items)
@@ -89,6 +86,18 @@ impl PlaybackQueueFile {
         write_json_atomic(&self.path, &values)?;
         Ok(())
     }
+}
+
+fn parse_items(values: &[Value]) -> Result<Vec<MediaItem>, PlaybackQueueFileError> {
+    values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            media_item_from_python_value(value)
+                .filter(MediaItem::is_playable)
+                .ok_or(PlaybackQueueFileError::InvalidItem { index })
+        })
+        .collect()
 }
 
 #[cfg(test)]

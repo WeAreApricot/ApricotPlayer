@@ -109,17 +109,21 @@ impl PlaybackPositionController {
         let should_clear = item.kind == MediaKind::LiveStream
             || position < 5.0
             || duration.is_some_and(|total| position > 5.0_f64.max(total - 8.0));
+        let saved = self.positions.get(&key);
+        let rounded = round_tenth(position);
+        let unchanged = if should_clear {
+            saved.is_none()
+        } else {
+            saved.and_then(flexible_position) == Some(rounded)
+        };
+        if unchanged {
+            return Ok(PlaybackPositionUpdate::Unchanged);
+        }
         let mut candidate = self.positions.clone();
         let outcome = if should_clear {
-            if candidate.remove(&key).is_none() {
-                return Ok(PlaybackPositionUpdate::Unchanged);
-            }
+            candidate.remove(&key);
             PlaybackPositionUpdate::Cleared
         } else {
-            let rounded = round_tenth(position);
-            if candidate.get(&key).and_then(flexible_position) == Some(rounded) {
-                return Ok(PlaybackPositionUpdate::Unchanged);
-            }
             candidate.insert(key, Value::from(rounded));
             PlaybackPositionUpdate::Saved
         };

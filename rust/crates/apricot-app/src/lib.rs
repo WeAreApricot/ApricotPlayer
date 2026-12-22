@@ -5,6 +5,7 @@ pub mod activation;
 pub mod application;
 pub mod audio_devices;
 pub mod audiovault;
+pub mod background_load;
 pub mod bookmark_controller;
 pub mod bpm;
 pub mod chapters;
@@ -25,6 +26,7 @@ pub mod local_folder;
 pub mod main_menu;
 pub mod media_collection_controller;
 pub mod notification_controller;
+pub mod parallel;
 pub mod playback_features;
 pub mod playback_position_controller;
 pub mod playback_queue;
@@ -133,24 +135,26 @@ pub use youtube_trending::{
     public_url as youtube_trending_public_url,
 };
 
+pub use background_load::BackgroundLoad;
+
 #[derive(Debug, Default)]
 pub struct AppState {
     pub playback_features: playback_features::PlaybackFeatures,
-    pub bookmarks: BookmarkController,
+    pub bookmarks: BackgroundLoad<BookmarkController>,
     pub downloads: DownloadController,
-    pub favorites: MediaCollectionController,
-    pub history: MediaCollectionController,
+    pub favorites: BackgroundLoad<MediaCollectionController>,
+    pub history: BackgroundLoad<MediaCollectionController>,
     pub navigation: NavigationStack,
-    pub notifications: NotificationController,
+    pub notifications: BackgroundLoad<NotificationController>,
     pub local_folder: LocalFolderSession,
     pub last_player_session: LastPlayerSessionController,
     pub playback_queue: PlaybackQueueController,
-    pub playback_positions: PlaybackPositionController,
+    pub playback_positions: BackgroundLoad<PlaybackPositionController>,
     pub player: PlayerSession,
     pub player_sequence: PlaybackSequence,
-    pub rss_feeds: RssFeedController,
+    pub rss_feeds: BackgroundLoad<RssFeedController>,
     pub search: SearchSession,
-    pub subscriptions: SubscriptionController,
-    pub user_playlists: UserPlaylistController,
+    pub subscriptions: BackgroundLoad<SubscriptionController>,
+    pub user_playlists: BackgroundLoad<UserPlaylistController>,
     pub youtube_collections: YoutubeCollectionController,
 }

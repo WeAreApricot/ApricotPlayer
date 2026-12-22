@@ -293,7 +293,54 @@ pub fn user_components_directory() -> Option<PathBuf> {
         .map(|paths| paths.app_data.join("components"))
 }
 
-/// Python `get_yt_dlp`: an updated `yt-dlp.exe` in the app data
+/// Checks for a newer yt-dlp and installs it in the user's components
+/// folder. `None` when there is no yt-dlp at all. Must run away from the UI
+/// thread.
+pub fn update_ytdlp(
+    bundled_components: &Path,
+    channel: &str,
+    on_updating: &mut dyn FnMut(),
+) -> Option<Result<apricot_updater::YtdlpUpdate, String>> {
+    static CLEANED: std::sync::Once = std::sync::Once::new();
+    let components = user_components_directory();
+    if let Some(components) = components.as_deref().filter(|_| cfg!(windows)) {
+        // Only before the first update of this run: whatever started later
+        // may still use the copy it found.
+        CLEANED.call_once(|| apricot_updater::remove_superseded_ytdlp(components));
+    }
+    let executable = preferred_ytdlp_executable(bundled_components);
+    if !executable.is_file() {
+        return None;
+    }
+    // The folder build starts a second faster than the one-file program that
+    // earlier versions installed, so it replaces it even at the same version.
+    let current = if cfg!(windows) && !is_folder_build(&executable) {
+        "0".to_owned()
+    } else {
+        ytdlp_version(&executable)
+    };
+    Some(
+        components
+            .ok_or_else(|| "Application data path is unavailable".to_owned())
+            .and_then(|components| {
+                apricot_updater::update_ytdlp_component_from(
+                    update_transport(env!("CARGO_PKG_VERSION")).as_mut(),
+                    apricot_updater::ytdlp_release_api_url(channel),
+                    &current,
+                    &components,
+                    on_updating,
+                )
+            }),
+    )
+}
+
+fn is_folder_build(executable: &Path) -> bool {
+    executable
+        .parent()
+        .is_some_and(|folder| folder.join("_internal").is_dir())
+}
+
+/// Python `get_yt_dlp`: an updated yt-dlp in the app data
 /// `components` folder wins over the bundled one.
 #[must_use]
 pub fn preferred_ytdlp_executable(bundled_components: &Path) -> PathBuf {
@@ -305,14 +352,15 @@ pub fn preferred_ytdlp_executable(bundled_components: &Path) -> PathBuf {
         .unwrap_or(bundled)
 }
 
-/// The yt-dlp program inside a components folder: `yt-dlp.exe` on Windows,
-/// the program of the macOS folder build (`yt-dlp_macos/yt-dlp_macos`).
+/// The yt-dlp program inside a components folder: on Windows the newest
+/// folder build, or the one-file `yt-dlp.exe` of an earlier version; on
+/// macOS the program of the folder build (`yt-dlp_macos/yt-dlp_macos`).
 fn installed_ytdlp(components: &Path) -> PathBuf {
     let installed = components.join(apricot_updater::YTDLP_INSTALLED_NAME);
     if cfg!(target_os = "macos") {
         installed.join(apricot_updater::YTDLP_INSTALLED_NAME)
     } else {
-        installed
+        apricot_updater::newest_ytdlp_folder_build(components).unwrap_or(installed)
     }
 }
 
@@ -329,7 +377,12 @@ fn bundled_ytdlp(bundled_components: &Path) -> PathBuf {
             return installed_ytdlp(&resources);
         }
     }
-    bundled_components.join(crate::executable_name("yt-dlp"))
+    let program = crate::executable_name("yt-dlp");
+    let folder_build = bundled_components.join("yt-dlp_win").join(&program);
+    if cfg!(windows) && folder_build.is_file() {
+        return folder_build;
+    }
+    bundled_components.join(program)
 }
 
 /// Development builds outside Windows have no bundled components folder;

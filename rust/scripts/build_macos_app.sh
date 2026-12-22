@@ -1,7 +1,6 @@
 #!/bin/sh
 # Builds "ApricotPlayer 2 Beta.app" for Apple silicon with everything it
-# needs inside (libmpv and mpv, FFmpeg, yt-dlp, Node.js, the YouTube helper
-# and the sound asset), signs it ad hoc and packs it into a DMG and a zip
+# needs inside (libmpv, FFmpeg, yt-dlp, Node.js and the sound asset), signs it ad hoc and packs it into a DMG and a zip
 # for the updater, in rust/local-dist/macos/<version>. It publishes nothing.
 #
 # Needs Homebrew's mpv, ffmpeg and dylibbundler; yt-dlp and Node.js are
@@ -61,8 +60,7 @@ NODE_VERSION="v24.21.0"
 NODE_SHA256="bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057"
 BREW_PREFIX=$(brew --prefix)
 
-for tool in "$BREW_PREFIX/bin/mpv" "$BREW_PREFIX/lib/libmpv.2.dylib" \
-    "$BREW_PREFIX/bin/ffmpeg" "$BREW_PREFIX/bin/dylibbundler"; do
+for tool in "$BREW_PREFIX/lib/libmpv.2.dylib" "$BREW_PREFIX/bin/ffmpeg" "$BREW_PREFIX/bin/dylibbundler"; do
     [ -e "$tool" ] || { echo "Missing $tool; run: brew install mpv ffmpeg dylibbundler" >&2; exit 1; }
 done
 
@@ -81,9 +79,9 @@ if [ "$SKIP_CHECKS" != true ]; then
     cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
 fi
 if [ -n "$FEATURES" ]; then
-    cargo build --release --locked -p apricot-player -p apricot-youtube-helper --features "$FEATURES"
+    cargo build --release --locked -p apricot-player --features "$FEATURES"
 else
-    cargo build --release --locked -p apricot-player -p apricot-youtube-helper
+    cargo build --release --locked -p apricot-player
 fi
 
 # Downloads, checked by SHA-256 and kept for the next build.
@@ -114,28 +112,27 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 MACOS="$APP/Contents/MacOS"
 
 cp target/release/apricot-player "$MACOS/$EXECUTABLE"
+# The updater of earlier versions expects `components`, here empty.
 mkdir -p "$MACOS/components" "$MACOS/mpv" "$MACOS/ffmpeg" "$MACOS/node" \
     "$APP/Contents/Resources/assets"
 # yt-dlp carries data files, so it lives in Resources (see the comment
 # below); the application looks for it there.
 ditto -x -k "$CACHE/yt-dlp_macos-$YTDLP_VERSION.zip" "$APP/Contents/Resources/yt-dlp_macos"
-cp target/release/apricot-youtube-helper "$MACOS/components/apricot-youtube-helper"
 tar -xzf "$CACHE/$NODE_ARCHIVE" -C "$STAGING" "node-$NODE_VERSION-darwin-arm64/bin/node"
 mv "$STAGING/node-$NODE_VERSION-darwin-arm64/bin/node" "$MACOS/node/node"
 rm -rf "$STAGING/node-$NODE_VERSION-darwin-arm64"
 # Data lives in Resources: codesign accepts only code in Contents/MacOS.
 cp "$REPO_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE.txt"
 cp "$REPO_ROOT/assets/default_reached.wav" "$APP/Contents/Resources/assets/"
-cp "$BREW_PREFIX/bin/mpv" "$MACOS/mpv/mpv"
 cp "$BREW_PREFIX/lib/libmpv.2.dylib" "$MACOS/mpv/libmpv.2.dylib"
 cp "$BREW_PREFIX/bin/ffmpeg" "$MACOS/ffmpeg/ffmpeg"
 chmod u+w "$MACOS/mpv/"* "$MACOS/ffmpeg/ffmpeg"
-chmod +x "$MACOS/components/"* "$MACOS/node/node"
+chmod +x "$MACOS/node/node"
 
-# Every Homebrew library goes into mpv/; mpv, libmpv and ffmpeg find them
+# Every Homebrew library goes into mpv/; libmpv and ffmpeg find them
 # relative to themselves, so the application runs without Homebrew.
 dylibbundler -of -cd -b \
-    -x "$MACOS/mpv/mpv" -x "$MACOS/mpv/libmpv.2.dylib" -x "$MACOS/ffmpeg/ffmpeg" \
+    -x "$MACOS/mpv/libmpv.2.dylib" -x "$MACOS/ffmpeg/ffmpeg" \
     -d "$MACOS/mpv/" -p "@loader_path/../mpv/" >/dev/null 2>&1
 install_name_tool -id "@loader_path/../mpv/libmpv.2.dylib" "$MACOS/mpv/libmpv.2.dylib" 2>/dev/null
 # dyld refuses a binary that lists the same run path twice.
@@ -172,9 +169,7 @@ cat > "$APP/Contents/Resources/build-info.json" <<EOF
   "update_channel": "$CHANNEL",
   "app_data_directory": "~/Library/Application Support/$APP_DATA",
   "bundled_components": {
-    "mpv": "mpv/mpv",
     "libmpv": "mpv/libmpv.2.dylib",
-    "rusty_ytdl_helper": "components/apricot-youtube-helper",
     "yt_dlp": "../Resources/yt-dlp_macos/yt-dlp_macos",
     "yt_dlp_version": "$YTDLP_VERSION",
     "ffmpeg": "ffmpeg/ffmpeg",
@@ -281,9 +276,10 @@ codesign -d -r- "$APP" 2>&1 | grep designated
 "$MACOS/$EXECUTABLE" --qualification-smoke
 "$MACOS/$EXECUTABLE" --qualification-ytdlp
 "$MACOS/ffmpeg/ffmpeg" -hide_banner -version >/dev/null
-"$MACOS/mpv/mpv" --no-config --version >/dev/null
 
 ditto -c -k --keepParent "$APP" "$OUTPUT/$ASSET.zip"
+unzip -l "$OUTPUT/$ASSET.zip" | grep "Contents/MacOS/components/" >/dev/null || {
+    echo "The ZIP lost the components folder that earlier versions check" >&2; exit 1; }
 ln -s /Applications "$STAGING/Applications"
 hdiutil create -quiet -volname "$PRODUCT" -srcfolder "$STAGING" -ov -format UDZO \
     "$OUTPUT/$DMG_ASSET.dmg"

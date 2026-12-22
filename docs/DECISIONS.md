@@ -56,8 +56,8 @@ v System Settings. Lastna kriptografska preverjanja updaterja ostanejo obvezna.
 
 Rust je nadomestil različico v Pythonu, z istimi imeni paketov in istimi
 uporabniškimi podatki. mpv, yt-dlp, FFmpeg, Node in Rubber Band ostanejo zunanji
-programi; njihovo ponovno pisanje ni del izdelka. Različica v Pythonu služi le za
-primerjavo vedenja.
+programi; njihovo ponovno pisanje ni del izdelka. Različica v Pythonu je od
+2.3.0-beta.8 odstranjena iz repozitorija in ostaja v tagu `v1.0.21`.
 
 ## D-011: (zaključena) Rust 2.0 je bil do javne izdaje samo lokalen
 

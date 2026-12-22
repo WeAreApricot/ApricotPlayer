@@ -434,9 +434,7 @@ unsafe fn refresh_entries(state: &DialogState, selected_id: Option<&str>) {
         }
         return;
     }
-    for entry in &state.entries {
-        add_list_string(state.list, &entry.label);
-    }
+    crate::list_win32::add_rows(state.list, state.entries.iter().map(|entry| &entry.label));
     let selected = selected_id
         .and_then(|id| state.entries.iter().position(|entry| entry.id == id))
         .unwrap_or(0);

@@ -10,8 +10,8 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
-    JsonFileError, media_item_from_python_value, media_item_to_python_value, read_json,
-    write_json_atomic,
+    JsonFileError, legacy_media::holds_private_address, media_item_from_python_value,
+    media_item_to_python_value, read_json, write_json_atomic,
 };
 
 #[derive(Debug, Error)]
@@ -44,18 +44,12 @@ impl MediaListFile {
     /// Returns an error when the file is malformed or any entry cannot be
     /// represented as a playable media item.
     pub fn load(&self) -> Result<Vec<MediaItem>, MediaListFileError> {
+        parse_items(&self.read_values()?)
+    }
+
+    fn read_values(&self) -> Result<Vec<Value>, MediaListFileError> {
         match read_json::<Value>(&self.path) {
-            Ok(Value::Array(values)) => {
-                let items = values
-                    .iter()
-                    .enumerate()
-                    .map(|(index, value)| {
-                        media_item_from_python_value(value)
-                            .ok_or(MediaListFileError::InvalidItem { index })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(items)
-            }
+            Ok(Value::Array(values)) => Ok(values),
             Ok(_) => Err(MediaListFileError::InvalidItem { index: 0 }),
             Err(JsonFileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Vec::new())
@@ -73,8 +67,9 @@ impl MediaListFile {
     ///
     /// As [`Self::load`], or when the cleaned list cannot be written.
     pub fn load_repairing(&self) -> Result<Vec<MediaItem>, MediaListFileError> {
-        let items = self.load()?;
-        if crate::legacy_media::file_holds_private_address(&self.path, None) {
+        let values = self.read_values()?;
+        let items = parse_items(&values)?;
+        if values.iter().any(holds_private_address) {
             self.save(&items)?;
         }
         Ok(items)
@@ -90,6 +85,16 @@ impl MediaListFile {
         write_json_atomic(&self.path, &values)?;
         Ok(())
     }
+}
+
+fn parse_items(values: &[Value]) -> Result<Vec<MediaItem>, MediaListFileError> {
+    values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            media_item_from_python_value(value).ok_or(MediaListFileError::InvalidItem { index })
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
-//! Transcript loading on a worker (a copy of the Windows
-//! `transcript_loader.rs`, which moves here in unit W1).
+//! Transcript loading on a worker, shared by both native interfaces.
 
 use apricot_app::transcript::{
     TranscriptEntry, TranscriptSource, language_candidates, local_transcript, parse_transcript,

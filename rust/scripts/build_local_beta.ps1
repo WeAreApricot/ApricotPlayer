@@ -50,20 +50,16 @@ try {
     if ($Channel -eq "beta") { $Features += "apricot-player/release-beta" }
     if ($Stable) { $Features += "apricot-player/stable-identity" }
     if ($Features.Count -gt 0) {
-        cargo build --release -p apricot-player -p apricot-youtube-helper --features ($Features -join ",")
+        cargo build --release -p apricot-player --features ($Features -join ",")
     }
     else {
-        cargo build --release -p apricot-player -p apricot-youtube-helper
+        cargo build --release -p apricot-player
     }
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit code $LASTEXITCODE" }
 
     $BuiltExe = Join-Path $RustRoot "target\release\apricot-player.exe"
-    $BuiltYoutubeHelper = Join-Path $RustRoot "target\release\apricot-youtube-helper.exe"
     if (-not (Test-Path -LiteralPath $BuiltExe -PathType Leaf)) {
         throw "Rust executable was not produced at $BuiltExe"
-    }
-    if (-not (Test-Path -LiteralPath $BuiltYoutubeHelper -PathType Leaf)) {
-        throw "Rust YouTube helper was not produced at $BuiltYoutubeHelper"
     }
 
     $Metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
@@ -91,18 +87,8 @@ try {
     $NvdaDestination = Join-Path $StagingDir "nvda"
     New-Item -ItemType Directory -Path $NvdaDestination -Force | Out-Null
     Copy-Item -LiteralPath $NvdaSource -Destination $NvdaDestination
-    $MpvSource = Join-Path (Split-Path -Parent $RustRoot) "vendor\mpv"
-    $MpvExecutable = Join-Path $MpvSource "mpv.exe"
-    $MpvD3dCompiler = Join-Path $MpvSource "d3dcompiler_43.dll"
-    foreach ($RequiredMpvFile in @($MpvExecutable, $MpvD3dCompiler)) {
-        if (-not (Test-Path -LiteralPath $RequiredMpvFile -PathType Leaf)) {
-            throw "Bundled mpv runtime file was not found at $RequiredMpvFile"
-        }
-    }
     $MpvDestination = Join-Path $StagingDir "mpv"
     New-Item -ItemType Directory -Path $MpvDestination -Force | Out-Null
-    Copy-Item -LiteralPath $MpvExecutable -Destination $MpvDestination
-    Copy-Item -LiteralPath $MpvD3dCompiler -Destination $MpvDestination
     $LibMpvSource = Join-Path $RustRoot ".cargo-local\libmpv\libmpv-2.dll"
     if (-not (Test-Path -LiteralPath $LibMpvSource -PathType Leaf)) {
         & (Join-Path $PSScriptRoot "prepare_libmpv.ps1")
@@ -111,13 +97,13 @@ try {
     Copy-Item -LiteralPath $LibMpvSource -Destination $MpvDestination
     $ComponentsDestination = Join-Path $StagingDir "components"
     New-Item -ItemType Directory -Path $ComponentsDestination -Force | Out-Null
-    Copy-Item -LiteralPath $BuiltYoutubeHelper -Destination $ComponentsDestination
-    $YtDlpSource = Join-Path $RustRoot ".cargo-local\yt-dlp\yt-dlp.exe"
-    if (-not (Test-Path -LiteralPath $YtDlpSource -PathType Leaf)) {
-        & (Join-Path $PSScriptRoot "prepare_ytdlp.ps1")
-        if ($LASTEXITCODE -ne 0) { throw "yt-dlp preparation failed with exit code $LASTEXITCODE" }
+    # The folder build: the one-file program unpacks itself on every start.
+    & (Join-Path $PSScriptRoot "prepare_ytdlp.ps1")
+    $YtDlpSource = Join-Path $RustRoot ".cargo-local\yt-dlp\yt-dlp_win"
+    if (-not (Test-Path -LiteralPath (Join-Path $YtDlpSource "yt-dlp.exe") -PathType Leaf)) {
+        throw "yt-dlp was not found at $YtDlpSource"
     }
-    Copy-Item -LiteralPath $YtDlpSource -Destination $ComponentsDestination
+    Copy-Item -LiteralPath $YtDlpSource -Destination $ComponentsDestination -Recurse
     $FfmpegSource = Join-Path (Split-Path -Parent $RustRoot) "vendor\ffmpeg\ffmpeg.exe"
     if (-not (Test-Path -LiteralPath $FfmpegSource -PathType Leaf)) {
         throw "Bundled FFmpeg executable was not found at $FfmpegSource"
@@ -166,12 +152,8 @@ try {
         app_data_directory = "%APPDATA%\$AppDataName"
         bundled_components = [ordered]@{
             nvda_controller_client = "nvda/nvdaControllerClient64.dll"
-            mpv = "mpv/mpv.exe"
             libmpv = "mpv/libmpv-2.dll"
-            mpv_d3d_compiler = "mpv/d3dcompiler_43.dll"
-            rusty_ytdl_helper = "components/apricot-youtube-helper.exe"
-            rusty_ytdl_revision = "b1c6eb7c83f0d6189f256ed5df50019a5803c734"
-            yt_dlp = "components/yt-dlp.exe"
+            yt_dlp = "components/yt-dlp_win/yt-dlp.exe"
             yt_dlp_version = "2026.08.19"
             ffmpeg = "ffmpeg/ffmpeg.exe"
             node = "node/node.exe"

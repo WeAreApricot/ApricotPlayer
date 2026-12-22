@@ -64,7 +64,7 @@ def legacy_updater():
 def run_update(legacy, package: Path, target: Path, work: Path) -> subprocess.CompletedProcess:
     log = work / "updater.log"
     with package.open("rb") as handle:
-        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        digest = hashlib.sha256(handle.read()).hexdigest()
     script = legacy.write_portable_zip_update_script(
         str(package), str(target), str(target / "ApricotPlayer.exe"), 0, str(log),
         restart=False, expected_sha256=digest,
@@ -99,7 +99,7 @@ def main() -> None:
             downloaded = work / "ApricotPlayer.zip"
             downloaded.hardlink_to(package)
             assert run_update(legacy, downloaded, target, work).returncode == 0
-            for flag in ["--qualification-smoke", "--qualification-youtube-helper", "--qualification-ytdlp", "--qualification-playback"]:
+            for flag in ["--qualification-smoke", "--qualification-ytdlp", "--qualification-playback"]:
                 result = subprocess.run([str(target / "ApricotPlayer.exe"), flag],
                                         env={**os.environ, "TEMP": str(work), "TMP": str(work)},
                                         creationflags=subprocess.CREATE_NO_WINDOW)

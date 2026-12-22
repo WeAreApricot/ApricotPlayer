@@ -2,7 +2,6 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
-pub mod transcript_loader;
 #[cfg(windows)]
 pub mod transcript_win32;
 
@@ -45,13 +44,13 @@ mod first_run_language_win32;
 #[cfg(windows)]
 mod folder_dialog_win32;
 #[cfg(windows)]
+mod list_win32;
+#[cfg(windows)]
 mod playback_queue_win32;
 #[cfg(windows)]
 mod player_controls_win32;
 #[cfg(windows)]
 mod playlist_dialog_win32;
-#[cfg(windows)]
-mod podcast_win32;
 #[cfg(windows)]
 mod settings_win32;
 #[cfg(windows)]

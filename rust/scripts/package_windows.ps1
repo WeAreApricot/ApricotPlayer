@@ -29,10 +29,8 @@ try {
     & (Join-Path $PSScriptRoot "prepare_windows_runtimes.ps1")
 
     Write-Step "Qualifying real playback"
-    # The real libmpv tests find libmpv next to mpv.exe.
     New-Item -ItemType Directory -Path $Work -Force | Out-Null
-    Copy-Item -LiteralPath "$RepoRoot\vendor\mpv\mpv.exe", "$RepoRoot\vendor\mpv\d3dcompiler_43.dll", ".cargo-local\libmpv\libmpv-2.dll" -Destination $Work
-    $env:APRICOT_TEST_MPV = Join-Path $Work "mpv.exe"
+    $env:APRICOT_TEST_MPV = Join-Path $RustRoot ".cargo-local\libmpv\libmpv-2.dll"
     $env:APRICOT_TEST_FFMPEG = Join-Path $RepoRoot "vendor\ffmpeg\ffmpeg.exe"
     cargo test -p apricot-playback real_libmpv --locked -- --ignored --test-threads=1
     if ($LASTEXITCODE -ne 0) { throw "The real libmpv tests failed" }
@@ -54,7 +52,7 @@ try {
     $env:APRICOT_RELEASE_DIR = $Release
     cargo test --locked -p apricot-updater --features stable-identity --test release_files -- --ignored
     if ($LASTEXITCODE -ne 0) { throw "The updater rejected the installer or ZIP" }
-    foreach ($Check in "--qualification-smoke", "--qualification-ytdlp", "--qualification-youtube-helper", "--qualification-playback") {
+    foreach ($Check in "--qualification-smoke", "--qualification-ytdlp", "--qualification-playback") {
         $Run = Start-Process -FilePath (Join-Path $Root "ApricotPlayer.exe") -ArgumentList $Check -Wait -PassThru -WindowStyle Hidden
         if ($Run.ExitCode -ne 0) { throw "$Check failed with exit code $($Run.ExitCode)" }
         Write-Host "$Check passed"

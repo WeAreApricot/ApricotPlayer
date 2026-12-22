@@ -1,5 +1,7 @@
 //! Ordered playback queue with stable-identity deduplication.
 
+use std::collections::HashSet;
+
 use apricot_core::MediaItem;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,9 +38,7 @@ impl PlaybackQueue {
 
     pub fn replace(&mut self, items: Vec<MediaItem>) {
         self.items.clear();
-        for item in items {
-            let _ = self.add(item);
-        }
+        self.add_many(items);
     }
 
     pub fn add(&mut self, item: MediaItem) -> QueueAddOutcome {
@@ -61,11 +61,21 @@ impl PlaybackQueue {
 
     pub fn add_many(&mut self, items: impl IntoIterator<Item = MediaItem>) -> QueueBatchAddOutcome {
         let mut outcome = QueueBatchAddOutcome::default();
+        // The same rules as `add`, without comparing with every queued item.
+        let mut queued: HashSet<String> = self
+            .items
+            .iter()
+            .filter_map(MediaItem::stable_identity)
+            .collect();
         for item in items {
-            match self.add(item) {
-                QueueAddOutcome::Added => outcome.added += 1,
-                QueueAddOutcome::AlreadyPresent => outcome.already_present += 1,
-                QueueAddOutcome::Unplayable => outcome.unplayable += 1,
+            let identity = item.is_playable().then(|| item.stable_identity()).flatten();
+            match identity.map(|identity| queued.insert(identity)) {
+                Some(true) => {
+                    self.items.push(item);
+                    outcome.added += 1;
+                }
+                Some(false) => outcome.already_present += 1,
+                None => outcome.unplayable += 1,
             }
         }
         outcome

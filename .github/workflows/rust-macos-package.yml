@@ -109,7 +109,6 @@ jobs:
           EXE=$(python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleExecutable"])' "$APP/Contents/Info.plist")
           "$APP/Contents/MacOS/$EXE" --qualification-smoke
           "$APP/Contents/MacOS/$EXE" --qualification-ytdlp
-          "$APP/Contents/MacOS/$EXE" --qualification-youtube-helper
           "$APP/Contents/MacOS/$EXE" --qualification-playback
           hdiutil verify "$OUTPUT/"*.dmg
           cp "$APP/Contents/Resources/build-info.json" "$OUTPUT/build-info.json"

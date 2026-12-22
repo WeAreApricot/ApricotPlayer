@@ -8,8 +8,8 @@ use apricot_core::{
 };
 use apricot_media::{YoutubeCommand, YoutubeEngine, YoutubeResponsePayload};
 use apricot_platform::{
-    SingleInstanceOutcome, YoutubeHelperProcess, YtDlpYoutubeEngine, acquire_single_instance,
-    discover_app_paths, sync_startup_registration,
+    SingleInstanceOutcome, YtDlpYoutubeEngine, acquire_single_instance, discover_app_paths,
+    sync_startup_registration,
 };
 use apricot_storage::{
     BookmarkFile, LastPlayerSessionFile, MediaListFile, NotificationFile, PlaybackPositionFile,
@@ -239,19 +239,6 @@ fn run_qualification(arguments: &[std::ffi::OsString]) -> Result<bool, Box<dyn s
         }
         return Ok(true);
     }
-    if arguments
-        .iter()
-        .any(|argument| argument == "--qualification-youtube-helper")
-    {
-        let helper_path = apricot_platform::bundled_runtime_directory()
-            .ok_or("application executable has no parent directory")?
-            .join("components")
-            .join(apricot_platform::executable_name("apricot-youtube-helper"));
-        let helper = YoutubeHelperProcess::start(&helper_path)?;
-        assert!(!helper.helper_version().is_empty());
-        assert!(!helper.backend_revision().is_empty());
-        return Ok(true);
-    }
     // The installer registers the same current-user values as Settings'
     // "Set default player"; the release script turns these lines into its
     // registry section. Arguments: the flag, then the installed executable.
@@ -323,8 +310,6 @@ fn qualify_packaged_playback() -> Result<(), Box<dyn std::error::Error>> {
         MpvLaunchOptions, MpvVideoMode, PlaybackCommand, PlaybackEvent, PlaybackRuntime,
     };
 
-    let root = apricot_platform::bundled_runtime_directory()
-        .ok_or("application executable has no parent directory")?;
     let fixture = std::env::temp_dir().join(format!(
         "apricot-player-qualification-{}.wav",
         std::process::id()
@@ -332,16 +317,8 @@ fn qualify_packaged_playback() -> Result<(), Box<dyn std::error::Error>> {
     write_silent_wav(&fixture)?;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut options = MpvLaunchOptions::new(
-            root.join("mpv")
-                .join(apricot_platform::executable_name("mpv")),
+            apricot_platform::mpv_library().ok_or("packaged libmpv was not found")?,
         );
-        #[cfg(windows)]
-        let library_name = "libmpv-2.dll";
-        #[cfg(target_os = "macos")]
-        let library_name = "libmpv.2.dylib";
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let library_name = "libmpv.so.2";
-        options.library = Some(root.join("mpv").join(library_name));
         options.video_mode = MpvVideoMode::AudioOnly;
         options.audio_driver = Some("null".to_owned());
         let item = MediaItem {

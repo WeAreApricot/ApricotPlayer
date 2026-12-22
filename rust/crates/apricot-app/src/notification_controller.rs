@@ -76,6 +76,29 @@ impl NotificationController {
         self.load_error.as_deref()
     }
 
+    /// Adds the notifications of one check, the last one first, with a single
+    /// durable write.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the complete replacement cannot be persisted.
+    pub fn add_many(
+        &mut self,
+        notifications: Vec<AppNotification>,
+    ) -> Result<(), NotificationControllerError> {
+        self.ensure_writable()?;
+        if notifications.is_empty() {
+            return Ok(());
+        }
+        let candidate = notifications
+            .into_iter()
+            .rev()
+            .chain(self.notifications.iter().cloned())
+            .take(MAX_NOTIFICATIONS)
+            .collect();
+        self.commit(candidate)
+    }
+
     /// Inserts one newest-first entry and applies Python's 200-entry bound.
     ///
     /// # Errors
@@ -85,11 +108,7 @@ impl NotificationController {
         &mut self,
         notification: AppNotification,
     ) -> Result<(), NotificationControllerError> {
-        self.ensure_writable()?;
-        let mut candidate = self.notifications.clone();
-        candidate.insert(0, notification);
-        candidate.truncate(MAX_NOTIFICATIONS);
-        self.commit(candidate)
+        self.add_many(vec![notification])
     }
 
     /// Removes one displayed notification.

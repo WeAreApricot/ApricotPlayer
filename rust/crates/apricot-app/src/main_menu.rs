@@ -3,11 +3,15 @@
 use std::{
     collections::{BTreeMap, HashSet},
     fmt::Write as _,
-    sync::OnceLock,
+    io::Read as _,
+    sync::{Arc, OnceLock},
 };
 
 use apricot_core::{
-    TranslationCatalog, action::action_by_id, locale::LANGUAGES, menu::CUSTOMIZABLE_MAIN_MENU,
+    TranslationCatalog,
+    action::action_by_id,
+    locale::{LANGUAGES, Texts},
+    menu::CUSTOMIZABLE_MAIN_MENU,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -146,139 +150,38 @@ pub fn embedded_catalog(requested_code: &str) -> TranslationCatalog {
         .clone()
 }
 
-fn build_embedded_catalog(selected_code: &str) -> TranslationCatalog {
-    let rust_strings = rust_only_strings();
-    let mut english = parse_embedded_locale(locale_source("en"));
-    add_rust_only_strings(&mut english, &rust_strings, "en");
+fn build_embedded_catalog(selected_code: &'static str) -> TranslationCatalog {
+    static ENGLISH: OnceLock<Arc<Texts>> = OnceLock::new();
+    let english = ENGLISH.get_or_init(|| embedded_texts("en")).clone();
     let selected = if selected_code == "en" {
         english.clone()
     } else {
-        let mut selected = parse_embedded_locale(locale_source(selected_code));
-        add_rust_only_strings(&mut selected, &rust_strings, selected_code);
-        selected
+        embedded_texts(selected_code)
     };
     TranslationCatalog::new(selected_code, english, selected)
 }
 
-fn parse_embedded_locale(source: &str) -> BTreeMap<String, String> {
-    let mut locale: BTreeMap<String, String> =
-        serde_json::from_str(source).expect("embedded locale must remain valid");
-    for text in locale.values_mut() {
-        // Some were converted twice.
-        for _ in 0..3 {
-            let Some(repaired) = repair_mojibake(text) else {
-                break;
-            };
-            *text = repaired;
-        }
+/// The final texts of one language. `build.rs` combined and compressed them,
+/// so a start unpacks two languages instead of parsing the JSON of all 27.
+/// They stay in memory for the whole run.
+fn embedded_texts(code: &str) -> Arc<Texts> {
+    let mut unpacked = String::new();
+    flate2::read::DeflateDecoder::new(packed_locale(code))
+        .read_to_string(&mut unpacked)
+        .expect("embedded locale must remain valid");
+    let mut parts = String::leak(unpacked).split('\0');
+    let mut texts = Texts::new();
+    while let (Some(key), Some(text)) = (parts.next(), parts.next()) {
+        texts.insert(key, text);
     }
-    locale
+    Arc::new(texts)
 }
 
-/// Some texts of the shared locales were saved as UTF-8 read as Windows-1250,
-/// so NVDA read `SploĹˇno` for `Splošno` (beta 8). Such a text turns back
-/// into valid UTF-8 when written in Windows-1250; a correct text with
-/// accented letters does not, because its bytes are not UTF-8.
-fn repair_mojibake(text: &str) -> Option<String> {
-    if text.is_ascii() {
-        return None;
-    }
-    let (bytes, _, unmappable) = encoding_rs::WINDOWS_1250.encode(text);
-    if unmappable {
-        return None;
-    }
-    std::str::from_utf8(&bytes)
-        .ok()
-        .filter(|repaired| *repaired != text)
-        .map(str::to_owned)
-}
+include!(concat!(env!("OUT_DIR"), "/packed_locales.rs"));
 
-/// Texts that only the Rust port needs, keyed by text key and then language
-/// code. They never replace a text from the Python locales.
-type RustOnlyStrings = BTreeMap<String, BTreeMap<String, String>>;
-
-fn rust_only_strings() -> RustOnlyStrings {
-    serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/locales/rust_strings.json"
-    )))
-    .expect("embedded Rust-only strings must remain valid")
-}
-
-fn add_rust_only_strings(
-    locale: &mut BTreeMap<String, String>,
-    strings: &RustOnlyStrings,
-    code: &str,
-) {
-    for (key, translations) in strings {
-        let Some(text) = translations.get(code) else {
-            continue;
-        };
-        match key.split_once('@') {
-            None => {
-                locale.entry(key.clone()).or_insert_with(|| text.clone());
-            }
-            // A platform's own wording replaces the shared text there, for
-            // example "menu bar" instead of "system tray" on macOS. A fix
-            // corrects a Python text in the languages it lists, for example
-            // Slovenian without its letters č, š and ž (2.1.1).
-            Some((base, platform)) if platform == CURRENT_PLATFORM || platform == "fix" => {
-                locale.insert(base.to_owned(), text.clone());
-            }
-            Some(_) => {}
-        }
-    }
-}
-
-/// The suffix of the platform texts that apply to this build.
-const CURRENT_PLATFORM: &str = if cfg!(target_os = "macos") {
-    "macos"
-} else {
-    "windows"
-};
-
-macro_rules! locale_json {
-    ($code:literal) => {
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../apricot/locales/",
-            $code,
-            ".json"
-        ))
-    };
-}
-
-fn locale_source(code: &str) -> &'static str {
-    match code {
-        "sl" => locale_json!("sl"),
-        "de" => locale_json!("de"),
-        "fr" => locale_json!("fr"),
-        "es" => locale_json!("es"),
-        "pt" => locale_json!("pt"),
-        "it" => locale_json!("it"),
-        "pl" => locale_json!("pl"),
-        "nl" => locale_json!("nl"),
-        "sv" => locale_json!("sv"),
-        "hr" => locale_json!("hr"),
-        "sr" => locale_json!("sr"),
-        "cs" => locale_json!("cs"),
-        "sk" => locale_json!("sk"),
-        "hu" => locale_json!("hu"),
-        "ro" => locale_json!("ro"),
-        "tr" => locale_json!("tr"),
-        "uk" => locale_json!("uk"),
-        "ru" => locale_json!("ru"),
-        "ja" => locale_json!("ja"),
-        "ko" => locale_json!("ko"),
-        "zh" => locale_json!("zh"),
-        "ar" => locale_json!("ar"),
-        "hi" => locale_json!("hi"),
-        "id" => locale_json!("id"),
-        "fi" => locale_json!("fi"),
-        "el" => locale_json!("el"),
-        _ => locale_json!("en"),
-    }
-}
+#[cfg(test)]
+#[path = "../locale_source.rs"]
+mod locale_source;
 
 fn is_available(id: &str, availability: MainMenuAvailability) -> bool {
     match id {
@@ -352,7 +255,11 @@ mod tests {
         );
         assert_eq!(embedded_catalog("sr").text("main_menu"), "Главни мени");
         for correct in ["Slovenščina", "Änderungen", "Čas še ni", "Привет", "Ünlü"] {
-            assert_eq!(super::repair_mojibake(correct), None, "{correct}");
+            assert_eq!(
+                super::locale_source::repair_mojibake(correct),
+                None,
+                "{correct}"
+            );
         }
         // No shipped text still holds a UTF-8 letter seen through
         // Windows-1250: a lead byte with its continuation bytes.
@@ -363,7 +270,7 @@ mod tests {
             (!unmappable && bytes.len() == 1).then(|| bytes[0])
         };
         for language in LANGUAGES {
-            let locale = super::parse_embedded_locale(super::locale_source(language.code));
+            let locale = super::locale_source::python_locale(language.code);
             let broken: Vec<_> = locale
                 .iter()
                 .filter(|(_, text)| {
@@ -480,9 +387,29 @@ mod tests {
         );
     }
 
+    /// The suffix of the platform texts that apply to this build.
+    const CURRENT_PLATFORM: &str = if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "windows"
+    };
+
     #[test]
     fn every_shipped_locale_is_embedded() {
+        let strings = super::locale_source::rust_only_strings();
         for language in LANGUAGES {
+            let combined =
+                super::locale_source::combined_locale(language.code, &strings, CURRENT_PLATFORM);
+            assert!(
+                super::embedded_texts(language.code)
+                    .iter()
+                    .map(|(key, text)| (*key, *text))
+                    .eq(combined
+                        .iter()
+                        .map(|(key, text)| (key.as_str(), text.as_str()))),
+                "{}",
+                language.code
+            );
             let catalog = embedded_catalog(language.code);
             assert_eq!(catalog.selected_code(), language.code);
             assert!(catalog.english_key_count() > 500);
@@ -493,8 +420,8 @@ mod tests {
 
     #[test]
     fn rust_only_strings_cover_every_language_without_replacing_python_texts() {
-        let python_english = super::parse_embedded_locale(super::locale_source("en"));
-        let strings = super::rust_only_strings();
+        let python_english = super::locale_source::python_locale("en");
+        let strings = super::locale_source::rust_only_strings();
         for (key, translations) in &strings {
             let key = key.clone();
             let platform = key.split_once('@');
@@ -539,9 +466,9 @@ mod tests {
                     // This platform's own wording of a text wins over a fix.
                     Some((base, "fix"))
                         if strings
-                            .get(&format!("{base}@{}", super::CURRENT_PLATFORM))
+                            .get(&format!("{base}@{CURRENT_PLATFORM}"))
                             .is_some_and(|platform| platform.contains_key(language.code)) => {}
-                    Some((base, name)) if name == super::CURRENT_PLATFORM || name == "fix" => {
+                    Some((base, name)) if name == CURRENT_PLATFORM || name == "fix" => {
                         assert_eq!(embedded_catalog(language.code).text(base), text);
                     }
                     Some(_) => {}

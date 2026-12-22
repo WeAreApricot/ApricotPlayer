@@ -1,3 +1,19 @@
+# v2.3.0-beta.8 - Faster and smaller
+
+## Changed
+
+- ApricotPlayer opens faster: about 0.18 instead of 0.26 seconds on our Windows test computer.
+- Long lists appear almost at once on Windows. A list of 5,000 items took about one and a half seconds to fill and now takes less than a tenth of a second.
+- The first YouTube search or playback after opening ApricotPlayer on Windows starts about one second sooner.
+- Podcasts and RSS feeds are checked six at a time, so a check of many feeds ends sooner.
+- Your top songs and artists on Spotify load faster. After Spotify changes its web player, its lists come back sooner.
+- The Windows download and the installed program are about a quarter smaller. The installer is 129 MB instead of 173 MB.
+- If ApricotPlayer has already updated yt-dlp on your Windows computer, the next yt-dlp check downloads it once more in the form that starts faster.
+
+## Fixed
+
+- Windows now uses the yt-dlp update channel you chose in Settings: stable, nightly or master. Before, it always used stable.
+
 # v2.3.0-beta.7 - Liked songs in smart playlists
 
 ## Listening

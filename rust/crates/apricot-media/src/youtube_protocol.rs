@@ -1,37 +1,9 @@
-//! Versioned protocol shared by `ApricotPlayer` and its independently replaceable
-//! Rust `YouTube` helper. Messages are newline-delimited JSON with a hard size cap.
+//! Commands and results shared by the interfaces and the `yt-dlp` engine.
 
 use apricot_core::MediaItem;
 use serde::{Deserialize, Serialize};
 
-pub const YOUTUBE_HELPER_PROTOCOL_VERSION: u32 = 4;
-pub const MAX_YOUTUBE_MESSAGE_BYTES: usize = 1_048_576;
 pub const MAX_YOUTUBE_METADATA_ITEMS: usize = 10;
-pub const RUSTY_YTDL_REVISION: &str = "b1c6eb7c83f0d6189f256ed5df50019a5803c734";
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum YoutubeBackend {
-    #[default]
-    YtDlp,
-    RustyYtdl,
-}
-
-impl YoutubeBackend {
-    pub const fn setting_value(self) -> &'static str {
-        match self {
-            Self::YtDlp => "yt-dlp",
-            Self::RustyYtdl => "rusty_ytdl",
-        }
-    }
-
-    pub fn from_setting_value(value: &str) -> Self {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "rusty_ytdl" => Self::RustyYtdl,
-            _ => Self::YtDlp,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -183,23 +155,6 @@ pub struct YoutubeSessionConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct YoutubeRequest {
-    pub protocol_version: u32,
-    pub request_id: u64,
-    pub command: YoutubeCommand,
-}
-
-impl YoutubeRequest {
-    pub const fn new(request_id: u64, command: YoutubeCommand) -> Self {
-        Self {
-            protocol_version: YOUTUBE_HELPER_PROTOCOL_VERSION,
-            request_id,
-            command,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum YoutubeCommand {
     Hello,
@@ -232,28 +187,6 @@ pub enum YoutubeCommand {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct YoutubeResponse {
-    pub protocol_version: u32,
-    pub request_id: u64,
-    #[serde(flatten)]
-    pub payload: YoutubeResponsePayload,
-}
-
-impl YoutubeResponse {
-    pub const fn success(request_id: u64, payload: YoutubeResponsePayload) -> Self {
-        Self {
-            protocol_version: YOUTUBE_HELPER_PROTOCOL_VERSION,
-            request_id,
-            payload,
-        }
-    }
-
-    pub fn failure(request_id: u64, error: YoutubeHelperError) -> Self {
-        Self::success(request_id, YoutubeResponsePayload::Error { error })
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum YoutubeResponsePayload {
     Hello {
@@ -274,9 +207,6 @@ pub enum YoutubeResponsePayload {
         formats: Vec<YoutubeFormat>,
     },
     ShuttingDown,
-    Error {
-        error: YoutubeHelperError,
-    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -412,48 +342,20 @@ pub enum YoutubeErrorCode {
     Internal,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, thiserror::Error)]
-#[error("{message}")]
-pub struct YoutubeHelperError {
-    pub code: YoutubeErrorCode,
-    pub message: String,
-    pub retryable: bool,
-}
-
-impl YoutubeHelperError {
-    pub fn new(code: YoutubeErrorCode, message: impl Into<String>, retryable: bool) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            retryable,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        YOUTUBE_HELPER_PROTOCOL_VERSION, YoutubeCommand, YoutubeFormat, YoutubeFormatTracks,
-        YoutubeFormatTransport, YoutubeRequest, YoutubeSessionConfig, YoutubeStreamPreference,
-        select_youtube_playback_formats,
+        YoutubeFormat, YoutubeFormatTracks, YoutubeFormatTransport, YoutubeSessionConfig,
+        YoutubeStreamPreference, select_youtube_playback_formats,
     };
 
     #[test]
-    fn protocol_round_trip_does_not_expose_absent_secrets() {
-        let request = YoutubeRequest::new(
-            42,
-            YoutubeCommand::Configure {
-                config: YoutubeSessionConfig::default(),
-            },
-        );
-        let json = serde_json::to_string(&request).expect("serialize request");
+    fn absent_secrets_are_not_written() {
+        let json =
+            serde_json::to_string(&YoutubeSessionConfig::default()).expect("serialize config");
         assert!(!json.contains("cookies_header"));
         assert!(!json.contains("cookies_file"));
         assert!(!json.contains("proxy_url"));
-
-        let decoded: YoutubeRequest = serde_json::from_str(&json).expect("deserialize request");
-        assert_eq!(decoded, request);
-        assert_eq!(decoded.protocol_version, YOUTUBE_HELPER_PROTOCOL_VERSION);
     }
 
     fn format(

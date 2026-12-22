@@ -1,4 +1,4 @@
-# Puts the programs a Windows package bundles in place: mpv and libmpv, FFmpeg
+# Puts the programs a Windows package bundles in place: libmpv, FFmpeg
 # and Node.js. The local release build and the GitHub workflow both use it, so
 # their packages carry the same versions. Files already in place are kept.
 $ErrorActionPreference = "Stop"
@@ -10,8 +10,6 @@ $Vendor = Join-Path (Split-Path -Parent $RustRoot) "vendor"
 $LocalRoot = Join-Path $RustRoot ".cargo-local"
 $StampPath = Join-Path $LocalRoot "windows-runtimes.json"
 
-$Mpv = Join-Path $Vendor "mpv\mpv.exe"
-$D3dCompiler = Join-Path $Vendor "mpv\d3dcompiler_43.dll"
 $LibMpv = Join-Path $LocalRoot "libmpv\libmpv-2.dll"
 $Ffmpeg = Join-Path $Vendor "ffmpeg\ffmpeg.exe"
 $Node = Join-Path $Vendor "node\node.exe"
@@ -67,24 +65,13 @@ $Temporary = Join-Path $LocalRoot ("runtimes-staging-" + [Guid]::NewGuid().ToStr
 New-Item -ItemType Directory -Path $Temporary -Force | Out-Null
 try {
     # shinchiro keeps only recent builds, so none can be pinned for long.
-    # mpv.exe and libmpv come from the same newest x86_64 build, checked
-    # against their release digests; the real libmpv tests qualify it.
+    # The newest x86_64 build is checked against its release digest; the real
+    # libmpv tests qualify it.
     $Headers = @{ Accept = "application/vnd.github+json" }
     if ($env:GITHUB_TOKEN) { $Headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
     $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers $Headers
-    $Player = $Release.assets | Where-Object { $_.name -match '^mpv-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } | Select-Object -First 1
     $Library = $Release.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } | Select-Object -First 1
-    foreach ($Asset in @($Player, $Library)) {
-        if (-not $Asset -or $Asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Could not find the mpv x86_64 release assets" }
-    }
-    if (-not ((Test-InPlace $Mpv $Player.name) -and (Test-InPlace $D3dCompiler $Player.name))) {
-        $Archive = Join-Path $Temporary "mpv.7z"
-        Save-Verified $Player.browser_download_url $Archive $Player.digest.Substring(7)
-        Expand-Verified $Archive "mpv.exe" $Mpv
-        Expand-Verified $Archive "d3dcompiler_43.dll" $D3dCompiler
-        Set-InPlace $Mpv $Player.name
-        Set-InPlace $D3dCompiler $Player.name
-    }
+    if (-not $Library -or $Library.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Could not find the libmpv x86_64 release asset" }
     if (-not (Test-InPlace $LibMpv $Library.name)) {
         $Archive = Join-Path $Temporary "libmpv.7z"
         Save-Verified $Library.browser_download_url $Archive $Library.digest.Substring(7)
@@ -108,4 +95,4 @@ try {
 finally {
     Remove-Item -LiteralPath $Temporary -Recurse -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Windows runtimes are ready: $($Player.name), FFmpeg and Node.js $NodeVersion"
+Write-Host "Windows runtimes are ready: $($Library.name), FFmpeg and Node.js $NodeVersion"

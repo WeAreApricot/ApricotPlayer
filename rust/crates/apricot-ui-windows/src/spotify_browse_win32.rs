@@ -32,8 +32,8 @@ use windows::{
 };
 
 use super::{
-    MainView, WindowState, add_list_string, create_control, layout_button_row,
-    layout_controls_state, set_status, show_error_message, state, state_mut, wide,
+    MainView, WindowState, create_control, layout_button_row, layout_controls_state, set_status,
+    show_error_message, state, state_mut, wide,
 };
 
 const ID_SPOTIFY_QUERY: usize = 1062;
@@ -1395,9 +1395,7 @@ unsafe fn render(window: HWND, focus: bool) {
     super::set_open_button_label(state, "open");
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, &title);
-    for row in &rows {
-        add_list_string(state.list, row);
-    }
+    crate::list_win32::add_rows(state.list, rows.iter());
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(selected)), None);
     let watch = matches!(frame.source, Source::Playlist(_));
     layout_controls_state(window, state);

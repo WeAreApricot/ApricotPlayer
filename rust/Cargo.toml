@@ -3,7 +3,6 @@ resolver = "3"
 exclude = ["vendor"]
 members = [
     "apps/apricot-player",
-    "apps/apricot-youtube-helper",
     "crates/apricot-app",
     "crates/apricot-core",
     "crates/apricot-media",
@@ -19,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "2.3.0-beta.7"
+version = "2.3.0-beta.8"
 edition = "2024"
 rust-version = "1.98"
 publish = false
@@ -39,6 +38,7 @@ apricot-ui-windows = { path = "crates/apricot-ui-windows" }
 apricot-updater = { path = "crates/apricot-updater" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 encoding_rs = "0.8.41"
+flate2 = "1.1.10"
 libloading = "0.8"
 rand = "0.9"
 quick-xml = "0.42.0"
@@ -103,10 +103,85 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-lto = "thin"
+# One pass over the whole program, for size: a smaller executable is scanned
+# and loaded sooner. Code that works through audio, encryption or large lists
+# stays optimised for speed below.
+lto = "fat"
+opt-level = "s"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+[profile.release.package.symphonia-bundle-flac]
+opt-level = 3
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = 3
+[profile.release.package.symphonia-codec-vorbis]
+opt-level = 3
+[profile.release.package.symphonia-core]
+opt-level = 3
+[profile.release.package.symphonia-format-ogg]
+opt-level = 3
+[profile.release.package.librespot-audio]
+opt-level = 3
+[profile.release.package.librespot-playback]
+opt-level = 3
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.aws-lc-sys]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.ctr]
+opt-level = 3
+[profile.release.package.shannon]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.num-bigint]
+opt-level = 3
+[profile.release.package.num-bigint-dig]
+opt-level = 3
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.aho-corasick]
+opt-level = 3
+[profile.release.package.regex-automata]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.simd-adler32]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.serde_json]
+opt-level = 3
+[profile.release.package.quick-xml]
+opt-level = 3
+[profile.release.package.roxmltree]
+opt-level = 3
+[profile.release.package.encoding_rs]
+opt-level = 3
+[profile.release.package.libm]
+opt-level = 3
+[profile.release.package.apricot-core]
+opt-level = 3
+[profile.release.package.apricot-media]
+opt-level = 3
+[profile.release.package.apricot-platform]
+opt-level = 3
+[profile.release.package.apricot-playback]
+opt-level = 3
 
 # Narrow local patch, see vendor/librespot-connect/APRICOT-PATCH.md (SD-1).
 [patch.crates-io]

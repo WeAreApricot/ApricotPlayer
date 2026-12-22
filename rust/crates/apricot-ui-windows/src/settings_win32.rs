@@ -39,13 +39,13 @@ use windows::{
                 BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, CBS_DROPDOWNLIST, CW_USEDEFAULT,
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
                 GetMessageW, GetParent, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-                HMENU, IDC_ARROW, IDYES, IsDialogMessageW, KillTimer, LB_ADDSTRING,
-                LB_DELETESTRING, LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL,
-                LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MB_ICONERROR, MB_ICONINFORMATION,
-                MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow,
-                PostMessageW, PostQuitMessage, RegisterClassW, SB_VERT, SCROLLINFO, SIF_PAGE,
-                SIF_POS, SIF_RANGE, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+                HMENU, IDC_ARROW, IDYES, IsDialogMessageW, KillTimer, LB_DELETESTRING,
+                LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE,
+                LBS_NOTIFY, LoadCursorW, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
+                MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, PostMessageW,
+                PostQuitMessage, RegisterClassW, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE,
+                SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_HSCROLL,
                 WM_KEYDOWN, WM_NCDESTROY, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_TIMER, WM_VSCROLL,
                 WNDCLASSW, WS_CHILD, WS_EX_CLIENTEDGE, WS_GROUP, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
@@ -375,9 +375,10 @@ unsafe fn create_base_controls(
     )?;
     // The list's own text is not its name for a screen reader.
     crate::accessibility_win32::set_control_name(section_list, &section_list_name);
-    for section in &model.sections {
-        add_list_string(section_list, &section.label);
-    }
+    crate::list_win32::add_rows(
+        section_list,
+        model.sections.iter().map(|section| &section.label),
+    );
     SendMessageW(section_list, LB_SETCURSEL, Some(WPARAM(0)), None);
     if !SetWindowSubclass(section_list, Some(section_list_proc), 1, 0).as_bool() {
         return Err(windows::core::Error::from_thread());
@@ -930,9 +931,7 @@ unsafe fn create_bound_control(
                 WS_EX_CLIENTEDGE,
                 id,
             )?;
-            for category in &categories {
-                add_list_string(control, &category.label);
-            }
+            crate::list_win32::add_rows(control, categories.iter().map(|category| &category.label));
             SendMessageW(control, LB_SETCURSEL, Some(WPARAM(0)), None);
             (
                 Some(label),
@@ -968,9 +967,7 @@ unsafe fn create_bound_control(
                 WS_EX_CLIENTEDGE,
                 id,
             )?;
-            for action in &actions {
-                add_list_string(control, &shortcut_action_label(action));
-            }
+            crate::list_win32::add_rows(control, actions.iter().map(shortcut_action_label));
             if !actions.is_empty() {
                 SendMessageW(control, LB_SETCURSEL, Some(WPARAM(0)), None);
             }
@@ -1458,9 +1455,10 @@ unsafe fn refresh_shortcut_browser(state: &mut SettingsWindowState) {
         match &mut bound.binding {
             ControlBinding::ShortcutActionList(current) => {
                 SendMessageW(bound.control, LB_RESETCONTENT, None, None);
-                for action in &actions {
-                    add_list_string(bound.control, &shortcut_action_label(action));
-                }
+                crate::list_win32::add_rows(
+                    bound.control,
+                    actions.iter().map(shortcut_action_label),
+                );
                 if enabled {
                     SendMessageW(bound.control, LB_SETCURSEL, Some(WPARAM(index)), None);
                 }
@@ -2527,9 +2525,10 @@ unsafe fn rebuild_screen(window: HWND) {
     let _ = SetWindowTextW(state.section_list, PCWSTR(section_name.as_ptr()));
     crate::accessibility_win32::set_control_name(state.section_list, &model.section_list_name);
     SendMessageW(state.section_list, LB_RESETCONTENT, None, None);
-    for section in &model.sections {
-        add_list_string(state.section_list, &section.label);
-    }
+    crate::list_win32::add_rows(
+        state.section_list,
+        model.sections.iter().map(|section| &section.label),
+    );
     let selected = SettingsSection::ALL
         .iter()
         .position(|section| *section == state.selected_section)
@@ -3387,16 +3386,6 @@ unsafe fn create_control(
         Some(instance),
         None,
     )
-}
-
-unsafe fn add_list_string(control: HWND, value: &str) {
-    let value = wide(value);
-    SendMessageW(
-        control,
-        LB_ADDSTRING,
-        None,
-        Some(LPARAM(value.as_ptr() as isize)),
-    );
 }
 
 unsafe fn add_combo_string(control: HWND, value: &str) {

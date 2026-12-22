@@ -81,8 +81,8 @@ impl Shell {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
             platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-            mpv_path: apricot_platform::mpv_locations()
-                .map_or_else(|| "not found".to_owned(), |(_, p)| p.display().to_string()),
+            mpv_path: apricot_platform::mpv_library()
+                .map_or_else(|| "not found".to_owned(), |p| p.display().to_string()),
             ffmpeg_path: apricot_platform::ffmpeg_executable(
                 &self.application.settings().ffmpeg_location,
                 directory.as_deref(),

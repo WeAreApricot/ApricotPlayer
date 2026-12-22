@@ -69,15 +69,12 @@ impl UserPlaylistFile {
     ///
     /// Returns an error when the JSON shape or a nested media item is invalid.
     pub fn load(&self) -> Result<Vec<UserPlaylist>, UserPlaylistFileError> {
+        parse_playlists(&self.read_values()?)
+    }
+
+    fn read_values(&self) -> Result<Vec<Value>, UserPlaylistFileError> {
         match read_json::<Value>(&self.path) {
-            Ok(Value::Array(values)) => {
-                let playlists = values
-                    .iter()
-                    .enumerate()
-                    .map(|(index, value)| playlist_from_python_value(value, index))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(playlists)
-            }
+            Ok(Value::Array(values)) => Ok(values),
             Ok(_) => Err(UserPlaylistFileError::InvalidPlaylist { index: 0 }),
             Err(JsonFileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Vec::new())
@@ -95,8 +92,15 @@ impl UserPlaylistFile {
     ///
     /// As [`Self::load`], or when the cleaned playlists cannot be written.
     pub fn load_repairing(&self) -> Result<Vec<UserPlaylist>, UserPlaylistFileError> {
-        let playlists = self.load()?;
-        if crate::legacy_media::file_holds_private_address(&self.path, Some("items")) {
+        let values = self.read_values()?;
+        let playlists = parse_playlists(&values)?;
+        let private = |playlist: &Value| {
+            playlist
+                .get("items")
+                .and_then(Value::as_array)
+                .is_some_and(|items| items.iter().any(crate::legacy_media::holds_private_address))
+        };
+        if values.iter().any(private) {
             self.save(&playlists)?;
         }
         Ok(playlists)
@@ -112,6 +116,14 @@ impl UserPlaylistFile {
         write_json_atomic(&self.path, &values)?;
         Ok(())
     }
+}
+
+fn parse_playlists(values: &[Value]) -> Result<Vec<UserPlaylist>, UserPlaylistFileError> {
+    values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| playlist_from_python_value(value, index))
+        .collect()
 }
 
 fn playlist_from_python_value(

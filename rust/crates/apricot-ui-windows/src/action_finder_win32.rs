@@ -330,15 +330,13 @@ unsafe fn refresh_results(window: HWND) {
             Some(LPARAM(label.as_ptr() as isize)),
         );
     } else {
-        for index in &state.filtered {
-            let label = wide(&state.model.items[*index].label);
-            SendMessageW(
-                state.results,
-                LB_ADDSTRING,
-                None,
-                Some(LPARAM(label.as_ptr() as isize)),
-            );
-        }
+        crate::list_win32::add_rows(
+            state.results,
+            state
+                .filtered
+                .iter()
+                .map(|index| &state.model.items[*index].label),
+        );
     }
     SendMessageW(state.results, LB_SETCURSEL, Some(WPARAM(0)), None);
 }

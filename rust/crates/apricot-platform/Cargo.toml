@@ -12,7 +12,7 @@ apricot-updater.workspace = true
 chrono.workspace = true
 encoding_rs.workspace = true
 reqwest = { workspace = true, features = ["cookies"] }
-flate2 = "1.1.10"
+flate2.workspace = true
 rand.workspace = true
 # SAPISIDHASH for the YouTube account name (2.2.0).
 sha1 = "0.10"

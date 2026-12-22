@@ -8,7 +8,11 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -17,11 +21,10 @@ use crate::soundcloud_search::{SoundcloudCollectionSearch, search_soundcloud_col
 use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
 use apricot_media::cookie_errors::{is_age_or_js_playback_error, is_cookie_auth_error};
 use apricot_media::{
-    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeBackend, YoutubeCapability,
-    YoutubeCollectionKind, YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode,
-    YoutubeFormat, YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload,
-    YoutubeRuntime, YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig,
-    YoutubeStreamPreference,
+    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeCapability, YoutubeCollectionKind,
+    YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode, YoutubeFormat,
+    YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload, YoutubeRuntime,
+    YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
 };
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -60,6 +63,9 @@ pub enum YtDlpError {
 
 pub struct YtDlpYoutubeEngine {
     executable: PathBuf,
+    /// The bundled components of an engine that lives as long as the
+    /// application: it follows an update to the newly installed yt-dlp.
+    components: Option<PathBuf>,
     config: YoutubeSessionConfig,
     popular_cache: Option<PopularCollectionCache>,
 }
@@ -84,6 +90,7 @@ impl YtDlpYoutubeEngine {
         }
         Ok(Self {
             executable: executable.to_owned(),
+            components: None,
             config: YoutubeSessionConfig::default(),
             popular_cache: None,
         })
@@ -338,11 +345,10 @@ impl YtDlpYoutubeEngine {
     /// same arguments already waits.
     fn prewarm_search(&self, fetch_limit: u32) {
         if WARM_PROCESSES_ENABLED {
-            spawn_warm_process(
-                &WARM_SEARCH,
-                &self.executable,
-                self.warm_search_arguments(fetch_limit),
-            );
+            // On its own thread: the results already wait to be shown.
+            let executable = self.executable.clone();
+            let arguments = self.warm_search_arguments(fetch_limit);
+            thread::spawn(move || spawn_warm_process(&WARM_SEARCH, &executable, arguments));
         }
     }
 
@@ -682,11 +688,9 @@ impl YtDlpYoutubeEngine {
     /// the same arguments already waits.
     fn prewarm_resolver(&self) {
         if WARM_PROCESSES_ENABLED {
-            spawn_warm_process(
-                &WARM_RESOLVER,
-                &self.executable,
-                self.warm_resolve_arguments(),
-            );
+            // On its own thread: the result already waits to be played.
+            let (executable, arguments) = (self.executable.clone(), self.warm_resolve_arguments());
+            thread::spawn(move || spawn_warm_process(&WARM_RESOLVER, &executable, arguments));
         }
     }
 
@@ -863,8 +867,8 @@ where
     collect_process_output(child, OPERATION_TIMEOUT, end)
 }
 
-/// Starting yt-dlp.exe costs about a second before it does any work (measured
-/// 1.15 s for `--version`). A process started in advance with
+/// Starting yt-dlp costs time before it does any work (measured 1.66 s for
+/// `--version` of the one-file program, 0.59 s of the folder build). A process started in advance with
 /// `--batch-file -` has paid that and waits for its URL on standard input;
 /// a playback start through it measured 0.6 to 1 s faster, a search 0.9 to
 /// 1.1 s (2.1.6). Apricot stops them when it exits: a closed pipe alone did
@@ -877,6 +881,9 @@ struct WarmProcess {
     arguments: Vec<OsString>,
     child: Child,
 }
+
+/// Set when the application exits: nothing may start a process after that.
+static WARM_STOPPED: AtomicBool = AtomicBool::new(false);
 
 /// The process for the next playback start.
 static WARM_RESOLVER: Mutex<Option<WarmProcess>> = Mutex::new(None);
@@ -941,6 +948,7 @@ pub fn mark_watched(executable: &Path, config: &YoutubeSessionConfig, media_url:
 /// Stops the waiting yt-dlp processes; the application calls this when it
 /// exits.
 pub fn stop_warm_processes() {
+    WARM_STOPPED.store(true, Ordering::SeqCst);
     for slot in [&WARM_RESOLVER, &WARM_SEARCH] {
         let Ok(mut slot) = slot.lock() else {
             continue;
@@ -999,6 +1007,10 @@ fn spawn_warm_process(
     let Ok(mut slot) = slot.lock() else {
         return;
     };
+    // Read under the lock that the exit takes after setting it.
+    if WARM_STOPPED.load(Ordering::SeqCst) {
+        return;
+    }
     if let Some(warm) = slot.as_mut() {
         if warm.executable == executable
             && warm.arguments == arguments
@@ -1206,6 +1218,12 @@ impl YoutubeEngine for YtDlpYoutubeEngine {
         &mut self,
         command: YoutubeCommand,
     ) -> Result<YoutubeResponsePayload, YoutubeEngineError> {
+        if let Some(components) = self.components.as_deref() {
+            let executable = crate::app_update::preferred_ytdlp_executable(components);
+            if executable.is_file() {
+                self.executable = executable;
+            }
+        }
         let result = match command {
             YoutubeCommand::Hello => self.version().map(|version| YoutubeResponsePayload::Hello {
                 helper_version: version.clone(),
@@ -1363,37 +1381,25 @@ fn collection_kind_accepts(kind: YoutubeCollectionKind, item: MediaKind) -> bool
     }
 }
 
-/// Creates the selected backend lazily. Neither helper nor `yt-dlp` is started
+/// Creates the engine lazily: `yt-dlp` is not started
 /// during application startup.
 ///
 /// # Errors
 ///
 /// Returns an error only when the bounded runtime worker cannot be created.
 pub fn spawn_youtube_runtime(
-    backend: YoutubeBackend,
     components_directory: &Path,
 ) -> Result<YoutubeRuntime, YoutubeRuntimeError> {
-    let executable = match backend {
-        YoutubeBackend::YtDlp => {
-            crate::app_update::preferred_ytdlp_executable(components_directory)
-        }
-        YoutubeBackend::RustyYtdl => components_directory.join(component_executable(backend)),
-    };
-    YoutubeRuntime::spawn(Box::new(move || match backend {
-        YoutubeBackend::YtDlp => YtDlpYoutubeEngine::new(&executable)
-            .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default())),
-        YoutubeBackend::RustyYtdl => super::YoutubeHelperProcess::start(&executable)
-            .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| YoutubeEngineError::new(error.to_string(), true)),
+    let components = components_directory.to_owned();
+    YoutubeRuntime::spawn(Box::new(move || {
+        let executable = crate::app_update::preferred_ytdlp_executable(&components);
+        YtDlpYoutubeEngine::new(&executable)
+            .map(|mut engine| {
+                engine.components = Some(components.clone());
+                Box::new(engine) as Box<dyn YoutubeEngine>
+            })
+            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default()))
     }))
-}
-
-fn component_executable(backend: YoutubeBackend) -> String {
-    crate::executable_name(match backend {
-        YoutubeBackend::YtDlp => "yt-dlp",
-        YoutubeBackend::RustyYtdl => "apricot-youtube-helper",
-    })
 }
 
 fn validate_config(config: &YoutubeSessionConfig) -> Result<(), YtDlpError> {

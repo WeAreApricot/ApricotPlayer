@@ -20,12 +20,12 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GW_CHILD, GW_HWNDNEXT, GetMessageW,
-                GetWindow, IsChild, IsWindow, IsWindowVisible, KillTimer, LB_ADDSTRING,
-                LB_DELETESTRING, LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL,
-                LBN_DBLCLK, LBS_NOTIFY, MF_STRING, MSG, MoveWindow, PostQuitMessage, SW_HIDE,
-                SW_SHOW, SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
-                TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT,
-                WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+                GetWindow, IsChild, IsWindow, IsWindowVisible, KillTimer, LB_DELETESTRING,
+                LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
+                LBS_NOTIFY, MF_STRING, MSG, MoveWindow, PostQuitMessage, SW_HIDE, SW_SHOW,
+                SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT, WS_CHILD,
+                WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -141,15 +141,7 @@ unsafe fn set_text(control: HWND, text: &str) {
 
 unsafe fn fill(list: HWND, rows: &[String], selected: usize) {
     SendMessageW(list, LB_RESETCONTENT, None, None);
-    for row in rows {
-        let row = wide(row);
-        SendMessageW(
-            list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(row.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(list, rows.iter());
     if !rows.is_empty() {
         SendMessageW(
             list,

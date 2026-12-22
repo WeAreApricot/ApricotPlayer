@@ -36,7 +36,6 @@ pub mod transcript;
 pub mod windows_registration;
 pub mod youtube_account;
 pub mod youtube_data_api;
-pub mod youtube_helper_process;
 pub mod youtube_related;
 pub mod youtube_search_service;
 pub mod youtube_uploads_feed;
@@ -57,8 +56,8 @@ pub use download::{
     DownloadSummary, VideoDownloadFormat, YtDlpDownloader, batch_outcome,
 };
 pub use local_edit::{
-    LocalEditJob, LocalEditRender, run_ffmpeg_conversion, run_ffmpeg_conversion_cancellable,
-    save_local_edit,
+    LocalEditJob, LocalEditRender, RenderAudio, run_ffmpeg_conversion,
+    run_ffmpeg_conversion_cancellable, save_local_edit,
 };
 pub use local_media::{
     LocalMediaError, MEDIA_EXTENSIONS, scan_local_media_folder, scan_local_media_folder_with_cancel,
@@ -73,7 +72,6 @@ pub use windows_registration::{
     startup_command, startup_value_name, sync_startup_registration, windows_platform_description,
 };
 pub use youtube_data_api::{YoutubeDataApiClient, YoutubeDataApiError};
-pub use youtube_helper_process::{YoutubeHelperProcess, YoutubeProcessError};
 pub use youtube_search_service::{
     YoutubeSearchService, YoutubeSearchServiceError, YoutubeSearchServiceUpdate,
 };
@@ -129,43 +127,33 @@ pub fn computer_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_default()
 }
 
-/// The bundled mpv: its executable (for the working directory and the
-/// external-process fallback) and the libmpv library the player loads.
-/// Windows needs both files in `mpv` next to the application (Windows
-/// `playback_launch_options`). macOS uses `mpv/libmpv.2.dylib` next to the
+/// The bundled libmpv library the player loads: `mpv/libmpv-2.dll` next to
+/// the Windows application, `mpv/libmpv.2.dylib` next to the macOS
 /// executable, in a development build also Homebrew's libmpv.
 #[must_use]
-pub fn mpv_locations() -> Option<(PathBuf, PathBuf)> {
-    let directory = bundled_runtime_directory()?.join("mpv");
-    #[cfg(windows)]
-    {
-        let executable = directory.join("mpv.exe");
-        let library = directory.join("libmpv-2.dll");
-        (executable.is_file() && library.is_file()).then_some((executable, library))
-    }
-    #[cfg(not(windows))]
-    {
-        let bundled = directory.join(if cfg!(target_os = "macos") {
+pub fn mpv_library() -> Option<PathBuf> {
+    let bundled = bundled_runtime_directory()?
+        .join("mpv")
+        .join(if cfg!(windows) {
+            "libmpv-2.dll"
+        } else if cfg!(target_os = "macos") {
             "libmpv.2.dylib"
         } else {
             "libmpv.so.2"
         });
-        let library = std::iter::once(bundled)
-            .chain(
-                cfg!(debug_assertions)
-                    .then(|| {
-                        [
-                            PathBuf::from("/opt/homebrew/lib/libmpv.2.dylib"),
-                            PathBuf::from("/usr/local/lib/libmpv.2.dylib"),
-                        ]
-                    })
-                    .into_iter()
-                    .flatten(),
-            )
-            .find(|path| path.is_file())?;
-        let executable = library.with_file_name(executable_name("mpv"));
-        Some((executable, library))
-    }
+    std::iter::once(bundled)
+        .chain(
+            cfg!(all(target_os = "macos", debug_assertions))
+                .then(|| {
+                    [
+                        PathBuf::from("/opt/homebrew/lib/libmpv.2.dylib"),
+                        PathBuf::from("/usr/local/lib/libmpv.2.dylib"),
+                    ]
+                })
+                .into_iter()
+                .flatten(),
+        )
+        .find(|path| path.is_file())
 }
 
 /// Bundled tools live beside the executable, or under `_internal` in Windows

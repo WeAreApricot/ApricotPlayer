@@ -18,8 +18,7 @@ use apricot_app::{
 };
 use apricot_core::{MediaItem, MediaSource};
 use apricot_media::{
-    YoutubeBackend, YoutubeFormat, YoutubeSessionConfig, YoutubeStreamPreference,
-    select_youtube_playback_formats,
+    YoutubeFormat, YoutubeSessionConfig, YoutubeStreamPreference, select_youtube_playback_formats,
 };
 use apricot_platform::{YoutubeSearchService, YoutubeSearchServiceUpdate};
 use apricot_playback::PlaybackEvent;
@@ -219,9 +218,6 @@ mod parity_tests {
     }
 }
 
-/// Windows `YOUTUBE_BACKEND`.
-const YOUTUBE_BACKEND: YoutubeBackend = YoutubeBackend::YtDlp;
-
 /// Windows `YoutubeResolvePurpose`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResolvePurpose {
@@ -324,17 +320,6 @@ fn stream_preference(value: &str) -> YoutubeStreamPreference {
         "video" => YoutubeStreamPreference::PreferVideo,
         "audio" => YoutubeStreamPreference::PreferAudio,
         _ => YoutubeStreamPreference::Automatic,
-    }
-}
-
-/// Windows `media_resolve_backend`.
-pub(crate) fn media_resolve_backend(item: &MediaItem) -> YoutubeBackend {
-    if item.source == MediaSource::Soundcloud
-        || (item.source == MediaSource::Direct && item.youtube_url_at_timestamp(0.0).is_none())
-    {
-        YoutubeBackend::YtDlp
-    } else {
-        YOUTUBE_BACKEND
     }
 }
 
@@ -697,15 +682,11 @@ impl Shell {
             return;
         };
         let config = self.youtube_session_config();
-        match self.youtube.search.start(
-            YOUTUBE_BACKEND,
-            &components,
-            config,
-            generation,
-            query,
-            kind,
-            limit,
-        ) {
+        match self
+            .youtube
+            .search
+            .start(&components, config, generation, query, kind, limit)
+        {
             Ok(()) => ui.set_background_polling(true),
             Err(error) => self.finish_youtube_error_state(ui, generation, &error.to_string()),
         }
@@ -1065,21 +1046,17 @@ impl Shell {
             }
         }
         let token = self.youtube.next_token();
-        let backend = media_resolve_backend(item);
         let Some(components) = components_directory() else {
             self.report_resolve_start_error(ui, purpose, "Application path is unavailable");
             return;
         };
         let preference = stream_preference(&self.application.settings().stream_format_preference);
         let config = self.youtube_session_config();
-        match self.youtube.search.start_resolve(
-            backend,
-            &components,
-            config,
-            token,
-            url,
-            preference,
-        ) {
+        match self
+            .youtube
+            .search
+            .start_resolve(&components, config, token, url, preference)
+        {
             Ok(()) => {
                 let pending = PendingResolve {
                     token,

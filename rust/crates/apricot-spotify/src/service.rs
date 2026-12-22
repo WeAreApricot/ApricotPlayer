@@ -569,17 +569,18 @@ impl SpotifyService {
     /// Cheap timer hook. Only the connected, selected account is read and no
     /// empty library or not-yet-due playlist causes network work.
     pub fn poll_playlist_subscriptions(&self, stamp: SpotifyStamp) {
+        // First, because reading the accounts opens their file.
+        let Ok(mut last) = self.subscriptions_last_poll.try_lock() else {
+            return;
+        };
+        if last.is_some_and(|time| time.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
         let preferences = self.subscription_preferences();
         let Some(account) = self.connected_account() else {
             return;
         };
         if self.accounts().active.as_deref() != Some(account.as_str()) {
-            return;
-        }
-        let Ok(mut last) = self.subscriptions_last_poll.try_lock() else {
-            return;
-        };
-        if last.is_some_and(|time| time.elapsed() < Duration::from_secs(60)) {
             return;
         }
         *last = Some(Instant::now());
@@ -825,7 +826,7 @@ impl SpotifyService {
     /// The session, also right after start while the saved account is still
     /// connecting.
     async fn connected_session(slot: &Mutex<Option<(String, ActiveSession)>>) -> Option<Session> {
-        for _ in 0..80 {
+        for _ in 0..400 {
             let session = slot
                 .lock()
                 .ok()
@@ -833,7 +834,7 @@ impl SpotifyService {
             if session.is_some() {
                 return session;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         None
     }
