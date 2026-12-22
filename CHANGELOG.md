@@ -1,4 +1,4 @@
-# Unreleased
+# v2.3.0-beta.11 - More songs with a tempo
 
 ## Changed
 
