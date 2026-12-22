@@ -1958,6 +1958,71 @@ mod spotify_lists {
     }
 
     #[test]
+    fn the_playlist_shortcut_adds_the_song_the_user_is_on() {
+        let mut shell = super::keyboard::shell();
+        let mut ui = Ui::default();
+        let unavailable = shell.text("spotify_add_to_playlist_unavailable");
+        shell.activate_action(&mut ui, "spotify_add_to_playlist");
+        assert_eq!(ui.announcements.last(), Some(&unavailable));
+
+        // The playing song, on a screen without media rows and in the player.
+        let playing = apricot_spotify::SpotifyTrack {
+            uri: "spotify:track:4u7EnebtmKWzUH433cf5Qv".into(),
+            title: "Playing".into(),
+            artists: "Artist".into(),
+            artist_uri: String::new(),
+            album: String::new(),
+            duration_ms: 1000,
+        }
+        .media_item();
+        let playing_uri = Some(playing.id.0.clone());
+        shell.application.start_player_item(playing);
+        for view in [crate::View::MainMenu, crate::View::Player] {
+            shell.view = view;
+            assert_eq!(shell.spotify_playlist_target(&ui), playing_uri);
+        }
+
+        // The selected row of a Spotify list, the playing song when the
+        // player below it has focus.
+        let mut album = track("three", "u3");
+        album.kind = apricot_spotify::ItemKind::Album;
+        shell.spotify_browse_test_open(
+            &mut ui,
+            Source::Playlist("spotify:playlist:p".into()),
+            "Playlist",
+            vec![track("one", "u1"), track("two", "u2"), album],
+            false,
+        );
+        ui.selected = Some(1);
+        assert_eq!(
+            shell.spotify_playlist_target(&ui),
+            Some(track("two", "u2").uri)
+        );
+        ui.player_focus = Some("play_pause");
+        assert_eq!(shell.spotify_playlist_target(&ui), playing_uri);
+        ui.player_focus = None;
+
+        // An album is not added, and the playing song does not stand in.
+        ui.selected = Some(2);
+        assert_eq!(shell.spotify_playlist_target(&ui), None);
+        shell.activate_action(&mut ui, "spotify_add_to_playlist");
+        assert_eq!(ui.announcements.last(), Some(&unavailable));
+
+        let catalog = shell.catalog();
+        let context = ContextMenuContext {
+            catalog: &catalog,
+            settings: shell.application.settings(),
+            user_playlist_titles: &[],
+            queued_download_count: 0,
+        };
+        ui.selected = Some(0);
+        let menu = shell.spotify_browse_context_entries(&ui, &context).unwrap();
+        assert!(menu.iter().any(|entry| matches!(entry,
+            ContextMenuEntry::Command { label, command: ContextCommand::SpotifyAddToPlaylist }
+                if label.contains("Shift+A"))));
+    }
+
+    #[test]
     fn liked_menu_uses_all_marked_songs_instead_of_the_focused_song() {
         for (saved, expected) in [
             (vec![true, false], "Save to Liked Songs"),

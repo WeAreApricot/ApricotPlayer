@@ -16,6 +16,15 @@ Izvedbeni plan: `docs/RUST_REWRITE_PLAN.md`.
 
 Obvezni acceptance manifest: `docs/RUST_PARITY_MANIFEST.md`.
 
+## Razvrščanje možnosti v menijih
+
+Status: potrjeno 2026-12-22, po `2.3.0-beta.5`; obseg je treba še določiti z uporabnikom.
+
+Uporabnik naj lahko sam določi vrstni red možnosti v menijih, poleg skrivanja v
+Customize main menu. Razvrščanje mora delovati samo s tipkovnico, ohraniti fokus
+na premaknjeni možnosti in na kratko povedati novo mesto. Vrstni red se ob
+posodobitvah ne sme izgubiti; nova možnost se pojavi na svojem privzetem mestu.
+
 ## macOS feature-parity port
 
 Status: potrjeno prihodnje delo po Windows Rust parity gateu; implementacija se

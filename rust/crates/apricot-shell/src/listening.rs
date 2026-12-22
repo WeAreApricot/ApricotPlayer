@@ -759,7 +759,8 @@ impl Listening {
         }
     }
 
-    /// Asks for a new smart playlist.
+    /// Asks for a new smart playlist. After a mistake the form comes back as
+    /// it was, with the focus in the field to correct.
     fn new_rule(
         &self,
         ui: &mut dyn SourcesUi,
@@ -770,7 +771,7 @@ impl Listening {
         let mut rule_names = rules.to_vec();
         rule_names[0] = self.t("listen_rule_old").into();
         rule_names[4] = self.t("listen_rule_tempo").into();
-        let form = FeatureForm::localized(
+        let mut form = FeatureForm::localized(
             &self.catalog,
             self.t("listen_new"),
             vec![
@@ -781,32 +782,33 @@ impl Listening {
                 FormField::number("hi", "BPM max", 130.0, 1.0, 500.0),
             ],
         );
-        let values = ui.form(&form)?;
-        let name = values["name"].text()?.trim();
-        let mut rule = defaults.get(values["rule"].choice()?)?.clone();
-        if name.is_empty()
-            || self
-                .prefs
-                .rules
-                .iter()
-                .any(|(n, _)| n.eq_ignore_ascii_case(name))
-        {
-            ui.error(self.t("listen_name_error"));
-            return None;
-        }
-        match &mut rule {
-            Rule::Tempo(lo, hi) => {
-                *lo = values["lo"].number()?;
-                *hi = values["hi"].number()?;
-                if *lo > *hi {
-                    ui.error("BPM min > BPM max");
-                    return None;
+        loop {
+            let values = ui.form(&form)?;
+            let name = values["name"].text()?.trim();
+            let mut rule = defaults.get(values["rule"].choice()?)?.clone();
+            let taken = |(other, _): &(String, Rule)| other.eq_ignore_ascii_case(name);
+            let wrong = if name.is_empty() || self.prefs.rules.iter().any(taken) {
+                Some(("name", self.t("listen_name_error")))
+            } else {
+                match &mut rule {
+                    Rule::Tempo(lo, hi) => {
+                        *lo = values["lo"].number()?;
+                        *hi = values["hi"].number()?;
+                        (*lo > *hi).then_some(("lo", "BPM min > BPM max"))
+                    }
+                    Rule::NotPlayed(days) => {
+                        *days = values["days"].number()?;
+                        None
+                    }
+                    _ => None,
                 }
-            }
-            Rule::NotPlayed(d) => *d = values["days"].number()?,
-            _ => {}
+            };
+            let Some((field, message)) = wrong else {
+                return Some((name.into(), rule));
+            };
+            ui.error(message);
+            form.keep(&values, field);
         }
-        Some((name.into(), rule))
     }
 
     fn smart(&mut self, ui: &mut dyn SourcesUi) -> Option<Selection> {
@@ -1120,6 +1122,9 @@ mod tests {
         shown: Vec<(String, Vec<String>, bool)>,
         query: &'static str,
         said: Vec<String>,
+        /// What the user enters in each new smart playlist form.
+        entered: std::collections::VecDeque<Vec<(&'static str, crate::FormValue)>>,
+        forms: Vec<FeatureForm>,
     }
     impl SourcesUi for Scripted {
         fn browse(&mut self, browser: &SourceBrowser) -> Option<SourceSelection> {
@@ -1134,7 +1139,33 @@ mod tests {
                 action: action.into(),
             })
         }
-        fn form(&mut self, _: &FeatureForm) -> Option<crate::FormValues> {
+        fn form(&mut self, form: &FeatureForm) -> Option<crate::FormValues> {
+            if form.fields[0].id == "name" {
+                self.forms.push(form.clone());
+                let mut raw: crate::FormValues = form
+                    .fields
+                    .iter()
+                    .map(|field| {
+                        let value = match &field.kind {
+                            crate::FormFieldKind::Text { value, .. } => {
+                                crate::FormValue::Text(value.clone())
+                            }
+                            crate::FormFieldKind::Number { value, .. } => {
+                                crate::FormValue::Number(*value)
+                            }
+                            crate::FormFieldKind::Choice { selected, .. } => {
+                                crate::FormValue::Choice(*selected)
+                            }
+                            other => panic!("{other:?}"),
+                        };
+                        (field.id.clone(), value)
+                    })
+                    .collect();
+                for (id, value) in self.entered.pop_front()? {
+                    raw.insert(id.into(), value);
+                }
+                return form.validate(&raw).ok();
+            }
             Some(crate::FormValues::from([
                 (
                     "query".into(),
@@ -1212,6 +1243,44 @@ mod tests {
         assert_eq!((items[index].title.as_str(), start), ("Echoes", None));
         let saved = listening::inbox_items(root.path()).unwrap();
         assert_eq!(saved[0].title, "Money");
+    }
+
+    #[test]
+    fn a_rejected_smart_playlist_keeps_its_form_and_goes_to_the_wrong_field() {
+        use crate::FormValue::{Choice, Number, Text};
+        let root = tempfile::tempdir().unwrap();
+        let app = application(root.path());
+        let mut ui = Scripted::default();
+        ui.answers.extend([Some((3, "open")), Some((6, "open"))]);
+        ui.entered.extend([
+            vec![
+                ("rule", Choice(4)),
+                ("lo", Number(150.0)),
+                ("hi", Number(140.0)),
+            ],
+            vec![("name", Text("Fast".into()))],
+            vec![("lo", Number(135.0))],
+        ]);
+        let mut listening =
+            Listening::new(&app, YoutubeSessionConfig::default(), None, None).expect("lists");
+        assert!(listening.open(&mut ui, false).is_none());
+        // No name, then a range that ends before it starts.
+        assert_eq!(ui.said.len(), 2, "{:?}", ui.said);
+        let focus: Vec<_> = ui.forms.iter().map(|form| form.initial_focus).collect();
+        assert_eq!(focus, [0, 0, 3]);
+        assert_eq!(
+            ui.forms[1].fields[1].kind,
+            crate::FormFieldKind::Choice {
+                options: match &ui.forms[0].fields[1].kind {
+                    crate::FormFieldKind::Choice { options, .. } => options.clone(),
+                    other => panic!("{other:?}"),
+                },
+                selected: 4
+            }
+        );
+        let saved = Preferences::load(root.path()).unwrap().rules;
+        assert_eq!(saved, [("Fast".to_owned(), Rule::Tempo(135.0, 140.0))]);
+        assert_eq!(ui.shown[2].1.last().unwrap(), "Fast");
     }
 
     #[test]

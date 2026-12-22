@@ -343,6 +343,11 @@ fn native_spotify_player_menu_uses_playing_track_and_current_saved_state()
             .marks
             .mark_all(vec!["spotify:track:0000000000000000000001".into()]);
         assert_eq!(command_item(state).unwrap().uri, playing.id.0);
+        assert_eq!(
+            super::playlist_target(fixture.window),
+            Some(playing.id.0.clone())
+        );
+        let state = super::state_mut(fixture.window).unwrap();
         let texts = super::super::spotify::catalog(state);
         for saved in [false, true] {
             state

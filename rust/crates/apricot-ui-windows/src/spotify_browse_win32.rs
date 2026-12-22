@@ -21,10 +21,10 @@ use windows::{
             Input::KeyboardAndMouse::{GetFocus, SetFocus},
             WindowsAndMessaging::{
                 CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CBS_DROPDOWNLIST,
-                ES_AUTOHSCROLL, GetWindowTextLengthW, GetWindowTextW, KillTimer, LB_GETCURSEL,
-                LB_RESETCONTENT, LB_SETCURSEL, MoveWindow, SW_HIDE, SW_SHOW, SendMessageW,
-                SetTimer, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD,
-                WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+                ES_AUTOHSCROLL, GetWindowTextLengthW, GetWindowTextW, IsChild, IsWindowVisible,
+                KillTimer, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, MoveWindow, SW_HIDE,
+                SW_SHOW, SendMessageW, SetTimer, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -2903,8 +2903,17 @@ unsafe fn rename_selected(window: HWND) {
     restore_focus(window);
 }
 
+/// After a dialog. In the player and outside the Spotify lists the control
+/// the dialog was opened from has focus again already and keeps it.
 unsafe fn restore_focus(window: HWND) {
     if let Some(state) = state(window) {
+        let focus = GetFocus();
+        if (state.view != MainView::SpotifyBrowse || super::focus_in_background_player(state))
+            && IsChild(window, focus).as_bool()
+            && IsWindowVisible(focus).as_bool()
+        {
+            return;
+        }
         let _ = SetFocus(Some(super::active_primary_control(state)));
     }
 }
@@ -2924,10 +2933,58 @@ unsafe fn add_to_playlist(window: HWND, uris: Vec<String>) {
     };
     let texts = super::spotify::catalog(state);
     let text = texts.text("spotify_loading").to_owned();
-    set_status(state, &text, false);
+    set_status(state, &text, true);
     let stamp = state.spotify.epochs_begin();
     state.spotify_browse.pending = Some((stamp, Pending::Playlists { uris }));
     service.load_catalog(stamp, CatalogRequest::EditablePlaylists);
+}
+
+/// The song `spotify_add_to_playlist` adds: the selected one of a Spotify
+/// list (none is needed when songs are marked), a Spotify song selected in
+/// another list, or the one that plays when the player has focus or the
+/// screen has no media rows.
+unsafe fn playlist_target(window: HWND) -> Option<String> {
+    let active = super::active_media_item(window);
+    let state = state(window)?;
+    if state.view == MainView::SpotifyBrowse && !super::focus_in_background_player(state) {
+        return context_item(state)
+            .filter(|item| item.kind.is_playable_item() && item.playable)
+            .map(|item| item.uri)
+            .or_else(|| (!state.spotify_browse.marks.is_empty()).then(String::new));
+    }
+    active
+        .as_ref()
+        .or_else(|| state.application.player_session().current_item())
+        .and_then(apricot_app::spotify::playing_item)
+        .map(|song| song.uri)
+}
+
+/// `spotify_add_to_playlist` (Ctrl+Alt+Shift+A) and its context menu command.
+pub(super) unsafe fn add_to_playlist_command(window: HWND) {
+    let song = playlist_target(window);
+    let Some(state) = state(window) else {
+        return;
+    };
+    let Some(song) = song else {
+        let text = super::spotify::catalog(state)
+            .text("spotify_add_to_playlist_unavailable")
+            .to_owned();
+        set_status(state, &text, true);
+        return;
+    };
+    // An answer still to come, such as that of a like, is not lost.
+    if state.spotify_browse.pending.is_some() {
+        let text = super::spotify::catalog(state)
+            .text("spotify_loading")
+            .to_owned();
+        set_status(state, &text, true);
+        return;
+    }
+    if state.view == MainView::SpotifyBrowse && !super::focus_in_background_player(state) {
+        begin_selection(window, &song, None);
+    } else {
+        add_to_playlist(window, vec![song]);
+    }
 }
 
 unsafe fn choose_playlist(window: HWND, uris: Vec<String>) {
@@ -3298,15 +3355,7 @@ pub(super) unsafe fn command(window: HWND, command: apricot_app::context_menu::C
         C::SpotifyToggleMenuPin => toggle_menu_pin(window),
         C::SpotifyToggleProfilePublication => toggle_profile_publication(window),
         C::SpotifyToggleArtistFollow => toggle_artist_follow(window, None),
-        C::SpotifyAddToPlaylist => {
-            if state(window).is_some_and(|state| {
-                state.view == MainView::Player || super::focus_in_background_player(state)
-            }) {
-                add_to_playlist(window, vec![item.uri.clone()]);
-            } else {
-                begin_selection(window, &item.uri, None);
-            }
-        }
+        C::SpotifyAddToPlaylist => add_to_playlist_command(window),
         C::SpotifyRemoveFromPlaylist => remove_selected(window),
         C::SpotifyMoveUp => move_selected(window, true),
         C::SpotifyMoveDown => move_selected(window, false),

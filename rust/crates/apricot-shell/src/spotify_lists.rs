@@ -1346,7 +1346,7 @@ impl Shell {
                 ok: self.text("ok"),
                 cancel: self.text("cancel"),
             });
-            ui.focus_primary_control();
+            self.browse_restore_focus(ui);
             match chosen {
                 Some(0) if new.is_empty() => {
                     ui.set_status(
@@ -2304,13 +2304,22 @@ impl Shell {
         self.browse_create_playlist_then_add(ui, None);
     }
 
+    /// After a dialog of "Add to Spotify playlist": the Spotify list has
+    /// focus again. The player and other screens keep the control the dialog
+    /// was opened from, which the dialog itself focused again.
+    fn browse_restore_focus(&self, ui: &mut dyn ShellUi) {
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            ui.focus_primary_control();
+        }
+    }
+
     fn browse_create_playlist_then_add(
         &mut self,
         ui: &mut dyn ShellUi,
         then_add: Option<Vec<String>>,
     ) {
         let name = self.browse_ask_text(ui, "spotify_create_playlist", "playlist_name", "", false);
-        ui.focus_primary_control();
+        self.browse_restore_focus(ui);
         let Some(name) = name else {
             return;
         };
@@ -2354,10 +2363,46 @@ impl Shell {
         let Some(service) = self.spotify_service() else {
             return;
         };
-        ui.set_status(&self.text("spotify_loading"), false);
+        ui.set_status(&self.text("spotify_loading"), true);
         let stamp = self.spotify.epochs.begin();
         self.spotify.browse.pending = Some((stamp, Pending::Playlists { uris }));
         service.load_catalog(stamp, CatalogRequest::EditablePlaylists);
+    }
+
+    /// The song `spotify_add_to_playlist` adds: the selected one of a Spotify
+    /// list (none is needed when songs are marked), a Spotify song selected
+    /// in another list, or the one that plays when the player has focus or
+    /// the screen has no media rows.
+    pub(crate) fn spotify_playlist_target(&self, ui: &dyn ShellUi) -> Option<String> {
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            return self
+                .browse_context_item(ui)
+                .filter(|item| item.kind.is_playable_item() && item.playable)
+                .map(|item| item.uri)
+                .or_else(|| (!self.spotify.browse.marks.is_empty()).then(String::new));
+        }
+        self.active_media_item(ui)
+            .or_else(|| self.application.player_session().current_item().cloned())
+            .as_ref()
+            .and_then(apricot_app::spotify::playing_item)
+            .map(|song| song.uri)
+    }
+
+    pub(crate) fn spotify_add_to_playlist(&mut self, ui: &mut dyn ShellUi) {
+        let Some(song) = self.spotify_playlist_target(ui) else {
+            ui.set_status(&self.text("spotify_add_to_playlist_unavailable"), true);
+            return;
+        };
+        // An answer still to come, such as that of a like, is not lost.
+        if self.spotify.browse.pending.is_some() {
+            ui.set_status(&self.text("spotify_loading"), true);
+            return;
+        }
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            self.browse_begin_selection(ui, &song, None);
+        } else {
+            self.browse_add_to_playlist(ui, vec![song]);
+        }
     }
 
     fn browse_choose_playlist(&mut self, ui: &mut dyn ShellUi, uris: Vec<String>) {
@@ -2377,7 +2422,7 @@ impl Shell {
         match chosen {
             Some(0) => self.browse_create_playlist_then_add(ui, Some(uris)),
             Some(index) => {
-                ui.focus_primary_control();
+                self.browse_restore_focus(ui);
                 if let Some(playlist) = playlists.get(index - 1) {
                     // The whole playlist loads first, to find duplicates.
                     ui.set_status(
@@ -2401,7 +2446,7 @@ impl Shell {
                     );
                 }
             }
-            None => ui.focus_primary_control(),
+            None => self.browse_restore_focus(ui),
         }
     }
 
@@ -2706,13 +2751,7 @@ impl Shell {
                 }
             }
             C::SpotifyToggleSaved => self.spotify_toggle_saved(ui),
-            C::SpotifyAddToPlaylist => {
-                if self.view == View::Player || ui.focused_player_control().is_some() {
-                    self.browse_add_to_playlist(ui, vec![item.uri.clone()]);
-                } else {
-                    self.browse_begin_selection(ui, &item.uri, None);
-                }
-            }
+            C::SpotifyAddToPlaylist => self.spotify_add_to_playlist(ui),
             C::SpotifyRemoveFromPlaylist => self.spotify_browse_remove_selected(ui),
             C::SpotifyMoveUp => self.browse_move_selected(ui, true),
             C::SpotifyMoveDown => self.browse_move_selected(ui, false),

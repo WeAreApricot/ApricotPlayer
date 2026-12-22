@@ -511,7 +511,7 @@ pub fn spotify_browse_context_menu(
             "spotify_toggle_saved",
             C::SpotifyToggleSaved,
         ));
-        entries.push(context.command("spotify_add_to_playlist", C::SpotifyAddToPlaylist));
+        entries.push(context.shortcut("spotify_add_to_playlist", C::SpotifyAddToPlaylist));
     }
     if let Some(pinned) = menu.main_menu_pin {
         entries.push(context.command(

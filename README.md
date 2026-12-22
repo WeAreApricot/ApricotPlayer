@@ -6,7 +6,7 @@ ApricotPlayer is an accessible media player and downloader for Windows and macOS
 
 The current stable release is **2.2.2**, written in Rust with native Windows and Mac interfaces. It follows the project across the move to WeAreApricot using GitHub's permanent repository ID. Version 2.2.0 added My YouTube, where you sign in with your Google account to play your YouTube Home, subscriptions, playlists, Watch later, liked videos and history, import your YouTube subscriptions and add played videos to your YouTube history. Earlier 2.x releases added a 15-band equalizer with advanced settings, audio processing, crossfade, a sleep timer, A-B repeat and saved excerpts, subtitles read aloud, an audiobook mode, a playlist editor, file management, Radio, IPTV, recording, converter options, YouTube search suggestions, media keys, global shortcuts, Spotify playlist subscriptions, notifications for new releases of followed Spotify artists, a categorized shortcut editor and settings and bookmark backups to the Spotify and macOS support of 2.0. Its release notes describe every new command and its keys. Existing Windows users can update directly from the Python-based 1.0.21 release through the Stable update channel.
 
-**2.3 Beta 4** adds Listening, with universal search, a Listen later list, smart playlists and transcript search. It also adds quick preview (F8), undo for seeking, settings for spoken audio, and Google Drive sync for Listen later. See the [beta release notes](release-notes/v2.3.0-beta.4.md) for the keys and testing limits.
+**2.3 Beta 5** lets you set the default speed and pitch in the same small steps as the player keys. Beta 4 added Listening, with universal search, a Listen later list, smart playlists and transcript search. It also added quick preview (F8), undo for seeking, settings for spoken audio, and Google Drive sync for Listen later. See the release notes of [Beta 5](release-notes/v2.3.0-beta.5.md) and [Beta 4](release-notes/v2.3.0-beta.4.md) for the keys and testing limits.
 
 ## Contents
 
@@ -433,6 +433,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Ctrl+Alt+Shift+Q**: Open the Spotify queue.
 - **Ctrl+Alt+Shift+O**: Open Spotify Connect devices.
 - **Ctrl+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Ctrl+Alt+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Ctrl+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Ctrl+Alt+Shift+M**: Open Spotify Daily mixes.
 - **Ctrl+Alt+Shift+R**: Start Spotify radio from a supported item.
@@ -569,6 +570,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Command+Option+Shift+U**: Open the Spotify queue.
 - **Command+Option+Shift+O**: Open Spotify Connect devices.
 - **Command+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Command+Option+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Command+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Command+Option+Shift+M**: Open Spotify Daily mixes.
 - **Command+Option+Shift+R**: Start Spotify radio from a supported item.

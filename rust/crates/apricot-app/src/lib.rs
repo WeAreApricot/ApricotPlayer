@@ -108,7 +108,8 @@ pub use search_session::{
 pub use settings_controller::{SettingsController, SettingsControllerError};
 pub use settings_model::{
     SettingsChoiceOption, SettingsCommand, SettingsControl, SettingsGroup, SettingsScreenModel,
-    SettingsSectionItem, SettingsValueType, ShortcutActionItem, SpotifyField,
+    SettingsSectionItem, SettingsValueType, ShortcutActionItem, SpotifyField, default_rate_of_step,
+    default_rate_options,
 };
 pub use settings_session::{SettingsDraft, SettingsDraftError};
 pub use subscription_controller::{

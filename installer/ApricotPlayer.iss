@@ -31,6 +31,9 @@ OutputBaseFilename=ApricotPlayerSetup
 SetupLogging=yes
 Compression=lzma2
 SolidCompression=yes
+; Several blocks at once: four times faster, half a percent larger.
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=6
 WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible

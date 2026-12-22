@@ -18,14 +18,30 @@ mod regression_tests {
     use crate::state::context::StateContext;
 
     fn state() -> ConnectState {
-        let tracks: Vec<_> = (0..3)
+        state_with(3)
+    }
+
+    fn song_uri(name: &str, index: usize) -> String {
+        format!("spotify:track:{:0>22}", format!("{name}{index}"))
+    }
+
+    fn songs(name: &str, provider: &str, count: usize) -> Vec<ProvidedTrack> {
+        (0..count)
             .map(|index| ProvidedTrack {
-                uri: format!("spotify:track:track{index}"),
-                uid: format!("item{index}"),
-                provider: "context".to_owned(),
+                uri: song_uri(name, index),
+                uid: format!("{name}{index}"),
+                provider: provider.to_owned(),
                 ..Default::default()
             })
-            .collect();
+            .collect()
+    }
+
+    /// A playlist of `count` songs `item0`, `item1`, ...
+    fn state_with(count: usize) -> ConnectState {
+        let mut tracks = songs("item", "context", count);
+        for (index, track) in tracks.iter_mut().enumerate() {
+            track.set_context_index(index);
+        }
         ConnectState {
             request: PutStateRequest {
                 device: MessageField::some(Device {
@@ -54,6 +70,319 @@ mod regression_tests {
         assert!(state.prev_track().unwrap().is_some());
         assert_eq!(state.player().track.uid, "item0");
         assert_eq!(state.player().next_tracks[0].uid, "item1");
+    }
+
+    fn uid(state: &ConnectState) -> String {
+        state.player().track.uid.clone()
+    }
+
+    /// The songs that Previous plays until it stays on the first one.
+    fn back_to_start(state: &mut ConnectState) -> Vec<String> {
+        let mut played = Vec::new();
+        while state.prev_track().unwrap().is_some() {
+            played.push(uid(state));
+            assert!(state.prev_tracks().len() <= SPOTIFY_MAX_PREV_TRACKS_SIZE);
+            assert!(state.next_tracks().len() <= SPOTIFY_MAX_NEXT_TRACKS_SIZE);
+            assert!(played.len() < 1000, "Previous must reach the start");
+        }
+        played
+    }
+
+    fn items(range: impl Iterator<Item = usize>) -> Vec<String> {
+        range.map(|index| format!("item{index}")).collect()
+    }
+
+    #[test]
+    fn previous_from_the_middle_of_a_playlist_reaches_its_first_song() {
+        let mut state = state_with(200);
+        state.reset_playback_to_position(Some(120)).unwrap();
+        assert_eq!(back_to_start(&mut state), items((0..120).rev()));
+        assert_eq!(state.player().index.track, 0);
+
+        // Forward again: no song may be left out on the way.
+        let mut played = Vec::new();
+        while state.next_track().unwrap().is_some() {
+            played.push(uid(&state));
+        }
+        assert_eq!(played, items(1..200));
+    }
+
+    #[test]
+    fn previous_from_a_selected_song_that_cannot_play_does_not_bring_it_back() {
+        let mut state = state_with(10);
+        state.reset_playback_to_position(Some(5)).unwrap();
+        state
+            .mark_unavailable(&SpotifyUri::from_uri(&song_uri("item", 5)).unwrap())
+            .unwrap();
+        state.prev_track().unwrap();
+        assert_eq!(uid(&state), "item4");
+        state.next_track().unwrap();
+        assert_eq!(uid(&state), "item6");
+    }
+
+    #[test]
+    fn previous_goes_back_through_the_shuffled_order() {
+        let mut state = state_with(60);
+        state.reset_playback_to_position(Some(30)).unwrap();
+        state.handle_shuffle(true).unwrap();
+        assert!(state.prev_tracks().is_empty());
+        let mut played = vec![uid(&state)];
+        for _ in 0..40 {
+            state.next_track().unwrap();
+            played.push(uid(&state));
+        }
+        played.pop();
+        played.reverse();
+        assert_eq!(back_to_start(&mut state), played);
+    }
+
+    #[test]
+    fn previous_leaves_out_songs_that_cannot_play() {
+        let mut state = state_with(40);
+        state.reset_playback_to_position(Some(30)).unwrap();
+        // Spotify says it only when the song loads, and plays the next one.
+        for bad in [25, 5] {
+            while uid(&state) != format!("item{bad}") {
+                assert!(state.prev_track().unwrap().is_some());
+            }
+            let uri = SpotifyUri::from_uri(&song_uri("item", bad)).unwrap();
+            state.mark_unavailable(&uri).unwrap();
+            state.next_track().unwrap();
+            assert_eq!(uid(&state), format!("item{}", bad + 1));
+            state.prev_track().unwrap();
+            assert_eq!(uid(&state), format!("item{}", bad - 1));
+        }
+        assert_eq!(back_to_start(&mut state), items((0..4).rev()));
+    }
+
+    #[test]
+    fn previous_from_recommendations_returns_through_the_whole_playlist() {
+        let mut state = state_with(20);
+        state.autoplay_context = Some(StateContext {
+            tracks: songs("auto", "autoplay", 30).into(),
+            metadata: Default::default(),
+            restrictions: None,
+            index: Default::default(),
+        });
+        state.reset_playback_to_position(Some(0)).unwrap();
+        let mut played = vec![uid(&state)];
+        for _ in 0..44 {
+            state.next_track().unwrap();
+            played.push(uid(&state));
+        }
+        assert_eq!(played.last().unwrap(), "auto24");
+        let forward = played.clone();
+        played.pop();
+        played.reverse();
+        assert_eq!(back_to_start(&mut state), played);
+
+        let mut again = vec![uid(&state)];
+        for _ in 0..44 {
+            state.next_track().unwrap();
+            again.push(uid(&state));
+        }
+        assert_eq!(again, forward);
+    }
+
+    #[test]
+    fn forward_after_previous_with_repeat_leaves_nothing_out() {
+        let mut state = state_with(50);
+        state.set_repeat_context(true);
+        state.reset_playback_to_position(Some(45)).unwrap();
+        assert_eq!(back_to_start(&mut state), items((0..45).rev()));
+        let mut played = Vec::new();
+        for _ in 0..149 {
+            state.next_track().unwrap();
+            played.push(uid(&state));
+        }
+        assert_eq!(played, items((1..150).map(|index| index % 50)));
+    }
+
+    #[test]
+    fn a_reordered_playlist_does_not_repeat_songs_on_the_way_back() {
+        use crate::protocol::{
+            context::Context, context_page::ContextPage, context_track::ContextTrack,
+        };
+        let mut state = state_with(3);
+        state.player_mut().context_uri = "spotify:playlist:p".to_owned();
+        state.reset_playback_to_position(Some(2)).unwrap();
+        let track = |index: usize| ContextTrack {
+            uri: Some(song_uri("item", index)),
+            uid: Some(format!("item{index}")),
+            ..Default::default()
+        };
+        let changed = Context {
+            uri: Some("spotify:playlist:p".to_owned()),
+            pages: vec![ContextPage {
+                tracks: vec![track(1), track(0), track(2)],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        state.update_context(changed, ContextType::Default).unwrap();
+        // Song 1 is now the first one.
+        assert_eq!(back_to_start(&mut state), ["item1"]);
+    }
+
+    #[test]
+    fn a_repeated_song_without_an_index_is_not_taken_for_its_first_occurrence() {
+        let mut state = state_with(1);
+        let mut tracks = songs("auto", "autoplay", 4);
+        tracks[2].uri = tracks[0].uri.clone();
+        state.autoplay_context = Some(StateContext {
+            tracks: tracks.clone().into(),
+            metadata: Default::default(),
+            restrictions: None,
+            index: Default::default(),
+        });
+        for track in &mut tracks {
+            track.uid = format!("new{}", track.uid);
+        }
+        let found: Vec<_> = tracks
+            .iter()
+            .map(|track| state.position_in_context(track).map(|(_, index)| index))
+            .collect();
+        assert_eq!(found, [None, Some(1), None, Some(3)]);
+    }
+
+    #[test]
+    fn a_reordered_queue_neither_repeats_nor_loses_songs_after_previous() {
+        // The first upcoming song moved to the end, and one of the last ones
+        // a little forward.
+        let moves = [(0, 79), (79, 77)];
+        for (from, to) in moves {
+            let mut state = state_with(200);
+            state.reset_playback_to_position(Some(10)).unwrap();
+            let mut next = state.next_tracks().clone();
+            let moved = next.remove(from);
+            next.insert(to, moved);
+            state.replace_next_tracks(next);
+            for _ in 0..5 {
+                state.prev_track().unwrap();
+            }
+            let mut played = Vec::new();
+            while state.next_track().unwrap().is_some() {
+                played.push(uid(&state));
+            }
+            played.sort_by_key(|uid| uid["item".len()..].parse::<usize>().unwrap());
+            assert_eq!(played, items(6..200), "moved from {from} to {to}");
+        }
+    }
+
+    #[test]
+    fn a_far_song_chosen_to_play_next_stays_next_after_previous() {
+        let mut state = state_with(200);
+        state.reset_playback_to_position(Some(10)).unwrap();
+        let mut next = state.next_tracks().clone();
+        let chosen = next.pop().unwrap();
+        next.insert(0, chosen);
+        state.replace_next_tracks(next);
+        state.prev_track().unwrap();
+        let mut played = Vec::new();
+        while state.next_track().unwrap().is_some() {
+            played.push(uid(&state));
+        }
+        assert_eq!(played[..3], ["item10", "item90", "item11"]);
+        assert!(items(10..200).iter().all(|uid| played.contains(uid)));
+    }
+
+    #[test]
+    fn previous_keeps_a_queued_song_at_the_end_of_a_full_queue() {
+        let mut state = state_with(200);
+        state.reset_playback_to_position(Some(10)).unwrap();
+        let mut next = state.next_tracks().clone();
+        next.pop();
+        let mut queued = songs("free", "queue", 1);
+        next.append(&mut queued);
+        state.replace_next_tracks(next);
+        state.prev_track().unwrap();
+        assert!(state.next_tracks().iter().any(|track| track.uid == "free0"));
+    }
+
+    #[test]
+    fn a_song_added_to_a_full_queue_leaves_nothing_out() {
+        let mut state = state_with(200);
+        state.reset_playback_to_position(Some(0)).unwrap();
+        state.add_to_queue(songs("free", "context", 1).remove(0), true);
+        state.next_track().unwrap();
+        assert!(state.current_track(|track| track.is_queue()));
+        let mut played = Vec::new();
+        while state.next_track().unwrap().is_some() {
+            played.push(uid(&state));
+        }
+        assert_eq!(played, items(1..200));
+    }
+
+    #[test]
+    fn previous_stops_at_the_song_shuffle_started_with_when_it_is_there_twice() {
+        for _ in 0..20 {
+            let mut state = state_with(20);
+            let mut tracks = songs("item", "context", 20);
+            tracks[10].uri = tracks[0].uri.clone();
+            state.context.as_mut().unwrap().tracks = tracks.into();
+            state.reset_playback_to_position(Some(10)).unwrap();
+            state.handle_shuffle(true).unwrap();
+            assert!(state.prev_track().unwrap().is_none());
+            for steps in [1, 2, 10] {
+                for _ in 0..steps {
+                    state.next_track().unwrap();
+                }
+                assert_eq!(back_to_start(&mut state).len(), steps);
+            }
+            let mut played = Vec::new();
+            while state.next_track().unwrap().is_some() {
+                played.push(uid(&state));
+            }
+            assert_eq!(played.len(), 18, "neither occurrence plays again");
+            // At the end of the list its last song is the previous one.
+            played.reverse();
+            let mut back = back_to_start(&mut state);
+            assert!(["item0", "item10"].contains(&back.pop().unwrap().as_str()));
+            assert_eq!(back, played);
+
+            // Also from the second song: nothing comes before the start.
+            state.next_track().unwrap();
+            assert_eq!(back_to_start(&mut state).len(), 1);
+        }
+    }
+
+    #[test]
+    fn previous_without_an_earlier_song_leaves_no_delimiter_behind() {
+        let mut state = state_with(1);
+        state.unavailable_uri.push(song_uri("item", 0));
+        state.autoplay_context = Some(StateContext {
+            tracks: songs("auto", "autoplay", 3).into(),
+            metadata: Default::default(),
+            restrictions: None,
+            index: Default::default(),
+        });
+        state.set_track(songs("auto", "autoplay", 1).remove(0));
+        assert!(state.prev_track().unwrap().is_none());
+        assert!(state.prev_tracks().is_empty());
+        assert_eq!(uid(&state), "auto0");
+    }
+
+    #[test]
+    fn previous_to_a_recommendation_names_no_place_in_the_list() {
+        let mut state = state_with(3);
+        let mut auto = songs("auto", "autoplay", 5);
+        for (index, track) in auto.iter_mut().enumerate() {
+            // as in a further page of recommendations
+            track.set_context_index(index);
+        }
+        state.autoplay_context = Some(StateContext {
+            tracks: auto.into(),
+            metadata: Default::default(),
+            restrictions: None,
+            index: Default::default(),
+        });
+        state.reset_playback_to_position(Some(2)).unwrap();
+        for _ in 0..4 {
+            state.next_track().unwrap();
+        }
+        state.prev_track().unwrap();
+        assert_eq!(uid(&state), "auto2");
+        assert!(state.player().index.is_none());
     }
 
     #[test]
@@ -194,9 +523,11 @@ impl<'ct> ConnectState {
 
         if let Some(old_track) = old_track {
             // only add songs from our context to our previous tracks
-            if old_track.is_context()
+            // and not one that could not play, or Previous would return to it
+            if (old_track.is_context()
                 || old_track.is_autoplay()
-                || old_track.provider == "smart_shuffle"
+                || old_track.provider == "smart_shuffle")
+                && !self.cannot_play(&old_track)
             {
                 self.push_prev(old_track)
             }
@@ -253,6 +584,10 @@ impl<'ct> ConnectState {
     /// to next tracks (when from the context) and fills up the prev tracks from the
     /// current context
     pub fn prev_track(&mut self) -> Result<Option<&MessageField<ProvidedTrack>>, Error> {
+        let mut known = std::mem::take(self.prev_tracks_mut());
+        known.retain(|track| !self.cannot_play(track));
+        *self.prev_tracks_mut() = known;
+        self.fill_up_prev_tracks();
         // Do not remove the current occurrence or insert a duplicate when
         // there is no previous song (a trailing repeat delimiter is not one).
         if !self
@@ -265,9 +600,10 @@ impl<'ct> ConnectState {
         let old_track = self.player_mut().track.take();
 
         if let Some(old_track) = old_track {
-            if old_track.is_context()
+            if (old_track.is_context()
                 || old_track.is_autoplay()
-                || old_track.provider == "smart_shuffle"
+                || old_track.provider == "smart_shuffle")
+                && !self.cannot_play(&old_track)
             {
                 // todo: O(n)
                 self.next_tracks_mut().insert(0, old_track);
@@ -275,24 +611,18 @@ impl<'ct> ConnectState {
         }
 
         // handle possible delimiter
-        if matches!(self.prev_tracks().last(), Some(prev) if prev.uid.starts_with(IDENTIFIER_DELIMITER))
+        while matches!(self.prev_tracks().last(), Some(prev) if prev.uid.starts_with(IDENTIFIER_DELIMITER))
         {
             let delimiter = self
                 .prev_tracks_mut()
                 .pop()
                 .expect("item that was prechecked");
 
-            let next_tracks = self.next_tracks_mut();
-            if next_tracks.len() >= SPOTIFY_MAX_NEXT_TRACKS_SIZE {
-                let _ = next_tracks.pop();
-            }
             // todo: O(n)
-            next_tracks.insert(0, delimiter)
+            self.next_tracks_mut().insert(0, delimiter)
         }
 
-        while self.next_tracks().len() > SPOTIFY_MAX_NEXT_TRACKS_SIZE {
-            let _ = self.next_tracks_mut().pop();
-        }
+        self.shorten_next_tracks();
 
         let new_track = match self.prev_tracks_mut().pop() {
             None => return Ok(None),
@@ -305,17 +635,204 @@ impl<'ct> ConnectState {
         }
 
         self.fill_up_next_tracks()?;
-        self.set_track(new_track);
 
-        if self.player().index.track == 0 {
-            warn!("prev: trying to skip into negative, index update skipped")
-        } else {
-            self.update_current_index(|i| i.track -= 1)
+        // the same as for the next track: with shuffle or left out songs the
+        // previous one is not at the index before this one
+        match new_track.get_context_index() {
+            Some(index) if new_track.is_context() => {
+                self.update_current_index(|i| i.track = index as u32)
+            }
+            _ => self.player_mut().index.clear(),
         }
 
+        self.set_track(new_track);
+        self.fill_up_prev_tracks();
         self.update_restrictions();
 
         Ok(Some(self.current_track(|t| t)))
+    }
+
+    /// ApricotPlayer patch: where a song of the context or of the
+    /// recommendations is in its list. A list that was loaded again may give
+    /// its songs other UIDs; there the song decides, and its index when the
+    /// song is in the list more than once.
+    fn position_in_context(&self, track: &ProvidedTrack) -> Option<(ContextType, usize)> {
+        let ty = if track.is_autoplay() {
+            ContextType::Autoplay
+        } else if track.is_context() && !track.uid.starts_with(IDENTIFIER_DELIMITER) {
+            ContextType::Default
+        } else {
+            return None;
+        };
+        let ctx = self.get_context(ty).ok()?;
+        let mut same = Vec::new();
+        for (index, t) in ctx.tracks.iter().enumerate() {
+            if t.uri == track.uri {
+                if t.uid == track.uid {
+                    return Some((ty, index));
+                }
+                same.push((index, t.get_context_index()));
+            }
+        }
+        match same.as_slice() {
+            [(index, _)] => Some((ty, *index)),
+            _ => {
+                let known = track.get_context_index()?;
+                same.iter()
+                    .find(|(_, index)| *index == Some(known))
+                    .map(|(index, _)| (ty, *index))
+            }
+        }
+    }
+
+    /// ApricotPlayer patch: the playing list was changed. Previous tracks
+    /// that no longer come before the ones after them are forgotten;
+    /// otherwise Previous would play some of them again.
+    pub(super) fn forget_reordered_prev_tracks(&mut self) {
+        let mut later = self
+            .player()
+            .track
+            .as_ref()
+            .and_then(|track| self.position_in_context(track));
+        let mut first = 0;
+        for (place, track) in self.prev_tracks().iter().enumerate().rev() {
+            if track.uid.starts_with(IDENTIFIER_DELIMITER) {
+                later = None;
+            } else if let Some((ty, index)) = self.position_in_context(track) {
+                if later.is_some_and(|(later_ty, after)| later_ty == ty && index >= after) {
+                    first = place + 1;
+                    break;
+                }
+                later = Some((ty, index));
+            }
+        }
+        self.prev_tracks_mut().drain(..first);
+    }
+
+    /// Shuffle of the list started with this song.
+    fn starts_shuffle(&self, track: &ProvidedTrack) -> bool {
+        self.shuffling_context()
+            && !track.is_autoplay()
+            && self
+                .get_context(ContextType::Default)
+                .is_ok_and(|ctx| ctx.get_initial_track() == Some(&track.uri))
+    }
+
+    fn cannot_play(&self, track: &ProvidedTrack) -> bool {
+        track.is_unavailable() || self.unavailable_uri.contains(&track.uri)
+    }
+
+    /// ApricotPlayer patch: fills the previous tracks up to their limit with
+    /// the songs before the oldest known one, so Previous can reach the first
+    /// song of the list. Upstream stops after the ten songs it keeps.
+    fn fill_up_prev_tracks(&mut self) {
+        // The song shuffle started with is its first one. When the list has
+        // it twice, the current one may stand elsewhere in the order.
+        if self
+            .prev_tracks()
+            .first()
+            .or(self.player().track.as_ref())
+            .is_some_and(|track| self.starts_shuffle(track))
+        {
+            return;
+        }
+
+        let missing = SPOTIFY_MAX_PREV_TRACKS_SIZE.saturating_sub(self.prev_tracks().len());
+        let oldest = self
+            .prev_tracks()
+            .iter()
+            .chain(self.player().track.as_ref())
+            .enumerate()
+            .find_map(|(place, track)| Some((place, self.position_in_context(track)?)));
+        let Some((place, (mut ty, mut index))) = oldest else {
+            return;
+        };
+
+        // nearest song first
+        let mut earlier = Vec::new();
+        while earlier.len() < missing {
+            let Ok(ctx) = self.get_context(ty) else {
+                break;
+            };
+            if let Some(before) = index.checked_sub(1) {
+                index = before;
+                if let Some(track) = ctx.tracks.get(index)
+                    && !self.cannot_play(track)
+                    // shuffle played it at the start already
+                    && (index == 0 || ty == ContextType::Autoplay || !self.starts_shuffle(track))
+                {
+                    earlier.push(track.clone());
+                }
+            } else if ty == ContextType::Autoplay
+                && let Ok(list) = self.get_context(ContextType::Default)
+                && list.tracks.iter().any(|track| !self.cannot_play(track))
+            {
+                // before the recommendations come the songs of the list
+                ty = ContextType::Default;
+                index = list.tracks.len();
+                let known = self.prev_tracks()[..place]
+                    .iter()
+                    .any(|track| track.uid.starts_with(IDENTIFIER_DELIMITER));
+                if !known || !earlier.is_empty() {
+                    earlier.push(Self::new_delimiter(0));
+                }
+            } else {
+                break;
+            }
+        }
+
+        earlier.reverse();
+        self.prev_tracks_mut().splice(0..0, earlier);
+    }
+
+    /// ApricotPlayer patch: brings the next tracks back to their limit. The
+    /// song furthest in the list goes and the next fill up starts with it
+    /// again; upstream dropped the last track and went on behind it, so songs
+    /// were left out after going back and forward. In a queue reordered by
+    /// hand the last track may not be the furthest one; only the second half
+    /// is searched, because a far song moved to the start was chosen to play
+    /// soon.
+    fn shorten_next_tracks(&mut self) {
+        while self.next_tracks().len() > SPOTIFY_MAX_NEXT_TRACKS_SIZE {
+            let next_tracks = self.next_tracks();
+            // Behind a delimiter the list starts over, or recommendations start.
+            let start = next_tracks
+                .iter()
+                .rposition(|track| track.uid.starts_with(IDENTIFIER_DELIMITER))
+                .map_or(0, |delimiter| delimiter + 1)
+                .max(SPOTIFY_MAX_NEXT_TRACKS_SIZE / 2);
+            let furthest = next_tracks
+                .iter()
+                .enumerate()
+                .skip(start)
+                .filter_map(|(place, track)| Some((place, self.position_in_context(track)?)))
+                .max_by_key(|(_, (ty, index))| (*ty == ContextType::Autoplay, *index));
+
+            let (ty, index) = if let Some((place, position)) = furthest {
+                self.next_tracks_mut().remove(place);
+                position
+            } else {
+                let dropped = self.next_tracks_mut().pop();
+                if dropped.is_none_or(|track| !track.uid.starts_with(IDENTIFIER_DELIMITER)) {
+                    continue;
+                }
+                // the delimiter stood behind the last song of the list
+                let Ok(ctx) = self.get_context(ContextType::Default) else {
+                    continue;
+                };
+                (ContextType::Default, ctx.tracks.len())
+            };
+
+            if ty == ContextType::Default
+                && let Some(autoplay) = self.autoplay_context.as_mut()
+            {
+                autoplay.index.track = 0;
+            }
+            self.fill_up_context = ty;
+            if let Ok(ctx) = self.get_context_mut(ty) {
+                ctx.index.track = index as u32;
+            }
+        }
     }
 
     pub fn current_track<F: Fn(&'ct MessageField<ProvidedTrack>) -> R, R>(
@@ -427,7 +944,7 @@ impl<'ct> ConnectState {
                     }
                 }
                 None => break,
-                Some(ct) if ct.is_unavailable() || self.is_skip_track(ct, Some(iteration)) => {
+                Some(ct) if self.cannot_play(ct) || self.is_skip_track(ct, Some(iteration)) => {
                     debug!(
                         "skipped track {} during fillup as it's unavailable or should be skipped",
                         ct.uri
@@ -552,9 +1069,7 @@ impl<'ct> ConnectState {
             next_tracks.push(track)
         }
 
-        while next_tracks.len() > SPOTIFY_MAX_NEXT_TRACKS_SIZE {
-            next_tracks.pop();
-        }
+        self.shorten_next_tracks();
 
         if rev_update {
             self.update_queue_revision();

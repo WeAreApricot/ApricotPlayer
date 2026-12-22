@@ -14133,7 +14133,10 @@ fn details_text_navigation_key(chord: apricot_core::shortcut::ShortcutChord) -> 
             | ShortcutKey::End
             | ShortcutKey::PageUp
             | ShortcutKey::PageDown
-    ) || (chord.control && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
+    ) || (chord.control
+        && !chord.alt
+        && !chord.shift
+        && matches!(chord.key, ShortcutKey::Character('c' | 'C' | 'a' | 'A')))
 }
 
 /// Python `player_back` on the player page: it first hides details, then
@@ -14615,6 +14618,7 @@ unsafe fn activate_action(window: HWND, action_id: &str) {
         "spotify_unsubscribe_playlist" => spotify_browse::subscribe_selected(window, false),
         "spotify_check_subscriptions" => check_spotify_subscriptions(window),
         "spotify_toggle_saved" => spotify_browse::toggle_saved(window),
+        "spotify_add_to_playlist" => spotify_browse::add_to_playlist_command(window),
         "spotify_dislike" => spotify_browse::toggle_hidden(window),
         "spotify_daily_mixes" => spotify::show_daily_mixes(window),
         "spotify_radio" => spotify_browse::radio(window),
@@ -21699,7 +21703,15 @@ mod tests {
                 "{key}"
             );
         }
-        for key in ["Space", "C", "Escape", "F7", "Ctrl+L"] {
+        for key in [
+            "Space",
+            "C",
+            "Escape",
+            "F7",
+            "Ctrl+L",
+            "Ctrl+Alt+Shift+A",
+            "Ctrl+Shift+C",
+        ] {
             assert!(
                 !details_text_navigation_key(ShortcutChord::parse(key).unwrap()),
                 "{key}"

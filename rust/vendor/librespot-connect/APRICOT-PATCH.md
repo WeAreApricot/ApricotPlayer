@@ -77,3 +77,14 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   repeats are asked again at most three times in a row (B4);
   `Spirc::skip_to_upcoming` plays an upcoming recommendation by skipping to
   it, and skipping toward a named song ends when no song is left (B5).
+- 2.3 beta 5: Previous reaches the first song of the list. Upstream keeps ten
+  previous tracks and never adds the ones before them, so Previous stopped
+  ten songs before the one that was started. `fill_up_prev_tracks` adds the
+  songs before the oldest known one from the context (in its shuffled order,
+  or from the recommendations back into the list); Spotify is still sent only
+  ten. Tracks dropped from the end of the full next list are filled in again
+  (`shorten_next_tracks`); upstream left them out after going back and forward.
+  The current index follows the previous song itself instead of counting down.
+  A song that cannot play does not return into the previous tracks (Previous
+  could never pass it), a changed playlist drops previous tracks that are out
+  of its order, and a song dropped by `add_to_queue` is filled in again.

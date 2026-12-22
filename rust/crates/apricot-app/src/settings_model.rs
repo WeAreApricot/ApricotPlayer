@@ -1089,15 +1089,6 @@ fn playback_controls(
     catalog: &TranslationCatalog,
     settings: &SettingsDocument,
 ) -> Vec<SettingsControl> {
-    let playback_rates = [
-        "0.25", "0.5", "0.6", "0.7", "0.75", "0.8", "0.9", "1.0", "1.1", "1.2", "1.25", "1.3",
-        "1.4", "1.5", "1.75", "2.0",
-    ];
-    // The pitch keys reach 0.5 to 2.0.
-    let pitches = [
-        "0.5", "0.6", "0.7", "0.75", "0.8", "0.9", "1.0", "1.1", "1.2", "1.25", "1.3", "1.4",
-        "1.5", "1.75", "2.0",
-    ];
     let audio_modes = [
         ("Rubberband high quality", "speed_audio_mode_rubberband"),
         ("High quality scaletempo2", "speed_audio_mode_scaletempo2"),
@@ -1141,22 +1132,8 @@ fn playback_controls(
         })
         .collect();
     vec![
-        choice_raw(
-            SettingId::PlayerSpeed,
-            "player_speed",
-            &settings.player_speed,
-            &playback_rates,
-            SettingsValueType::String,
-            catalog,
-        ),
-        choice_raw(
-            SettingId::PlayerPitch,
-            "player_pitch",
-            &settings.player_pitch,
-            &pitches,
-            SettingsValueType::String,
-            catalog,
-        ),
+        rate_choice(SettingId::PlayerSpeed, "player_speed", settings, catalog),
+        rate_choice(SettingId::PlayerPitch, "player_pitch", settings, catalog),
         choice_labeled(
             SettingId::SpeedAudioMode,
             "speed_audio_mode",
@@ -1175,7 +1152,7 @@ fn playback_controls(
             SettingId::SpeedStep,
             "speed_step",
             &compact_number(settings.speed_step),
-            &["0.01", "0.02", "0.05", "0.10", "0.25"],
+            &["0.01", "0.02", "0.05", "0.1", "0.25"],
             SettingsValueType::Float,
             catalog,
         ),
@@ -1183,7 +1160,7 @@ fn playback_controls(
             SettingId::PitchStep,
             "pitch_step",
             &compact_number(settings.pitch_step),
-            &["0.01", "0.02", "0.05", "0.10", "0.25"],
+            &["0.01", "0.02", "0.05", "0.1", "0.25"],
             SettingsValueType::Float,
             catalog,
         ),
@@ -2308,6 +2285,70 @@ fn choice_raw(
     }
 }
 
+fn rate_choice(
+    setting: SettingId,
+    label_key: &str,
+    settings: &SettingsDocument,
+    catalog: &TranslationCatalog,
+) -> SettingsControl {
+    let (options, value) = default_rate_options(setting, settings);
+    SettingsControl::Choice {
+        setting,
+        label: catalog.text(label_key).to_owned(),
+        value,
+        value_type: SettingsValueType::String,
+        options,
+    }
+}
+
+/// The default speeds or pitches to choose from and the current one. They
+/// are as far apart as the steps of the speed or pitch keys, counted from
+/// 1.0; a value saved with another step stays among them.
+#[must_use]
+pub fn default_rate_options(
+    setting: SettingId,
+    settings: &SettingsDocument,
+) -> (Vec<SettingsChoiceOption>, String) {
+    #[allow(clippy::cast_possible_truncation)] // Rates and steps are small.
+    let thousandths = |value: f64| (value * 1000.0).round() as i32;
+    let (lowest, step, current) = if setting == SettingId::PlayerPitch {
+        let current = crate::player_start_pitch(&settings.player_pitch);
+        (500, settings.pitch_step, current)
+    } else {
+        let current = crate::player_start_speed(&settings.player_speed);
+        (250, settings.speed_step, current)
+    };
+    let step = thousandths(step).clamp(10, 1000);
+    let mut rates: Vec<f64> = (lowest..=2000)
+        .filter(|rate| (rate - 1000) % step == 0)
+        .map(|rate| f64::from(rate) / 1000.0)
+        .collect();
+    let place = rates
+        .binary_search_by(|rate| rate.total_cmp(&current))
+        .unwrap_or_else(|place| {
+            rates.insert(place, current);
+            place
+        });
+    // "1.0", as the player says it.
+    let text = |rate: &f64| format!("{rate:?}");
+    let value = text(&rates[place]);
+    let options = rates
+        .iter()
+        .map(|rate| SettingsChoiceOption::raw(text(rate)))
+        .collect();
+    (options, value)
+}
+
+/// The default whose choices follow the step `setting`.
+#[must_use]
+pub const fn default_rate_of_step(setting: SettingId) -> Option<SettingId> {
+    match setting {
+        SettingId::SpeedStep => Some(SettingId::PlayerSpeed),
+        SettingId::PitchStep => Some(SettingId::PlayerPitch),
+        _ => None,
+    }
+}
+
 fn choice_labeled(
     setting: SettingId,
     label_key: &str,
@@ -2696,6 +2737,58 @@ mod tests {
             );
             assert_eq!(model.controls.len(), count, "{}", section.id());
         }
+    }
+
+    #[test]
+    fn default_speed_and_pitch_move_by_the_steps_of_their_keys() {
+        let choice = |settings: &SettingsDocument, target: SettingId| {
+            SettingsScreenModel::build(
+                &english_catalog(),
+                settings,
+                Path::new("settings.json"),
+                SettingsSection::Playback,
+            )
+            .controls
+            .into_iter()
+            .find_map(|control| match control {
+                SettingsControl::Choice {
+                    setting,
+                    value,
+                    options,
+                    ..
+                } if setting == target => {
+                    let options: Vec<_> = options.into_iter().map(|option| option.value).collect();
+                    let at = options.iter().position(|option| *option == value);
+                    Some((options, at.expect("the current value is a choice")))
+                }
+                _ => None,
+            })
+            .expect("choice")
+        };
+        let mut settings = SettingsDocument::default();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..at + 3], ["0.99", "1.0", "1.01", "1.02"]);
+        assert_eq!((speeds[0].as_str(), speeds.len()), ("0.25", 176));
+        assert_eq!(speeds.last().unwrap(), "2.0");
+        let (pitches, _) = choice(&settings, SettingId::PlayerPitch);
+        assert_eq!((pitches[0].as_str(), pitches.len()), ("0.5", 151));
+        // Each follows its own step; the saved value stays available.
+        settings.speed_step = 0.1;
+        settings.player_speed = "1.25".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..=at + 1], ["1.2", "1.25", "1.3"]);
+        assert_eq!(speeds[0], "0.3");
+        assert_eq!(choice(&settings, SettingId::PlayerPitch).0.len(), 151);
+        let (steps, at) = choice(&settings, SettingId::SpeedStep);
+        assert_eq!(steps[at], "0.1");
+        // A finer value of an older version is offered as it is.
+        settings.player_speed = "1.2004".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..=at + 1], ["1.2", "1.2004", "1.3"]);
+        // Written by hand, and faster than the list goes.
+        settings.player_speed = "3x".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!((speeds[at].as_str(), at + 1), ("3.0", speeds.len()));
     }
 
     #[test]
