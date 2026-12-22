@@ -65,6 +65,10 @@ git diff --check
 
 Če projektni `.venv` ni na voljo, uporabi drug interpreter šele po preverjanju, da ima nameščene `requirements-dev.txt`. Celoten nefiltriran Ruff trenutno ni baseline projekta; obvezna avtomatska vrata so kritične kategorije iz security workflowa, nove ali spremenjene datoteke pa naj bodo čiste tudi širše, kadar je to izvedljivo brez nepovezanega refaktorja.
 
+Rust CI in gradnja paketov porabljata omejeno brezplačno kvoto Blacksmith. `rust-ci.yml` zaženi ročno šele, ko je sklop končan, lokalno preverjen in so pripombe pregledov popravljene, ne po vsakem vmesnem commitu.
+
+Pakete za Windows gradi lokalno na uporabnikovem računalniku, iz commita, ki se objavlja: `rust/scripts/package_windows.ps1 -Channel beta` oziroma `-Channel stable`. Paket za macOS gradi na Blacksmithu (`rust-macos-package.yml`). `rust-windows-package.yml` je le rezerva, kadar lokalna gradnja ni mogoča.
+
 Pri UI, fokusu ali tipkovnični navigaciji dodaj pravi wxPython smoke test. Pri playerju preveri ustrezno mpv pot. Pri updaterju preveri uspešno zamenjavo in prisiljen rollback. Pri release spremembah preveri installer in portable ZIP iz istega svežega builda.
 
 ## Verzije in objave

@@ -104,6 +104,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+# Deriving a key from a password is slow on purpose. Without optimisation the
+# sync tests spend most of their time on it.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
