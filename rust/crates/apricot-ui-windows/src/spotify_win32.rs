@@ -1947,13 +1947,13 @@ pub(super) unsafe fn transport(window: HWND, action_id: &str) -> bool {
         return false;
     };
     let player = playback.player_state().unwrap_or_default();
-    // A song that plays alone in an Apricot list, such as a smart playlist:
-    // that list knows the previous and the next one. Songs added to the
-    // Spotify queue still come first.
-    if (action_id == "player_previous"
-        || (action_id == "player_next" && !apricot_spotify::queue::has_queued(&player)))
-        && state.application.spotify_song_follows_own_list()
-    {
+    // A song that plays alone in an Apricot list, such as a smart playlist.
+    let queued = apricot_spotify::queue::has_queued(&player);
+    if state_mut(window).is_some_and(|state| {
+        state
+            .application
+            .own_list_moves_spotify_song(action_id, queued)
+    }) {
         return false;
     }
     let mut smart_start = None;

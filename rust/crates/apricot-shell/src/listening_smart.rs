@@ -3,10 +3,12 @@
 //! worker; the labels of the list tell how far that is.
 use crate::listening::Job;
 use apricot_app::listening::Rule;
-use apricot_core::{MediaItem, MediaSource, SpotifyRef, spotify::SpotifyEntityKind};
+use apricot_core::{
+    MediaItem, MediaSource, SpotifyRef, TranslationCatalog, spotify::SpotifyEntityKind,
+};
 use apricot_spotify::{Found, LibrarySong, SpotifyService, SpotifyTrack};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, atomic::AtomicBool},
     thread,
     time::{Duration, Instant},
@@ -28,6 +30,7 @@ pub(crate) trait SpotifyLibrary: Send + Sync {
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, SpotifyTrack>>, String>;
+    fn liked(&self, cancel: &AtomicBool) -> Result<Arc<HashSet<String>>, String>;
 }
 
 impl SpotifyLibrary for SpotifyService {
@@ -48,14 +51,62 @@ impl SpotifyLibrary for SpotifyService {
     ) -> Result<Found<HashMap<String, SpotifyTrack>>, String> {
         self.song_details(uris, cancel)
     }
+    fn liked(&self, cancel: &AtomicBool) -> Result<Arc<HashSet<String>>, String> {
+        self.liked_uris(cancel)
+    }
 }
 
 /// The songs of a smart playlist.
 #[derive(Debug, PartialEq)]
 pub(crate) struct SmartRows {
     pub items: Vec<MediaItem>,
+    /// The Spotify songs in Liked Songs.
+    pub liked: Arc<HashSet<String>>,
     /// `false` when something from Spotify is missing.
     pub complete: bool,
+}
+
+impl SmartRows {
+    /// Songs from what Apricot knows itself. As in the Spotify lists, a
+    /// missing mark "liked" is no reason to say that something failed.
+    pub fn own(mut items: Vec<MediaItem>, liked: Option<Arc<HashSet<String>>>) -> Self {
+        leave_context(&mut items);
+        Self {
+            items,
+            liked: liked.unwrap_or_default(),
+            complete: true,
+        }
+    }
+}
+
+pub(crate) fn has_spotify_songs(items: &[MediaItem]) -> bool {
+    items.iter().any(|item| song_uri(item).is_some())
+}
+
+/// A row of a smart playlist. Spotify songs read as in the Spotify lists:
+/// title, artists, length and "liked".
+pub(crate) fn row_label(
+    item: &MediaItem,
+    liked: &HashSet<String>,
+    catalog: &TranslationCatalog,
+) -> String {
+    let uri = song_uri(item);
+    let mut parts = vec![item.title.clone(), item.channel.clone()];
+    if let Some(uri) = uri {
+        if let Some(length) = item
+            .duration_seconds
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+        {
+            parts.push(apricot_app::spotify::duration_text(
+                length.as_secs().saturating_mul(1000),
+            ));
+        }
+        if liked.contains(&uri) {
+            parts.push(catalog.text("spotify_liked").to_owned());
+        }
+    }
+    parts.retain(|part| !part.is_empty());
+    parts.join(", ")
 }
 
 /// The URI of a Spotify song, wherever the item was saved.
@@ -71,7 +122,7 @@ fn song_uri(item: &MediaItem) -> Option<String> {
 
 /// A song in a smart playlist continues with the next song of that playlist,
 /// not of the Spotify list it once played from.
-pub(crate) fn leave_context(items: &mut [MediaItem]) {
+fn leave_context(items: &mut [MediaItem]) {
     for item in items {
         if song_uri(item).is_some() {
             for key in [
@@ -177,8 +228,15 @@ pub(crate) fn select(
             item.metadata.remove("bpm");
         }
     }
-    leave_context(&mut items);
-    SmartRows { items, complete }
+    let liked = if has_spotify_songs(&items) {
+        library.liked(cancel).ok()
+    } else {
+        None
+    };
+    SmartRows {
+        complete,
+        ..SmartRows::own(items, liked)
+    }
 }
 
 /// The smart playlists of the open list that load, by row.
@@ -269,7 +327,7 @@ mod tests {
             artists: "Band".into(),
             artist_uri: String::new(),
             album: String::new(),
-            duration_ms: 1000,
+            duration_ms: 355_000,
         }
     }
 
@@ -284,7 +342,7 @@ mod tests {
     }
 
     /// Songs 1, 2 and 3 were added 400, 300 and 10 days ago; song 4 has no
-    /// title any more. Song 1 has 100 BPM, 2 has 150, 3 and 4 have 128.
+    /// title any more. Song 2 is liked. Song 1 has 100 BPM, 2 has 150, 3 and 4 have 128.
     #[derive(Default)]
     struct Fake {
         offline: bool,
@@ -340,6 +398,12 @@ mod tests {
                 complete: true,
             })
         }
+        fn liked(&self, _: &AtomicBool) -> Result<Arc<HashSet<String>>, String> {
+            if self.offline {
+                return Err("offline".into());
+            }
+            Ok(Arc::new(HashSet::from([uri(2)])))
+        }
     }
 
     fn chosen(rule: &Rule, items: Vec<MediaItem>, library: &Fake) -> (Vec<String>, bool) {
@@ -382,6 +446,36 @@ mod tests {
     }
 
     #[test]
+    fn a_spotify_song_reads_as_in_the_spotify_lists() {
+        let catalog = apricot_app::embedded_catalog("en");
+        let rows = select(
+            &Rule::Surprise,
+            Vec::new(),
+            &Fake::default(),
+            NOW,
+            &AtomicBool::new(false),
+        );
+        let mut labels: Vec<_> = rows
+            .items
+            .iter()
+            .map(|item| row_label(item, &rows.liked, &catalog))
+            .collect();
+        labels.sort_unstable();
+        assert_eq!(
+            labels,
+            [
+                "Song 1, Band, 5:55",
+                "Song 2, Band, 5:55, liked",
+                "Song 3, Band, 5:55"
+            ]
+        );
+        // Other sources stay as they were.
+        let mut video = track(1).media_item();
+        video.source = MediaSource::Youtube;
+        assert_eq!(row_label(&video, &rows.liked, &catalog), "Song 1, Band");
+    }
+
+    #[test]
     fn surprise_offers_library_songs_that_never_played() {
         let (titles, _) = chosen(&Rule::Surprise, vec![played(1, 1.0)], &Fake::default());
         assert_eq!(titles, ["Song 2", "Song 3"]);
@@ -411,6 +505,7 @@ mod tests {
         assert_eq!(lists.labels(), ["Old", "Tempo, Loading"]);
         send.send(Ok(SmartRows {
             items: vec![track(1).media_item()],
+            liked: Arc::default(),
             complete: false,
         }))
         .unwrap();
@@ -429,6 +524,7 @@ mod tests {
             Job::spawn(|_| {
                 Ok(SmartRows {
                     items: Vec::new(),
+                    liked: Arc::default(),
                     complete: true,
                 })
             })

@@ -22,12 +22,16 @@ use librespot_protocol::{
 };
 use protobuf::{EnumOrUnknown, Message};
 
-use crate::{SpotifyService, SpotifyTrack, api::Api};
+use crate::{EditOutcome, SpotifyService, SpotifyTrack, api::Api};
 
 /// The library is read again after this time.
 const FRESH: Duration = Duration::from_secs(600);
 /// One request, with the retries `LibreSpot` makes itself.
 const REQUEST_LIMIT: Duration = Duration::from_secs(30);
+/// Everything of one question; many requests may be part of it.
+const WHOLE_LIMIT: Duration = Duration::from_secs(600);
+/// The marks "liked" of a list hold it up no longer than this.
+const LIKED_LIMIT: Duration = Duration::from_secs(5);
 /// How many playlists or batches load at once: playback and the browser use
 /// the same connection.
 const AT_ONCE: usize = 4;
@@ -59,12 +63,67 @@ pub struct Found<T> {
 pub(crate) struct Known {
     /// By account, with the time it was read.
     library: Option<(String, Instant, Arc<Vec<LibrarySong>>)>,
+    /// The songs in Liked Songs, by account like the library.
+    liked: Option<(String, Instant, Arc<HashSet<String>>)>,
     /// `None` when Spotify has no tempo for the song.
     tempos: HashMap<String, Option<f64>>,
     tracks: HashMap<String, SpotifyTrack>,
 }
 
+impl Known {
+    fn set_liked(&mut self, account: String, uris: HashSet<String>) {
+        self.liked = Some((account, Instant::now(), Arc::new(uris)));
+    }
+
+    fn liked_of(&self, account: &str) -> Option<Arc<HashSet<String>>> {
+        self.liked
+            .as_ref()
+            .filter(|(of, read, _)| of == account && read.elapsed() < FRESH)
+            .map(|(_, _, uris)| Arc::clone(uris))
+    }
+
+    /// The user liked songs here or took their like back.
+    pub(crate) fn follow_edit(&mut self, account: &str, outcome: &EditOutcome) {
+        let (uris, saved) = match outcome {
+            EditOutcome::Saved { uri, saved } => (std::slice::from_ref(uri), *saved),
+            EditOutcome::SavedBatch { uris, saved } => (uris.as_slice(), *saved),
+            _ => return,
+        };
+        let Some((_, _, liked)) = self.liked.as_mut().filter(|(of, ..)| of == account) else {
+            return;
+        };
+        let liked = Arc::make_mut(liked);
+        for uri in uris.iter().filter(|uri| uri.starts_with(TRACK)) {
+            if saved {
+                liked.insert(uri.clone());
+            } else {
+                liked.remove(uri);
+            }
+        }
+    }
+}
+
 impl SpotifyService {
+    /// The songs in Liked Songs, for the word "liked" in lists.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when they did not load in a short time.
+    pub fn liked_uris(&self, cancel: &AtomicBool) -> Result<Arc<HashSet<String>>, String> {
+        self.waiting(cancel, LIKED_LIMIT, |session| async move {
+            let account = session.username();
+            if let Some(liked) = self.known().liked_of(&account) {
+                return Ok(liked);
+            }
+            let songs = liked_songs(&session)
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut known = self.known();
+            known.set_liked(account.clone(), uris_of(&songs));
+            known.liked_of(&account).ok_or_else(String::new)
+        })
+    }
+
     /// The songs of the library, each one once.
     ///
     /// # Errors
@@ -74,7 +133,7 @@ impl SpotifyService {
         &self,
         cancel: &AtomicBool,
     ) -> Result<Found<Arc<Vec<LibrarySong>>>, String> {
-        self.waiting(cancel, |session| async move {
+        self.waiting(cancel, WHOLE_LIMIT, |session| async move {
             let account = session.username();
             if let Some((_, _, songs)) = self
                 .known()
@@ -88,7 +147,10 @@ impl SpotifyService {
                 });
             }
             let started = Instant::now();
-            let library = read_library(self.library_api(), &session).await?;
+            let (library, liked) = read_library(self.library_api(), &session).await?;
+            if let Some(liked) = liked {
+                self.known().set_liked(account.clone(), liked);
+            }
             log::info!(
                 "smart playlists: {} library songs in {} ms, complete {}",
                 library.found.len(),
@@ -116,7 +178,7 @@ impl SpotifyService {
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, f64>>, String> {
-        self.waiting(cancel, |session| async move {
+        self.waiting(cancel, WHOLE_LIMIT, |session| async move {
             let missing = missing(uris, |uri| self.known().tempos.contains_key(uri));
             let answers = read_tempos(&session, missing).await;
             let mut known = self.known();
@@ -141,7 +203,7 @@ impl SpotifyService {
         uris: &[String],
         cancel: &AtomicBool,
     ) -> Result<Found<HashMap<String, SpotifyTrack>>, String> {
-        self.waiting(cancel, |session| async move {
+        self.waiting(cancel, WHOLE_LIMIT, |session| async move {
             let missing = missing(uris, |uri| self.known().tracks.contains_key(uri));
             let answers = read_details(&session, missing).await;
             let mut known = self.known();
@@ -162,10 +224,12 @@ impl SpotifyService {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs `work` with the connected session until it is done or cancelled.
+    /// Runs `work` with the connected session until it is done, cancelled or
+    /// over its time.
     fn waiting<T, F: Future<Output = Result<T, String>>>(
         &self,
         cancel: &AtomicBool,
+        limit: Duration,
         work: impl FnOnce(Session) -> F,
     ) -> Result<T, String> {
         self.runtime().block_on(async {
@@ -184,27 +248,35 @@ impl SpotifyService {
             tokio::select! {
                 result = work => result,
                 () = cancelled => Err(String::new()),
+                () = tokio::time::sleep(limit) => Err("no answer in time".to_owned()),
             }
         })
     }
 }
 
-/// Liked Songs and the songs of every playlist in the library.
+/// Liked Songs and the songs of every playlist in the library; the second
+/// part names those in Liked Songs, if they loaded.
 ///
 /// # Errors
 ///
 /// Returns a message when nothing loaded.
-pub async fn read_library(api: &Api, session: &Session) -> Result<Found<Vec<LibrarySong>>, String> {
-    let liked = format!("spotify:user:{}:collection", session.username());
+pub async fn read_library(
+    api: &Api,
+    session: &Session,
+) -> Result<(Found<Vec<LibrarySong>>, Option<HashSet<String>>), String> {
     let (liked, playlists) = tokio::join!(
-        limited(liked_songs(session, &liked)),
+        limited(liked_songs(session)),
         crate::catalog::library_playlists(api, session)
     );
     let mut complete = true;
     let mut lists = Vec::new();
     let mut last_error = String::new();
+    let mut liked_uris = None;
     match liked {
-        Ok(songs) => lists.push(songs),
+        Ok(songs) => {
+            liked_uris = Some(uris_of(&songs));
+            lists.push(songs);
+        }
         Err(error) => {
             log::warn!("smart playlists: Liked Songs did not load: {error}");
             complete = false;
@@ -243,10 +315,11 @@ pub async fn read_library(api: &Api, session: &Session) -> Result<Found<Vec<Libr
     if lists.is_empty() {
         return Err(last_error);
     }
-    Ok(Found {
+    let library = Found {
         found: merged(lists),
         complete,
-    })
+    };
+    Ok((library, liked_uris))
 }
 
 /// The tempo of each song that was answered; `None` when Spotify has none.
@@ -283,6 +356,10 @@ pub async fn read_details(
             .collect(),
         complete: answers.complete,
     }
+}
+
+fn uris_of(songs: &[LibrarySong]) -> HashSet<String> {
+    songs.iter().map(|song| song.uri.clone()).collect()
 }
 
 /// The songs of all lists, each one once with its first date.
@@ -344,11 +421,9 @@ where
     answers.into_iter().map(|(_, answer)| answer).collect()
 }
 
-async fn liked_songs(
-    session: &Session,
-    uri: &str,
-) -> Result<Vec<LibrarySong>, librespot_core::Error> {
-    let context = session.spclient().get_context(uri).await?;
+async fn liked_songs(session: &Session) -> Result<Vec<LibrarySong>, librespot_core::Error> {
+    let uri = format!("spotify:user:{}:collection", session.username());
+    let context = session.spclient().get_context(&uri).await?;
     Ok(context
         .pages
         .iter()
@@ -495,7 +570,7 @@ fn track(uri: &str, answer: &[u8]) -> Option<SpotifyTrack> {
 }
 
 /// The slot the service keeps for [`Known`].
-pub(crate) type KnownSlot = Mutex<Known>;
+pub(crate) type KnownSlot = Arc<Mutex<Known>>;
 
 #[cfg(test)]
 mod tests {
@@ -521,6 +596,32 @@ mod tests {
         );
         assert_eq!(seconds(0), None);
         assert_eq!(seconds(1_500), Some(1.5));
+    }
+
+    #[test]
+    fn a_like_made_here_changes_the_marks_of_that_account_only() {
+        let uri = |name: &str| format!("{TRACK}{name}");
+        let mut known = Known::default();
+        let like = |uris: &[&str], saved| EditOutcome::SavedBatch {
+            uris: uris.iter().map(|name| uri(name)).collect(),
+            saved,
+        };
+        // Nothing is read yet, so there is nothing to keep up to date.
+        known.follow_edit("me", &like(&["a"], true));
+        assert!(known.liked_of("me").is_none());
+        known.set_liked("me".into(), HashSet::from([uri("a"), uri("b")]));
+        known.follow_edit("me", &like(&["b", "c"], true));
+        known.follow_edit("other", &like(&["b"], false));
+        known.follow_edit(
+            "me",
+            &EditOutcome::Saved {
+                uri: uri("a"),
+                saved: false,
+            },
+        );
+        let liked = known.liked_of("me").unwrap();
+        assert_eq!(*liked, HashSet::from([uri("b"), uri("c")]));
+        assert!(known.liked_of("other").is_none());
     }
 
     #[test]

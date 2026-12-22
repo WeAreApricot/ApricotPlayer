@@ -72,6 +72,10 @@ pub struct LastSessionResume {
     pub return_data: Map<String, Value>,
 }
 
+/// How long a Spotify song plays until Previous returns to its start, as in
+/// every Spotify app.
+const SPOTIFY_RESTARTS_AFTER: Duration = Duration::from_secs(3);
+
 /// The player's equalizer before Settings opened (review 4, B6).
 #[derive(Clone, Debug, Default)]
 pub struct PlayerEqualizerSnapshot {
@@ -85,6 +89,9 @@ pub struct Application {
     menu_availability: MainMenuAvailability,
     activation_requests: VecDeque<ActivationRequest>,
     startup_announcement: Option<&'static str>,
+    /// When Previous last returned to the start of a Spotify song, by player
+    /// generation.
+    spotify_restarted: Option<(u64, Instant)>,
     /// Python `related_autoplay_seen_ids`: related videos already played in
     /// this player session.
     related_seen_ids: HashSet<String>,
@@ -123,6 +130,7 @@ impl Application {
             menu_availability,
             activation_requests: VecDeque::new(),
             startup_announcement: None,
+            spotify_restarted: None,
             related_seen_ids: HashSet::new(),
             background_return_frame: None,
             equalizer_at_save: None,
@@ -1795,10 +1803,38 @@ impl Application {
         self.state.player_sequence.contains(item)
     }
 
-    /// Whether Previous and Next follow Apricot's own list although a
+    /// Whether Apricot's own list does this Previous or Next although a
     /// Spotify song plays: it plays alone there, so Connect knows no song
-    /// before or after it.
-    pub fn spotify_song_follows_own_list(&self) -> bool {
+    /// before or after it. Songs added to the Spotify queue still come
+    /// first (`queued`). Previous first returns to the start of the song,
+    /// which Connect does as in every Spotify app.
+    pub fn own_list_moves_spotify_song(&mut self, action_id: &str, queued: bool) -> bool {
+        if !self.spotify_song_follows_own_list() {
+            return false;
+        }
+        match action_id {
+            "player_next" => !queued,
+            "player_previous" => {
+                let song = self.state.player.generation();
+                // The new position is known only after a moment; a quick
+                // second press already goes to the previous song.
+                let restarted = self
+                    .spotify_restarted
+                    .take()
+                    .is_some_and(|(of, at)| of == song && at.elapsed() < SPOTIFY_RESTARTS_AFTER);
+                if restarted
+                    || self.state.player.position_seconds() < SPOTIFY_RESTARTS_AFTER.as_secs_f64()
+                {
+                    return true;
+                }
+                self.spotify_restarted = Some((song, Instant::now()));
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn spotify_song_follows_own_list(&self) -> bool {
         self.state
             .player
             .current_item()
@@ -5236,6 +5272,28 @@ mod tests {
             };
             assert_eq!(item.copy_location(), items[expected].copy_location());
         }
+        // After a few seconds Previous first returns to the start, which
+        // Connect does; pressed again, it goes to the previous song.
+        let generation = app.start_player_item(items[1].clone());
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        let at = |app: &mut Application, elapsed| {
+            app.apply_playback_event(
+                generation,
+                PlaybackEvent::Position {
+                    elapsed,
+                    duration: Some(200.0),
+                },
+            );
+        };
+        at(&mut app, 2.9);
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        at(&mut app, 3.0);
+        assert!(!app.own_list_moves_spotify_song("player_previous", false));
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        // Next is not held up, except by the Spotify queue.
+        assert!(app.own_list_moves_spotify_song("player_next", false));
+        assert!(!app.own_list_moves_spotify_song("player_next", true));
+        assert!(!app.own_list_moves_spotify_song("player_shuffle", false));
         // The third one plays in its Spotify playlist, which Connect follows.
         app.start_player_item(items[2].clone());
         assert!(!app.spotify_song_follows_own_list());

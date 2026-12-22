@@ -1,3 +1,13 @@
+# v2.3.0-beta.7 - Liked songs in smart playlists
+
+## Listening
+
+- In smart playlists, a Spotify song now reads as in the Spotify lists: title, artists, length and "liked" when it is in your Liked Songs. A song you like or unlike in ApricotPlayer changes there at once. A change you make in another Spotify app can take up to ten minutes.
+
+## Spotify
+
+- When a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist has played for three seconds or more, Previous (Ctrl+PageUp) returns to its start again. Press it once more to go to the previous song, as in the Spotify apps. In Beta 6 it went to the previous song at once.
+
 # v2.3.0-beta.6 - Spotify in smart playlists
 
 ## Listening
