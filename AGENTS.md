@@ -9,7 +9,9 @@ Kadar uporabnik pove pravilo, ki naj velja tudi v prihodnje, ga zapiši sem in c
 - Odgovarjaj v slovenščini. Vsebino za tuje uporabnike (README, CHANGELOG, release notes, izdaje, PR-ji, commiti) piši v angleščini.
 - Najprej povej rezultat, nato podrobnosti. Odgovor ne potrebuje naslova z imenom agenta.
 - Pošteno povej, kaj je preizkušeno in kaj ni. Samodejni test ni preizkus z NVDA, VoiceOverjem ali pravim predvajanjem.
-- Kar je za uporabnika novo, opiši s kratkim preizkusom: katere tipke naj pritisne in kaj naj sliši.
+- Kar je za uporabnika novo, opiši s kratkim preizkusom: katere tipke naj pritisne in kaj naj sliši. Rezultat vedno opiši z besedilom, ne s posnetkom zaslona.
+- Med daljšim delom na kratko povej, kaj je narejeno in kaj še ostane. Pred poročilom preveri, ali je uporabnik medtem kaj dodal.
+- Javna besedila opisujejo samo ApricotPlayer. Ne omenjaj drugih predvajalnikov kot vzora in ne funkcij, ki jih je uporabnik umaknil. Takih funkcij tudi ne vračaj brez njegove zahteve.
 
 ## Izdelek in prioritete
 
@@ -27,7 +29,9 @@ Prioritete po vrstnem redu:
 
 - Vsaka funkcija in vsak popravek mora delovati na Windows in macOS. Izjema je le nekaj, česar drugi sistem ne pozna. To uporabniku izrecno povej.
 - Windows še nima celotne logike v skupni lupini: `apricot-ui-windows` vsebuje svojo kopijo dela `apricot-shell`. Pri spremembi vedenja preveri in popravi oba.
+- Kode za Mac na Windowsu ni mogoče prevesti. Kadar jo spremeniš, jo pred združitvijo preveri v CI.
 - Bližnjice, ki na Windowsu uporabljajo Control, na Macu uporabljajo Command. Bližnjica ne sme prekriti sistemske.
+- Novo dejanje ne prevzame bližnjice, ki jo uporabnik že uporablja drugje; raje ostane brez nje.
 - Česar na svojem računalniku ne moreš preizkusiti, preveri v CI in povej, da ročni preizkus manjka.
 
 | | Windows | macOS |
@@ -42,7 +46,13 @@ Prioritete po vrstnem redu:
 - Vse mora biti izvedljivo brez miške. Kontekstni meni se odpre tudi z Applications key oziroma `Shift+F10`, na Macu z ustreznim ukazom VoiceOverja in tipkovnice.
 - Najprej uporabi domače kontrole sistema. Vsaka kontrola ima smiselno dostopno ime.
 - Sprememba se pove enkrat. Osveževanje v ozadju ne premika fokusa, ne ponastavi izbire in ne povzroči ponovnega branja.
-- Po zaprtju okna se fokus vrne tja, kjer je bil.
+- Obvestila gredo samo skozi skupno pot (`announcement_win32.rs` oziroma lupina na Macu), ki poskrbi tudi za brajico. Istega besedila ne pošlji še z drugim dogodkom. Vmesna stanja, kot je nalaganje, ostanejo tiha, razen če je čakanje dolgo. Spoštuj nastavitev kratkih obvestil (ključ s končnico `_short`).
+- Po zaprtju okna se fokus vrne tja, kjer je bil. To naredi izrecno. Pri modalnem oknu na Windowsu uporabi `disable_owner` in `destroy_modal`, da sistem ne preklopi v drug program.
+- Kontrole s fokusom med postavitvijo ne skrivaj. Enter na gumbu sproži ta gumb, Escape zapre okno, črke v seznamu iščejo.
+- Obstoječi vrstni red menijev in tipke Tab ohrani. Nove možnosti dodaj za obstoječe, razen če se z uporabnikom dogovoriš drugače.
+- Besedila vmesnika dodaj v vseh 27 jezikih v `rust/crates/apricot-app/locales/rust_strings.json`. Oznake v zavitih oklepajih morajo biti enake in v istem vrstnem redu kot v angleščini.
+- Ime običajne kontrole na Windowsu nastavi `set_control_name`, imena polja za vnos pa `annotate_control_name`, ker prvi prepiše vsebino polja.
+- Dostopnosti ne presojaj po videzu ali posnetku zaslona, ampak po imenih, vlogah, fokusu in dejansko izgovorjenem besedilu.
 - Vsaka običajna možnost glavnega menija mora biti v `CUSTOMIZABLE_MAIN_MENU` (`rust/crates/apricot-core/src/menu.rs`), da jo uporabnik lahko skrije. Skrita možnost ohrani svojo globalno bližnjico. Posodobitev, `Settings` in `Exit` so vedno vidni.
 
 ## Struktura
@@ -53,6 +63,7 @@ Prioritete po vrstnem redu:
 - `rust/vendor/`: prilagojeni LibreSpot. Vsako spremembo opiši v pripadajoči datoteki `APRICOT-PATCH.md` ali `LISTENING-PATCH.md`.
 - `apricot/locales/`: prevodi, ki jih Rust vgradi v program. Zato te mape ne briši skupaj s Pythonom.
 - `apricot/__init__.py`: številka različice, ki mora biti enaka kot v `rust/Cargo.toml`.
+- `site/`: spletna stran in politika zasebnosti. `installer/ApricotPlayer.iss`: namestitveni program za Windows. Uskladi ju, kadar sprememba vpliva na podatke, povezave ali namestitev.
 - Kode za poskuse in enkratnih skript ne puščaj v repozitoriju, ko je delo končano.
 - `docs/DECISIONS.md` in `docs/BACKLOG.md`: trajne odločitve in potrjeno prihodnje delo. Drugi dokumenti so večinoma zgodovinski. Če se razlikujejo, veljajo trenutna koda, Git zgodovina, `CHANGELOG.md` in zadnje release notes.
 
@@ -60,12 +71,19 @@ Prioritete po vrstnem redu:
 
 - Pred spremembami preveri `git status` in ohrani uporabnikove nepovezane ter nesledene datoteke. V commit daj samo svoje.
 - `release-notes/v0.9.44.md` ne spreminjaj in ne vključuj, dokler uporabnik tega ne zahteva.
-- Najprej sledi dejanskemu toku podatkov in poišči vzrok, šele nato popravljaj. Med ozkim popravkom ne delaj širokih refaktorjev.
+- Najprej sledi dejanskemu toku podatkov in poišči vzrok, šele nato popravljaj. Napake nikoli ne popravljaj na slepo: ponovi jo ali izmeri. Če je ne moreš ponoviti, to povej. Med ozkim popravkom ne delaj širokih refaktorjev.
+- Funkcije so lastna izvedba. Vedenje drugih programov je lahko zgled, njihove kode pa ne kopiraj ali prevajaj.
+- Spremembe vedenja, ki je uporabnik ni zahteval, najprej predlagaj.
 - Na običajno uspešno pot ne dodajaj čakanja, dodatnega klica yt-dlp, piškotkov ali omrežne rezervne poti brez dokazane potrebe.
 - Nastavitve, zgodovina, priljubljene, playliste, položaji, zaznamki, naročnine in računi se pri posodobitvi ne smejo izgubiti ali prepisati.
-- Uporabnikovega odprtega ApricotPlayerja ne zapiraj in ne moti. Lokalno namesti novo verzijo samo na zahtevo.
-- Gesel, žetonov in osebnih podatkov ne izpisuj, ne commitaj in ne pošiljaj drugim storitvam.
-- Privzeto dela en agent. Podagente uporabi le, kadar uporabnik to zahteva ali ločen pregled res izboljša rezultat, največ dva hkrati. Council je izjema, kadar ga uporabnik zahteva.
+- Uporabnikovega odprtega ApricotPlayerja ne zapiraj in ne moti. Lokalno namesti novo verzijo samo na zahtevo. Če je program odprt, namestitev ne uspe; uporabnika prosi, naj ga zapre.
+- Pri preizkusih ne pošiljaj tipk na uporabnikovo namizje, ne kradi fokusa in ne sproži govora v bralniku zaslona. Uporabi skrito okno ali ločeno namizje, ločeno mapo s podatki in glasnost 0. Razvojna gradnja ima svojo identiteto in svojo mapo `ApricotPlayer2Beta`.
+- Preizkusov ne poganjaj na uporabnikovih pravih podatkih in računih, medtem ko program teče. Izvoza piškotkov ne preizkušaj z njegovim odprtim brskalnikom, ker ga zapre.
+- Gesel, žetonov in osebnih podatkov ne izpisuj, ne commitaj in ne pošiljaj drugim storitvam. Zasebni naslovi virov, na primer IPTV, ne smejo v zgodovino, dnevnik ali sinhronizacijo.
+- Računa, aplikacije ali plačljive storitve pri zunanjem ponudniku ne ustvari brez uporabnikove potrditve.
+- Privzeto dela en agent. Podagente uporabi le, kadar uporabnik to zahteva ali ločen pregled res izboljša rezultat, največ dva hkrati in nikoli dva z najdražjim modelom. Podagent ne zaganja novih podagentov. Zgolj zaradi hitrosti ali branja dokumentacije jih ne uporabljaj. Council je izjema, kadar ga uporabnik zahteva.
+- Beri ciljno in ne ponavljaj branja velikih delov repozitorija.
+- Claude Code: glavni potek dela je Superpowers, vendar brez samodejnega `subagent-driven-development` in `dispatching-parallel-agents`. Če je pri delu na vmesniku na voljo skill `windows-desktop-accessibility`, ga uporabi; če se razlikuje od te datoteke, velja ta datoteka.
 
 ## Prostor na disku
 
@@ -90,7 +108,9 @@ git diff --check
 ```
 
 - Nov test dodaj, kadar varuje podatke, račune, posodobitve, fokus, bližnjice ali branje, ali kadar ponovi napako, ki se je res zgodila. Ne testiraj števil, konstant in celotnih izpisov. Raje dopolni obstoječi test.
-- Pri posodabljanju programa preveri uspešno zamenjavo in povrnitev po napaki.
+- Pri posodabljanju programa preveri uspešno zamenjavo in povrnitev po napaki. Posodobiti se morajo tudi uporabniki stare različice v Pythonu: v vrh `ApricotPlayer.zip` ne dodajaj novih vnosov, `rust/scripts/qualify_python_updater.py` pa preveri posodobitev z nje.
+- Ko dodaš dejanje, nastavitev ali možnost glavnega menija, popravi tudi števila v preverjanju `--qualification-smoke` (`rust/apps/apricot-player/src/main.rs`). Sicer pade šele gradnja paketa.
+- Naenkrat naj v isti mapi `target` teče samo en `cargo`.
 - CI in gradnja paketov porabljata omejeno kvoto Blacksmith. `rust-ci.yml` zaženi ročno enkrat, ko je sklop končan in lokalno preverjen, ne po vsakem commitu.
 - `rust-ci.yml` običajno preveri samo macOS. Windows preveri lokalno. V CI se Windows zažene na `main` ali z možnostjo `windows=true`; to izberi, kadar spremembe Windowsa niso preverjene lokalno, na primer pri delu na Macu.
 
@@ -100,7 +120,10 @@ git diff --check
 - PR-jev ne spremljaj in ne čakaj na komentarje ali preglede, ker projekt izdajajo samo uporabnik in njegovi agenti. Preveri le rezultat CI, kadar ga potrebuje izdaja, nato združi in nadaljuj.
 - Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
 - Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `apricot/__init__.py`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
+- Ko uporabnik naroči izdajo, jo izpelji do konca: združitev, paketa, tag, objava z vsemi datotekami in preverjanje objavljenega. Vmes ne sprašuj znova.
+- CHANGELOG in release notes razdeli na Added, Changed in Fixed ter opiši, kaj uporabnik opazi. Stabilna izdaja povzame vse iz svojih bet.
 - Paketa zgradi iz združenega commita, ki ga objavljaš. Preveri kontrolne vsote, različico, commit in kanal.
+- `package_windows.ps1` zaženi brez preusmeritve `*>` ali `2>&1`, ker PowerShell izpis programa cargo sicer obravnava kot napako.
 - Vsaka izdaja vsebuje štiri datoteke: `ApricotPlayerSetup.exe`, `ApricotPlayer.zip`, `ApricotPlayer-macOS-arm64.dmg` in `ApricotPlayer-macos-arm64.zip`. Imen ne spreminjaj, ker se nanje zanaša posodabljanje.
 - Mac paket ni notariziran. Release notes morajo opisati opozorilo Gatekeeperja in enkratno odobritev.
 - Issue zapri šele, ko je popravek objavljen in preverjen.
