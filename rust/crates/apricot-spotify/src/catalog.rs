@@ -567,8 +567,7 @@ pub async fn top_content(
     session: &Session,
     titles: [&str; 6],
 ) -> Result<Vec<Section>, ApiError> {
-    let mut sections = Vec::new();
-    for (period, range) in ["SHORT_TERM", "MID_TERM", "LONG_TERM"].iter().enumerate() {
+    let period = |range: &'static str| async move {
         let input = json!({ "offset": 0, "limit": 50, "sortBy": "AFFINITY", "timeRange": range });
         let data = api
             .pathfinder(
@@ -582,6 +581,15 @@ pub async fn top_content(
                 }),
             )
             .await?;
+        Ok::<_, ApiError>((range, data))
+    };
+    let (short, medium, long) = tokio::try_join!(
+        period("SHORT_TERM"),
+        period("MID_TERM"),
+        period("LONG_TERM")
+    )?;
+    let mut sections = Vec::new();
+    for (period, (range, data)) in [short, medium, long].into_iter().enumerate() {
         for (offset, pointer) in ["/me/profile/topTracks", "/me/profile/topArtists"]
             .iter()
             .enumerate()

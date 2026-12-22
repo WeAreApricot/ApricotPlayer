@@ -92,6 +92,9 @@ pub fn scan_hashes<S: std::hash::BuildHasher>(text: &str, into: &mut HashMap<Str
     }
 }
 
+/// How many web-player bundles are read at the same time.
+const PARALLEL_BUNDLES: usize = 12;
+
 /// The lazily loaded web-player chunks: the bundle builds their names as
 /// `(names[id] || id) + "." + hashes[id] + ".js"` from two object literals.
 pub fn chunk_files(text: &str) -> Vec<String> {
@@ -181,14 +184,22 @@ impl Api {
             .collect();
         let mut hashes = HashMap::new();
         let mut seen = std::collections::HashSet::new();
-        while let Some(script) = scripts.pop() {
-            if !seen.insert(script.clone()) || seen.len() > 1500 {
-                continue;
+        // Hundreds of small files: several at once, as a browser reads them.
+        let mut downloads = tokio::task::JoinSet::new();
+        loop {
+            while downloads.len() < PARALLEL_BUNDLES
+                && let Some(script) = scripts.pop()
+            {
+                if !seen.insert(script.clone()) || seen.len() > 1500 {
+                    continue;
+                }
+                let request = self.http.get(&script);
+                downloads.spawn(async move { request.send().await?.text().await });
             }
-            let Ok(response) = self.http.get(&script).send().await else {
-                continue;
+            let Some(download) = downloads.join_next().await else {
+                break;
             };
-            let Ok(text) = response.text().await else {
+            let Ok(Ok(text)) = download else {
                 continue;
             };
             scan_hashes(&text, &mut hashes);
