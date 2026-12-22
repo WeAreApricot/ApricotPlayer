@@ -1633,6 +1633,58 @@ mod spotify_lists {
     }
 
     #[test]
+    fn the_player_keeps_a_measured_tempo_for_sorting_only_when_asked() {
+        let mut shell = super::keyboard::shell();
+        let mut ui = Ui::default();
+        let uri = "spotify:track:4u7EnebtmKWzUH433cf5Qv";
+        let song = apricot_spotify::SpotifyTrack {
+            uri: uri.into(),
+            title: "Song".into(),
+            artists: "Artist".into(),
+            artist_uri: String::new(),
+            album: String::new(),
+            duration_ms: 180_000,
+        }
+        .media_item();
+        let file = |name: &str| crate::local_file_item(std::path::Path::new(name));
+        shell.application.start_player_item(song.clone());
+        shell.view = crate::View::Player;
+        let command = ContextCommand::UseMeasuredTempo;
+        let offered = |shell: &mut crate::Shell, ui: &mut Ui| {
+            shell.activate_action(ui, "context_menu");
+            let menu = ui.context_menus.last().unwrap();
+            menu.iter()
+                .map(ContextMenuEntry::label)
+                .find(|label| label.contains("BPM"))
+                .map(str::to_owned)
+        };
+        assert_eq!(offered(&mut shell, &mut ui), None);
+        shell.application.remember_bpm(90.4);
+        let folder = shell.application.app_data_folder();
+        let kept = apricot_storage::TempoCorrectionFile::new(&folder);
+        assert!(kept.load().is_empty());
+        ui.context_command = Some(command);
+        assert_eq!(
+            offered(&mut shell, &mut ui).as_deref(),
+            Some("Use 90 BPM for sorting")
+        );
+        assert_eq!(
+            ui.announcements.last().unwrap(),
+            "Tempo for sorting: 90 BPM"
+        );
+        // The Spotify lists look for the URI of the song.
+        let tempos = kept.load();
+        assert_eq!(tempos.keys().collect::<Vec<_>>(), [uri]);
+        assert!((tempos[uri] - 90.4).abs() < 0.01);
+        // The tempo of one song is not offered for the next.
+        shell.application.start_player_item(file("/tmp/next.mp3"));
+        assert_eq!(offered(&mut shell, &mut ui), None);
+        shell.application.start_player_item(song);
+        assert!(offered(&mut shell, &mut ui).is_some());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn spotify_player_menu_has_track_actions_without_youtube_actions() {
         let mut shell = super::keyboard::shell();
         let mut ui = Ui::default();

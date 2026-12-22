@@ -114,6 +114,8 @@ pub struct Application {
     /// Python `pending_app_update_version()`: a found update that waits in
     /// the main menu.
     pending_app_update_version: Option<String>,
+    /// The tempo last measured in the player, at normal speed, and its item.
+    measured_tempo: Option<(String, f64)>,
     state: AppState,
 }
 
@@ -139,6 +141,7 @@ impl Application {
             spotify_settings_draft: None,
             cookie_source_refresh_error: String::new(),
             pending_app_update_version: None,
+            measured_tempo: None,
             state: AppState::default(),
         }
     }
@@ -242,14 +245,39 @@ impl Application {
         self.state.playback_positions.positions()
     }
 
-    pub fn remember_bpm(&mut self, bpm: i64) {
-        let bpm = i32::try_from(bpm).map_or(0.0, f64::from);
-        if self.settings.current().enable_history
-            && bpm > 0.0
+    /// The tempo of the playing item was measured. `bpm` is that of its
+    /// source: the speed of the player does not change where it belongs.
+    pub fn remember_bpm(&mut self, bpm: f64) {
+        if bpm > 0.0
             && let Some(item) = self.state.player.current_item()
         {
-            let _ = self.state.history.set_bpm(item, bpm);
+            self.measured_tempo = crate::listening::tempo_key(item).map(|key| (key, bpm));
+            if self.settings.current().enable_history {
+                let _ = self.state.history.set_bpm(item, bpm);
+            }
         }
+    }
+
+    /// The measured tempo of the item that plays now.
+    #[must_use]
+    pub fn measured_tempo(&self) -> Option<f64> {
+        let (measured, tempo) = self.measured_tempo.as_ref()?;
+        let playing = crate::listening::tempo_key(self.state.player.current_item()?)?;
+        (playing == *measured).then_some(*tempo)
+    }
+
+    /// Keeps the measured tempo for every list sorted by tempo, like
+    /// "Incorrect tempo" there. `None` when nothing is measured.
+    ///
+    /// # Errors
+    ///
+    /// The tempo could not be saved.
+    pub fn use_measured_tempo(&self) -> Result<Option<f64>, apricot_storage::JsonFileError> {
+        let (Some(tempo), Some((song, _))) = (self.measured_tempo(), &self.measured_tempo) else {
+            return Ok(None);
+        };
+        apricot_storage::TempoCorrectionFile::new(&self.app_data_folder()).keep(song, tempo)?;
+        Ok(Some(tempo))
     }
 
     pub fn playback_resume_position(&self, item: &MediaItem) -> Option<f64> {

@@ -1,6 +1,6 @@
 //! Listening lists use durable item locations, never the temporary stream address.
 use crate::Application;
-use apricot_core::{MediaItem, MediaKind, MediaSource, SongOrder};
+use apricot_core::{MediaItem, MediaKind, MediaSource, SongOrder, SpotifyEntityKind, SpotifyRef};
 use apricot_storage::{MediaListFile, read_json, write_json_atomic};
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,24 @@ pub fn identity(item: &MediaItem) -> Option<String> {
         Some(start) => format!("{location}#{start}"),
         None => location,
     })
+}
+
+/// The URI of a Spotify song, wherever the item was saved.
+#[must_use]
+pub fn song_uri(item: &MediaItem) -> Option<String> {
+    if item.source != MediaSource::Spotify {
+        return None;
+    }
+    SpotifyRef::parse(&item.id.0)
+        .or_else(|| SpotifyRef::parse(&item.copy_location()?))
+        .filter(|reference| reference.kind == SpotifyEntityKind::Track)
+        .map(|reference| reference.to_uri())
+}
+
+/// What a tempo chosen for `item` is kept under.
+#[must_use]
+pub fn tempo_key(item: &MediaItem) -> Option<String> {
+    song_uri(item).or_else(|| identity(item))
 }
 
 fn same_item(a: &MediaItem, b: &MediaItem) -> bool {

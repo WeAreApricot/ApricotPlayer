@@ -3463,7 +3463,14 @@ impl Shell {
                 .is_some_and(|hidden| hidden.contains(&item.id.0)),
             ..Default::default()
         };
-        apricot_app::context_menu::player_context_menu_with_spotify(context, item, menu)
+        let mut entries =
+            apricot_app::context_menu::player_context_menu_with_spotify(context, item, menu);
+        entries.extend(
+            self.application.measured_tempo().map(|tempo| {
+                apricot_app::context_menu::measured_tempo_entry(context.catalog, tempo)
+            }),
+        );
+        entries
     }
 
     fn spotify_command_item(&self, ui: &dyn ShellUi) -> Option<CatalogItem> {

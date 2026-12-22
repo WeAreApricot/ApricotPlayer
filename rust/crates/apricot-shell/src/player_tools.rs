@@ -31,7 +31,9 @@ struct PendingBpmAnalysis {
     item_key: String,
     generation: u64,
     cancelled: Arc<AtomicBool>,
-    receiver: Receiver<Option<i64>>,
+    speed: f64,
+    /// The tempo of the source, without the speed of the player.
+    receiver: Receiver<Option<f64>>,
 }
 
 #[derive(Default)]
@@ -516,8 +518,7 @@ impl Shell {
                 spotify_analyzer.and_then(|analyzer| analyzer.analyze(&request, &worker_cancelled))
             } else {
                 apricot_platform::analyze_source_bpm(&request, &worker_cancelled)
-            }
-            .map(|source_bpm| apricot_app::bpm::effective_playback_bpm(source_bpm, speed));
+            };
             let _ = sender.send(bpm);
         });
         self.tools.pending_bpm.push(PendingBpmAnalysis {
@@ -525,6 +526,7 @@ impl Shell {
             item_key,
             generation,
             cancelled,
+            speed,
             receiver,
         });
         ui.set_status(&analyzing, true);
@@ -554,7 +556,7 @@ impl Shell {
             }
             match analysis.receiver.try_recv() {
                 Ok(bpm) => {
-                    finished.push((still_current, bpm));
+                    finished.push((still_current, bpm.map(|bpm| (bpm, analysis.speed))));
                     false
                 }
                 Err(TryRecvError::Empty) => true,
@@ -568,10 +570,13 @@ impl Shell {
             if !still_current {
                 continue;
             }
-            if let Some(value) = bpm {
-                self.application.remember_bpm(value);
+            if let Some((source, _)) = bpm {
+                self.application.remember_bpm(source);
             }
-            let message = match bpm.filter(|bpm| *bpm != 0) {
+            let message = match bpm
+                .map(|(source, speed)| apricot_app::bpm::effective_playback_bpm(source, speed))
+                .filter(|bpm| *bpm != 0)
+            {
                 Some(bpm) => self
                     .text("bpm_announcement")
                     .replace("{bpm}", &bpm.to_string()),

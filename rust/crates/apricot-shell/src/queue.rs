@@ -420,6 +420,7 @@ impl Shell {
 
     /// Windows `execute_context_command` for what the macOS screens offer
     /// so far; the other commands say that they are not available yet.
+    #[allow(clippy::too_many_lines)] // One command per line.
     fn execute_context_command(
         &mut self,
         ui: &mut dyn ShellUi,
@@ -433,6 +434,11 @@ impl Shell {
             C::AddToPlaybackQueue => self.add_active_item_to_playback_queue(ui),
             C::RemoveFromPlaybackQueue => self.remove_active_item_from_playback_queue(ui),
             C::CopyStreamUrl => self.copy_active_stream_url(ui),
+            C::UseMeasuredTempo => {
+                let kept = self.application.use_measured_tempo();
+                let text = context_menu::measured_tempo_message(&self.catalog(), kept);
+                ui.set_status(&text, true);
+            }
             C::CopyLocation => match self.podcast_copy_location(ui) {
                 Some(url) => self.copy_text_and_announce(ui, &url, "url_copied"),
                 None => self.copy_active_location(ui),

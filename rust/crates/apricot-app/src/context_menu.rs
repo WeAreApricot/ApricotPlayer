@@ -90,6 +90,8 @@ pub enum ContextCommand {
     SpotifySort,
     /// Gives a song of a list sorted by tempo another tempo.
     SpotifyWrongTempo,
+    /// Keeps the tempo measured in the player for lists sorted by tempo.
+    UseMeasuredTempo,
     /// The Recycle Bin on Windows, the Trash on macOS.
     TrashFile,
     DeleteFilePermanently,
@@ -933,6 +935,33 @@ pub fn user_playlist_items_context_menu(
     context.youtube_actions(&mut entries, Some(item));
     entries.push(context.command("playlist_edit", C::PlayerAction("playlist_edit")));
     entries
+}
+
+/// Offered in the player once the tempo of its item is measured.
+#[must_use]
+pub fn measured_tempo_entry(catalog: &TranslationCatalog, tempo: f64) -> ContextMenuEntry {
+    ContextMenuEntry::Command {
+        label: catalog
+            .text("measured_tempo_use")
+            .replace("{bpm}", &format!("{tempo:.0}")),
+        command: ContextCommand::UseMeasuredTempo,
+    }
+}
+
+/// What to say after [`ContextCommand::UseMeasuredTempo`], and whether it
+/// worked.
+#[must_use]
+pub fn measured_tempo_message(
+    catalog: &TranslationCatalog,
+    kept: Result<Option<f64>, apricot_storage::JsonFileError>,
+) -> String {
+    match kept {
+        Ok(Some(tempo)) => catalog
+            .text("measured_tempo_used")
+            .replace("{bpm}", &format!("{tempo:.0}")),
+        Ok(None) => catalog.text("bpm_not_available").to_owned(),
+        Err(error) => error.to_string(),
+    }
 }
 
 /// Python `open_player_context_menu`.
