@@ -1,13 +1,18 @@
 # v2.3.0-beta.11 - Better tempo sorting
 
-## Fixed
+## Added
 
-- Many songs were sorted at half their tempo, for example at 45 instead of 90 BPM. ApricotPlayer now compares a slow measurement with the tempo Spotify or the file names and recognizes when it heard only every second or fourth beat. Songs that are already measured are corrected without loading them again. Tempos you corrected yourself stay as they are.
-- Smart playlists by tempo recognize such measurements too, so songs that belong in the range are no longer left out because of them.
+- You can use the tempo you measure in the player for sorting. Press B while a song plays, then open the player's context menu and choose Use 90 BPM for sorting, with the measured number. The tempo is remembered like one from Incorrect tempo and counts in every list sorted by tempo and in smart playlists by tempo. Without this command, measuring with B does not change Spotify playlists and Liked Songs.
 
 ## Changed
 
 - In lists sorted by tempo, a Spotify song that has no preview or whose measured sections do not agree is no longer at the end when Spotify names a tempo for it. It gets its place by that tempo and says, for example, "about 174 BPM", because Spotify's tempo is sometimes twice or half the real one. Incorrect tempo in its context menu corrects it. Songs for which Spotify names no tempo either are still at the end.
+
+## Fixed
+
+- Many songs were sorted at half their tempo, for example at 45 instead of 90 BPM. ApricotPlayer now compares a slow measurement with the tempo Spotify or the file names and recognizes when it heard only every second or fourth beat. Songs that are already measured are corrected without loading them again. Tempos you corrected yourself stay as they are.
+- Smart playlists by tempo recognize such measurements too, so songs that belong in the range are no longer left out because of them.
+- A tempo measured with B while a song plays faster or slower is now kept at the song's normal speed, so it no longer puts the song in the wrong place in smart playlists.
 
 # v2.3.0-beta.10 - Sorting inside playlists
 

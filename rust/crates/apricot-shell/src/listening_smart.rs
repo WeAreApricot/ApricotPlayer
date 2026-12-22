@@ -2,11 +2,8 @@
 //! the library count like the music Apricot knows itself. They load on a
 //! worker; the labels of the list tell how far that is.
 use crate::listening::Job;
-use apricot_app::listening::{self, Rule};
-use apricot_core::{
-    MediaItem, MediaSource, SongFacts, SongOrder, SpotifyRef, TranslationCatalog,
-    spotify::SpotifyEntityKind,
-};
+use apricot_app::listening::{self, Rule, song_uri, tempo_key};
+use apricot_core::{MediaItem, SongFacts, SongOrder, TranslationCatalog};
 use apricot_platform::{
     SectionTempos, SongTempo, agreed_tempo, analyze_local_sections, likely_tempo, other_tempo,
     sorting_tempo,
@@ -239,17 +236,6 @@ pub(crate) fn row_label(
     }
     parts.retain(|part| !part.is_empty());
     parts.join(", ")
-}
-
-/// The URI of a Spotify song, wherever the item was saved.
-fn song_uri(item: &MediaItem) -> Option<String> {
-    if item.source != MediaSource::Spotify {
-        return None;
-    }
-    SpotifyRef::parse(&item.id.0)
-        .or_else(|| SpotifyRef::parse(&item.copy_location()?))
-        .filter(|reference| reference.kind == SpotifyEntityKind::Track)
-        .map(|reference| reference.to_uri())
 }
 
 /// A song in a smart playlist continues with the next song of that playlist,
@@ -489,8 +475,7 @@ fn file_tempos(
 
 /// The tempo the user chose for `item`.
 fn chosen_tempo(item: &MediaItem, chosen: &TempoCorrections) -> Option<f64> {
-    let key = song_uri(item).or_else(|| listening::identity(item))?;
-    chosen.get(&key).copied()
+    chosen.get(&tempo_key(item)?).copied()
 }
 
 /// A tempo the user chose counts like one measured in the player.
@@ -691,6 +676,7 @@ impl SmartLists {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use apricot_core::MediaSource;
     use std::sync::mpsc;
 
     const DAY: f64 = 86_400.0;

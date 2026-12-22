@@ -529,7 +529,9 @@ struct PendingBpmAnalysis {
     item_key: String,
     generation: u64,
     cancelled: Arc<AtomicBool>,
-    receiver: Receiver<Option<i64>>,
+    speed: f64,
+    /// The tempo of the source, without the speed of the player.
+    receiver: Receiver<Option<f64>>,
 }
 
 /// Python `save_edited_local_file_worker` running in the background.
@@ -2712,11 +2714,18 @@ fn model_context_entries(
         }
         MainView::Player => {
             let item = item?;
-            context_menu::player_context_menu_with_spotify(
+            let mut entries = context_menu::player_context_menu_with_spotify(
                 &context,
                 item,
                 spotify_browse::player_menu(state, item),
-            )
+            );
+            entries.extend(
+                state
+                    .application
+                    .measured_tempo()
+                    .map(|tempo| context_menu::measured_tempo_entry(catalog, tempo)),
+            );
+            entries
         }
         // Python `open_audiovault_context_menu` opens only on an item.
         MainView::AudiovaultSearch | MainView::AudiovaultResults => {
@@ -2836,6 +2845,7 @@ unsafe fn execute_context_command(
         C::ManageFiles => file_operations::run(window, None),
         C::OpenInBrowser => open_item_in_browser(window, active_item.as_ref()),
         C::CopyStreamUrl => copy_active_stream_url(window),
+        C::UseMeasuredTempo => use_measured_tempo(window),
         C::CopyLocation => copy_active_location(window),
         C::CopyTimestampLink => copy_current_timestamp_link(window),
         C::ChannelOptions => {
@@ -16628,8 +16638,7 @@ unsafe fn announce_bpm(window: HWND) {
             spotify_analyzer.and_then(|analyzer| analyzer.analyze(&request, &worker_cancelled))
         } else {
             apricot_platform::analyze_source_bpm(&request, &worker_cancelled)
-        }
-        .map(|source_bpm| apricot_app::bpm::effective_playback_bpm(source_bpm, speed));
+        };
         let _ = sender.send(bpm);
     });
     state.pending_bpm.push(PendingBpmAnalysis {
@@ -16637,6 +16646,7 @@ unsafe fn announce_bpm(window: HWND) {
         item_key,
         generation,
         cancelled,
+        speed,
         receiver,
     });
     set_status(state, &analyzing, true);
@@ -16666,7 +16676,7 @@ unsafe fn poll_bpm_analyses(window: HWND) {
         }
         match analysis.receiver.try_recv() {
             Ok(bpm) => {
-                finished.push((still_current, bpm));
+                finished.push((still_current, bpm.map(|bpm| (bpm, analysis.speed))));
                 false
             }
             Err(TryRecvError::Empty) => true,
@@ -16683,15 +16693,28 @@ unsafe fn poll_bpm_analyses(window: HWND) {
         if !still_current {
             continue;
         }
-        if let Some(value) = bpm {
-            state.application.remember_bpm(value);
+        if let Some((source, _)) = bpm {
+            state.application.remember_bpm(source);
         }
-        let message = match bpm.filter(|bpm| *bpm != 0) {
+        let message = match bpm
+            .map(|(source, speed)| apricot_app::bpm::effective_playback_bpm(source, speed))
+            .filter(|bpm| *bpm != 0)
+        {
             Some(bpm) => catalog_text(&state.application, "bpm_announcement")
                 .replace("{bpm}", &bpm.to_string()),
             None => catalog_text(&state.application, "bpm_not_available"),
         };
         set_status(state, &message, true);
+    }
+}
+
+/// Keeps the tempo measured with B for lists sorted by tempo.
+unsafe fn use_measured_tempo(window: HWND) {
+    if let Some(state) = state_mut(window) {
+        let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
+        let kept = state.application.use_measured_tempo();
+        let text = context_menu::measured_tempo_message(&catalog, kept);
+        set_status(state, &text, true);
     }
 }
 
