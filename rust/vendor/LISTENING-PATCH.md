@@ -91,6 +91,12 @@ Retries reuse serialized event/sequence identity. Only completed or interrupted
 actual audio is reported, never preloads, synthetic listens, seek distance or
 pause time. No durable event/token spool is introduced.
 
+## Dropped dependency
+
+librespot-core no longer depends on librespot-oauth. It only converted that
+crate's error type, which ApricotPlayer never produces, and pulled in a second
+HTTP client.
+
 ## Manual update review
 
 Read LISTENING-PATCH.json, compare official stable releases and PR1759/fork
