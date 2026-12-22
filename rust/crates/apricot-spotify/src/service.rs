@@ -440,7 +440,7 @@ impl SpotifyService {
                 api: Arc::new(crate::api::Api::new(Some(
                     app_data.join("spotify").join("pathfinder.json"),
                 ))),
-                library_known: Mutex::default(),
+                library_known: crate::library_songs::KnownSlot::default(),
             },
             receiver,
         )
@@ -1205,6 +1205,7 @@ impl SpotifyService {
         let subscription_account = self.connected_account();
         let subscription_store = self.store.clone();
         let subscription_lock = self.subscriptions_lock.clone();
+        let library_known = self.library_known.clone();
         let api = self.api.clone();
         let sender = self.sender.clone();
         let notify = self.notify.clone();
@@ -1223,6 +1224,10 @@ impl SpotifyService {
                     None
                 };
                 let confirmed = crate::library_edit::apply(&api, &session, edit.clone()).await?;
+                library_known
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .follow_edit(&session.username(), &confirmed);
                 if playlist_edit && let Some(account) = subscription_account {
                     match crate::playlist_subscriptions::load(&subscription_store, &account) {
                         Ok(mut doc) => {

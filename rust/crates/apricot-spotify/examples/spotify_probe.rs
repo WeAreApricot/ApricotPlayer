@@ -275,10 +275,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if command == "library" {
         use apricot_spotify::library_songs::{read_details, read_library, read_tempos};
         let start = std::time::Instant::now();
-        let library = read_library(&api, &session).await?;
+        let (library, liked) = read_library(&api, &session).await?;
         println!(
-            "library: {} songs, {} with a date, complete {}, {:?}",
+            "library: {} songs, {} liked, {} with a date, complete {}, {:?}",
             library.found.len(),
+            liked.map_or(0, |liked| liked.len()),
             library
                 .found
                 .iter()

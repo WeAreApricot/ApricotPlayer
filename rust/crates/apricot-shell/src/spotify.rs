@@ -1474,12 +1474,11 @@ impl Shell {
             return false;
         };
         let player = playback.player_state().unwrap_or_default();
-        // A song that plays alone in an Apricot list, such as a smart
-        // playlist: that list knows the previous and the next one. Songs
-        // added to the Spotify queue still come first.
-        if (action_id == "player_previous"
-            || (action_id == "player_next" && !apricot_spotify::queue::has_queued(&player)))
-            && self.application.spotify_song_follows_own_list()
+        // A song that plays alone in an Apricot list, such as a smart playlist.
+        let queued = apricot_spotify::queue::has_queued(&player);
+        if self
+            .application
+            .own_list_moves_spotify_song(action_id, queued)
         {
             return false;
         }

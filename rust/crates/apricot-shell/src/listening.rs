@@ -2,7 +2,7 @@
 //! receives into fixed source groups, never replacing the focused list.
 use crate::{
     FeatureForm, FormField,
-    listening_smart::{self, SmartLists},
+    listening_smart::{self, SmartLists, SmartRows},
     quick_preview::ListPreview,
     sources::{RowRefresh, SourceAction, SourceBrowser, SourceSelection, SourcesUi},
 };
@@ -545,12 +545,16 @@ impl Listening {
         mut items: Rows,
         inbox: bool,
         resume: bool,
+        liked: Option<&HashSet<String>>,
     ) -> Option<Selection> {
         let mut index = 0;
         loop {
             let labels = items
                 .iter()
                 .map(|i| {
+                    if let Some(liked) = liked {
+                        return listening_smart::row_label(i, liked, &self.catalog);
+                    }
                     let mut label = i.title.clone();
                     if !i.channel.is_empty() {
                         label.push_str(", ");
@@ -686,12 +690,12 @@ impl Listening {
                 0 => self.search(ui),
                 1 => {
                     let title = self.t(keys[1]).to_owned();
-                    self.rows(ui, &title, self.unfinished(), false, true)
+                    self.rows(ui, &title, self.unfinished(), false, true, None)
                 }
                 2 => match listening::inbox_items(&self.dir) {
                     Ok(items) => {
                         let title = self.t(keys[2]).to_owned();
-                        self.rows(ui, &title, items, true, false)
+                        self.rows(ui, &title, items, true, false, None)
                     }
                     Err(e) => {
                         ui.error(&e);
@@ -827,7 +831,7 @@ impl Listening {
         rule: Rule,
         lists: &mut SmartLists,
         row: usize,
-    ) -> Option<Rows> {
+    ) -> Option<SmartRows> {
         let items = if matches!(rule, Rule::UnplayedEpisodes) {
             self.groups[EPISODES].1.clone()
         } else {
@@ -837,17 +841,32 @@ impl Listening {
                 .collect()
         };
         let now = crate::unix_timestamp();
-        let Some(library) = self.spotify_library().filter(|_| rule.uses_library()) else {
-            let mut items = rule.select(items, now);
-            listening_smart::leave_context(&mut items);
-            return Some(items);
+        let uses_library = rule.uses_library();
+        let items = if uses_library {
+            items
+        } else {
+            rule.select(items, now)
+        };
+        // Without the library only the marks "liked" come from Spotify.
+        let library = self
+            .spotify_library()
+            .filter(|_| uses_library || listening_smart::has_spotify_songs(&items));
+        let Some(library) = library else {
+            let items = if uses_library {
+                rule.select(items, now)
+            } else {
+                items
+            };
+            return Some(SmartRows::own(items, None));
         };
         let asked_again = lists.is_loading(row);
         let opened = lists.open(row, || {
             Job::spawn(move |cancel| {
-                Ok(listening_smart::select(
-                    &rule, items, &*library, now, cancel,
-                ))
+                Ok(if uses_library {
+                    listening_smart::select(&rule, items, &*library, now, cancel)
+                } else {
+                    SmartRows::own(items, library.liked_uris(cancel).ok())
+                })
             })
         });
         let Some(opened) = opened else {
@@ -858,7 +877,7 @@ impl Listening {
         if !opened.complete {
             ui.status(&format!("Spotify: {}", self.t("listen_error")), true);
         }
-        Some(opened.items)
+        Some(opened)
     }
 
     fn smart(&mut self, ui: &mut dyn SourcesUi) -> Option<Selection> {
@@ -878,6 +897,10 @@ impl Listening {
             Rule::Tempo(120.0, 130.0),
             Rule::Surprise,
         ];
+        // Ready by the time a playlist is chosen.
+        let _liked = self
+            .spotify_library()
+            .map(|library| Job::spawn(move |cancel| library.liked_uris(cancel)));
         let mut selected = 0;
         let lists = Rc::new(RefCell::new(SmartLists::new(
             self.t("sources_loading").into(),
@@ -933,7 +956,14 @@ impl Listening {
             else {
                 continue;
             };
-            if let Some(play) = self.rows(ui, &rows[selected], filtered, false, false) {
+            if let Some(play) = self.rows(
+                ui,
+                &rows[selected],
+                filtered.items,
+                false,
+                false,
+                Some(&filtered.liked),
+            ) {
                 return Some(play);
             }
         }
@@ -1086,7 +1116,7 @@ impl Listening {
                 }
             };
             let name = search.borrow().names[selected].clone();
-            if let Some(play) = self.rows(ui, &name, items, false, false) {
+            if let Some(play) = self.rows(ui, &name, items, false, false, None) {
                 return Some(play);
             }
             let mut search = search.borrow_mut();
