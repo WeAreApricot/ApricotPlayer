@@ -1,3 +1,18 @@
+# v2.3.0-beta.9 - Tempo, crossfade and YouTube sound
+
+## Changed
+
+- Smart playlists by tempo now check the sound of each Spotify song. ApricotPlayer measures three sections of the song's 30-second Spotify preview, and at least two must be in the range you chose. Before, only the tempo from Spotify counted. It is often twice or three times the real one, so waltzes and slow songs got into lists of fast music.
+- Because every song is measured once, such a playlist takes longer to load the first time: one or two minutes for 1,500 songs on a fast connection, with about 0.3 MB of download for each song. Press Enter on it again to hear how far it is. The results are kept, so later it opens fast. Songs without a preview are left out. A tempo you measured yourself still counts.
+- YouTube in audio mode plays at about 130 kbps again instead of about 50 kbps. Seeking in long videos works as before.
+
+## Fixed
+
+- With crossfade on, a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist no longer pauses a few seconds before its end with "Playback finished". It plays to the end.
+- When automatic play of the next item is on, such a song now crossfades into the next song of the same list. Before, there was no crossfade there.
+- Pause, seeking and Previous now also work in the last seconds of such a song.
+- Some YouTube music videos did not play in automatic format mode, because ApricotPlayer chose a protected stream. It now chooses one that plays.
+
 # v2.3.0-beta.8 - Faster and smaller
 
 ## Changed

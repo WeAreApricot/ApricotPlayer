@@ -1933,8 +1933,42 @@ fn playback_formats(root: &Value, is_live: bool) -> Vec<YoutubeFormat> {
         .collect()
 }
 
+/// The number of a format. Videos with several languages count them, as in
+/// `251-4`; other endings, such as `251-drc`, are a different sound.
+fn format_itag(id: &str) -> u64 {
+    let itag = match id.split_once('-') {
+        Some((itag, language)) if language.parse::<u32>().is_ok() => itag,
+        _ => id,
+    };
+    itag.parse().unwrap_or_default()
+}
+
+/// Some music videos list protected HLS streams, which mpv cannot play, beside
+/// the ordinary ones. yt-dlp marks the whole list as protected; these are the
+/// ordinary ones, which stay open.
+const fn is_open_hls(itag: u64) -> bool {
+    matches!(itag, 229..=234 | 269 | 270 | 602..=620)
+}
+
+/// `YouTube` lists its two HLS audio streams without a bitrate. Their nominal
+/// ones keep the 48 kbps stream, which comes first, from being chosen.
+const fn hls_audio_kbps(itag: u64) -> Option<f64> {
+    match itag {
+        233 => Some(48.0),
+        234 => Some(128.0),
+        _ => None,
+    }
+}
+
 fn youtube_format(value: &Value, root_is_live: bool) -> Option<YoutubeFormat> {
     let object = value.as_object()?;
+    let itag = string(object, "format_id").map_or(0, format_itag);
+    // `true`, or "maybe" for a list with protected and ordinary streams.
+    let marked_protected =
+        bool_value(object, "has_drm") || string(object, "has_drm") == Some("maybe");
+    if marked_protected && !is_open_hls(itag) {
+        return None;
+    }
     let url = string(object, "url")?;
     let parsed = Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -1958,11 +1992,10 @@ fn youtube_format(value: &Value, root_is_live: bool) -> Option<YoutubeFormat> {
     };
     let bitrate_kbps = number(object, "tbr")
         .or_else(|| number(object, "abr"))
+        .or_else(|| hls_audio_kbps(itag))
         .unwrap_or_default();
     Some(YoutubeFormat {
-        itag: string(object, "format_id")
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_default(),
+        itag,
         url: url.to_owned(),
         mime_type: format_mime_type(object, video, audio),
         bitrate: saturating_u64(bitrate_kbps * 1_000.0),
@@ -2610,6 +2643,70 @@ mod tests {
                 assert_eq!(formats[audio].url, "https://example.test/original");
             }
             raw.reverse();
+        }
+    }
+
+    /// `YouTube` lists its HLS audio without a bitrate, the 48 kbps one first.
+    #[test]
+    fn hls_audio_without_bitrates_plays_the_better_one() {
+        use apricot_media::select_youtube_playback_formats;
+        for (low, high) in [("233", "234"), ("233-4", "234-4")] {
+            let audio = |id: &str| {
+                json!({"format_id":id, "url":format!("https://example.test/{id}"),
+                    "vcodec":"none", "acodec":null, "abr":null, "tbr":null,
+                    "protocol":"m3u8_native"})
+            };
+            let raw = json!({"formats":[audio(low), audio(high),
+                {"format_id":"230", "url":"https://example.test/video", "vcodec":"avc1",
+                    "acodec":"none", "height":360, "tbr":600, "protocol":"m3u8_native"}]});
+            for preference in [
+                YoutubeStreamPreference::Automatic,
+                YoutubeStreamPreference::PreferAudio,
+                YoutubeStreamPreference::PreferVideo,
+            ] {
+                let mut formats = super::playback_formats(&raw, false);
+                sort_formats(&mut formats, preference);
+                let selection = select_youtube_playback_formats(&formats, preference).unwrap();
+                let index = selection
+                    .external_audio_index
+                    .unwrap_or(selection.primary_index);
+                assert_eq!(formats[index].url, format!("https://example.test/{high}"));
+            }
+        }
+    }
+
+    /// yt-dlp marks every HLS stream of such a video as protected.
+    #[test]
+    fn protected_streams_are_never_chosen() {
+        use apricot_media::select_youtube_playback_formats;
+        let format = |id: &str, height: Option<u32>| {
+            json!({"format_id":id, "url":format!("https://example.test/{id}"),
+                "protocol":"m3u8_native", "has_drm":"maybe", "height":height,
+                "vcodec":if height.is_some() { "avc1" } else { "none" },
+                "acodec":height.map(|_| "none"),
+                "tbr":height.map(|height| if id == "283" { height + 100 } else { height })})
+        };
+        let raw = json!({"formats":[format("293", None), format("233", None),
+            format("294", None), format("234", None),
+            format("283", Some(360)), format("230", Some(360))]});
+        for preference in [
+            YoutubeStreamPreference::Automatic,
+            YoutubeStreamPreference::PreferAudio,
+        ] {
+            let mut formats = super::playback_formats(&raw, false);
+            sort_formats(&mut formats, preference);
+            let selection = select_youtube_playback_formats(&formats, preference).unwrap();
+            let chosen = [
+                Some(selection.primary_index),
+                selection.external_audio_index,
+            ]
+            .map(|index| index.map(|index| formats[index].itag));
+            let expected = if preference == YoutubeStreamPreference::Automatic {
+                [Some(230), Some(234)]
+            } else {
+                [Some(234), None]
+            };
+            assert_eq!(chosen, expected);
         }
     }
 

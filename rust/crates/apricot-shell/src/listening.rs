@@ -2,7 +2,7 @@
 //! receives into fixed source groups, never replacing the focused list.
 use crate::{
     FeatureForm, FormField,
-    listening_smart::{self, SmartLists, SmartRows},
+    listening_smart::{self, AccountLibrary, SmartLists, SmartRows},
     quick_preview::ListPreview,
     sources::{RowRefresh, SourceAction, SourceBrowser, SourceSelection, SourcesUi},
 };
@@ -51,6 +51,8 @@ pub struct Listening {
     proxy: String,
     config: YoutubeSessionConfig,
     spotify: Option<Arc<apricot_spotify::SpotifyService>>,
+    /// Measures the tempo of songs for smart playlists.
+    ffmpeg: Option<PathBuf>,
     local: Option<Job>,
     /// The files of the open folder, kept when the chosen folders change.
     opened_files: Rows,
@@ -425,6 +427,10 @@ impl Listening {
             proxy: app.settings().proxy.clone(),
             config,
             spotify,
+            ffmpeg: apricot_platform::ffmpeg_executable(
+                &app.settings().ffmpeg_location,
+                crate::player_tools::application_directory().as_deref(),
+            ),
             local: None,
             opened_files,
             shortcuts,
@@ -860,10 +866,17 @@ impl Listening {
             return Some(SmartRows::own(items, None));
         };
         let asked_again = lists.is_loading(row);
+        let progress = lists.progress(row);
+        let ffmpeg = self.ffmpeg.clone();
         let opened = lists.open(row, || {
             Job::spawn(move |cancel| {
                 Ok(if uses_library {
-                    listening_smart::select(&rule, items, &*library, now, cancel)
+                    let library = AccountLibrary {
+                        service: library,
+                        ffmpeg,
+                        progress,
+                    };
+                    listening_smart::select(&rule, items, &library, now, cancel)
                 } else {
                     SmartRows::own(items, library.liked_uris(cancel).ok())
                 })
@@ -871,7 +884,7 @@ impl Listening {
         });
         let Some(opened) = opened else {
             // The first time the row itself changes and says so.
-            ui.status(self.t("sources_loading"), asked_again);
+            ui.status(&lists.loading_text(row), asked_again);
             return None;
         };
         if !opened.complete {

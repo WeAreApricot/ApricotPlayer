@@ -97,3 +97,7 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   Apricot shows. A shuffled list and next tracks the user arranged stay as
   they are. The current song keeps playing; previous and next tracks are
   filled again around it.
+- 2.3 beta 9: `LoadRequest::without_autoplay` ends playback with the last song of
+  that load, also when the account's autoplay is on. Songs of Apricot's own
+  lists (smart playlists, playlists) use it, because Apricot starts the next
+  one. The next load or a transfer returns to the account's setting.

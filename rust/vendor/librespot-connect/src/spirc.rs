@@ -101,6 +101,8 @@ struct SpircTask {
     /// A skip at the end waits for the authoritative context resolver.
     pending_next: bool,
     pending_next_at_end: bool,
+    /// ApricotPlayer: this load ends with its last song (`without_autoplay`).
+    without_autoplay: bool,
     /// ApricotPlayer: recommendation pages in a row that brought nothing new.
     empty_autoplay_pages: u8,
 
@@ -213,6 +215,7 @@ mod transport_regressions {
             spirc_id: 0,
             pending_next: false,
             pending_next_at_end: false,
+            without_autoplay: false,
             empty_autoplay_pages: 0,
         }
     }
@@ -723,6 +726,29 @@ mod transport_regressions {
     }
 
     #[tokio::test]
+    async fn a_song_of_another_list_ends_without_recommendations() {
+        let mut task = task(true);
+        let load = |uri: &str| {
+            LoadRequest::from_tracks(
+                vec![uri.to_owned()],
+                LoadRequestOptions {
+                    start_playing: true,
+                    ..LoadRequestOptions::default()
+                },
+            )
+        };
+        task.handle_load(load(FIRST).without_autoplay(), None, None)
+            .await
+            .unwrap();
+        assert!(!task.context_resolver.has_next());
+        task.handle_next(None).unwrap();
+        assert!(!task.pending_next, "the song ends instead of waiting");
+        // The next load goes on with recommendations again.
+        task.handle_load(load(SECOND), None, None).await.unwrap();
+        assert!(task.context_resolver.has_next());
+    }
+
+    #[tokio::test]
     async fn decoder_requests_preserve_the_intent_that_queued_them() {
         let mut task = task(false);
         first_track(&mut task);
@@ -1134,6 +1160,7 @@ impl Spirc {
             play_status: SpircPlayStatus::Stopped,
             pending_next: false,
             pending_next_at_end: false,
+            without_autoplay: false,
             empty_autoplay_pages: 0,
 
             connection_id_update,
@@ -2202,6 +2229,7 @@ impl SpircTask {
                             context_options,
                         },
                         shown_order: None,
+                        without_autoplay: false,
                     },
                     play.context.pages.pop(),
                     fallback_index,
@@ -2252,6 +2280,7 @@ impl SpircTask {
     fn handle_transfer(&mut self, mut transfer: TransferState) -> Result<(), Error> {
         self.pending_next = false;
         self.pending_next_at_end = false;
+        self.without_autoplay = false;
         let mut ctx_uri = match transfer.current_session.context.uri {
             None => Err(SpircError::NoUri("transfer context"))?,
             // can apparently happen when a state is transferred and was started with "uris" via the api
@@ -2443,6 +2472,7 @@ impl SpircTask {
     ) -> Result<(), Error> {
         self.pending_next = false;
         self.pending_next_at_end = false;
+        self.without_autoplay = cmd.without_autoplay;
         self.connect_state
             .reset_context(if let PlayContext::Uri(ref uri) = cmd.context {
                 ResetContext::WhenDifferent(uri)
@@ -2885,6 +2915,7 @@ impl SpircTask {
             .connect_state
             .has_next_tracks(Some(CONTEXT_FETCH_THRESHOLD))
             && self.session.autoplay()
+            && !self.without_autoplay
             && !self.connect_state.context_uri().is_empty();
 
         if !require_load_new {

@@ -440,7 +440,9 @@ impl SpotifyService {
                 api: Arc::new(crate::api::Api::new(Some(
                     app_data.join("spotify").join("pathfinder.json"),
                 ))),
-                library_known: crate::library_songs::KnownSlot::default(),
+                library_known: crate::library_songs::known(
+                    app_data.join("spotify").join("tempos.json"),
+                ),
             },
             receiver,
         )
@@ -821,6 +823,10 @@ impl SpotifyService {
 
     pub(crate) fn library_api(&self) -> &crate::api::Api {
         &self.api
+    }
+
+    pub(crate) fn library_api_shared(&self) -> std::sync::Arc<crate::api::Api> {
+        std::sync::Arc::clone(&self.api)
     }
 
     /// The session, also right after start while the saved account is still
