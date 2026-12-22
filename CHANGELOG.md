@@ -1,3 +1,16 @@
+# v2.3.0-beta.5 - Finer speed and pitch
+
+## Speed and pitch
+
+- Default speed and Default pitch in Settings, Playback now move by the speed step and pitch step you have chosen. With a step of 0.01 you can choose 1.0, 1.01, 1.02 and so on. When you change a step, the choices change at once.
+- A speed or pitch step of 0.1 is now shown correctly in Settings. Before, Settings showed 0.01 and could save it.
+- Quick preview (F8) and File preview in Play file now use your default speed and pitch.
+
+## Listening
+
+- If you leave out the name of a new smart playlist, or enter a BPM range that does not work, the form comes back with everything you entered and the focus in the field to correct.
+- Listening is now below Resume last playback session in the main menu.
+
 # v2.3.0-beta.4 - Listening and quick preview
 
 ## Listening
