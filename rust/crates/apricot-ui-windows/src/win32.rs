@@ -29,7 +29,6 @@ use crate::{
     download_progress_win32::DownloadProgressWindow,
     download_win32::{DownloadWorkerUpdate, spawn_batch_download, spawn_download},
     player_controls_win32::{PlayerControlActivation, PlayerControls},
-    podcast_win32::{PendingPodcastWork, PodcastWorkResult},
 };
 use apricot_app::{
     ActivationRequest, ActiveDownload, Application, ContextCommand, ContextMenuContext,
@@ -63,6 +62,7 @@ use apricot_playback::{
     PlaybackCommand, PlaybackEvent, PlaybackRuntime, RepeatMode, SpeedAudioMode,
     audio_filter_chain, is_default_rate, mpv_pitch_property,
 };
+use apricot_shell::podcast_work::{PendingPodcastWork, PodcastWorkResult};
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -1762,15 +1762,7 @@ unsafe fn create_controls(
         WS_EX_CLIENTEDGE,
         ID_MENU_LIST,
     )?;
-    for item in &model.items {
-        let label = wide(&item.label);
-        SendMessageW(
-            list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(label.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(list, model.items.iter().map(|item| &item.label));
     SendMessageW(list, LB_SETCURSEL, Some(WPARAM(0)), None);
     // The list is named from the start, not only after the menu is shown
     // again, so the screen reader says "Main menu" the first time too.
@@ -5597,14 +5589,16 @@ unsafe fn fill_embedded_results(state: &WindowState, source: MainView) -> bool {
         .min(items.len() - 1);
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, catalog.text("result_list"));
-    for item in items {
-        let label = if source == MainView::LocalFolder {
-            local_folder_result_label(item, &catalog)
-        } else {
-            result_label(item, &catalog, state.application.downloads())
-        };
-        add_list_string(state.list, &label);
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        items.iter().map(|item| {
+            if source == MainView::LocalFolder {
+                local_folder_result_label(item, &catalog)
+            } else {
+                result_label(item, &catalog, state.application.downloads())
+            }
+        }),
+    );
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(selected)), None);
     true
 }
@@ -6043,11 +6037,14 @@ unsafe fn refresh_rss_feeds(state: &mut WindowState, focus: bool, preferred_url:
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("category_filter_empty"), false);
     } else {
-        for index in &visible {
-            if let Some(feed) = state.application.rss_feeds().get(*index) {
-                add_list_string(state.list, &rss_feed_label(feed, &catalog));
-            }
-        }
+        let feeds = state.application.rss_feeds();
+        crate::list_win32::add_rows(
+            state.list,
+            visible
+                .iter()
+                .filter_map(|index| feeds.get(*index))
+                .map(|feed| rss_feed_label(feed, &catalog)),
+        );
         let selected = previous_url
             .as_deref()
             .and_then(|url| {
@@ -6206,9 +6203,12 @@ unsafe fn refresh_rss_items(state: &mut WindowState, focus: bool, announce_statu
             .rss_visible_item_count
             .max(batch_size)
             .min(feed.items.len());
-        for item in &feed.items[..state.rss_visible_item_count] {
-            add_list_string(state.list, &rss_episode_row(state, item, &catalog));
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            feed.items[..state.rss_visible_item_count]
+                .iter()
+                .map(|item| rss_episode_row(state, item, &catalog)),
+        );
         state.current_rss_item_index = state
             .current_rss_item_index
             .min(state.rss_visible_item_count.saturating_sub(1));
@@ -6439,7 +6439,8 @@ unsafe fn prompt_add_rss_feed(window: HWND) {
             } else {
                 format!("https://{}", url.trim())
             };
-            let work = crate::podcast_win32::add_feed(url, proxy, unknown_title, unix_timestamp());
+            let work =
+                apricot_shell::podcast_work::add_feed(url, proxy, unknown_title, unix_timestamp());
             start_podcast_work(window, work, "rss_refresh_started");
         }
         Ok(_) => {}
@@ -6483,7 +6484,7 @@ unsafe fn prompt_podcast_search(window: HWND) {
                     catalog_text(&state.application, "podcast_searching").replace("{query}", &query)
                 })
                 .unwrap_or_default();
-            let work = crate::podcast_win32::search_directory(query, country, limit, proxy);
+            let work = apricot_shell::podcast_work::search_directory(query, country, limit, proxy);
             if let Some(state) = state_mut(window) {
                 state.podcast_search_view = Some(state.view);
             }
@@ -6562,8 +6563,13 @@ unsafe fn refresh_rss_from_active_view(window: HWND) {
         }
         return;
     }
-    let work =
-        crate::podcast_win32::refresh_feeds(feeds, proxy, unknown_title, unix_timestamp(), false);
+    let work = apricot_shell::podcast_work::refresh_feeds(
+        feeds,
+        proxy,
+        unknown_title,
+        unix_timestamp(),
+        false,
+    );
     start_podcast_work(window, work, "rss_refresh_started");
 }
 
@@ -6579,7 +6585,7 @@ unsafe fn refresh_selected_rss_feed(window: HWND) {
     }) else {
         return;
     };
-    let work = crate::podcast_win32::refresh_feeds(
+    let work = apricot_shell::podcast_work::refresh_feeds(
         vec![(url.clone(), url)],
         proxy,
         unknown_title,
@@ -6612,8 +6618,13 @@ unsafe fn refresh_all_rss_feeds_background(window: HWND) {
     }) else {
         return;
     };
-    let work =
-        crate::podcast_win32::refresh_feeds(feeds, proxy, unknown_title, unix_timestamp(), true);
+    let work = apricot_shell::podcast_work::refresh_feeds(
+        feeds,
+        proxy,
+        unknown_title,
+        unix_timestamp(),
+        true,
+    );
     let Some(state) = state_mut(window) else {
         return;
     };
@@ -6641,7 +6652,7 @@ unsafe fn refresh_rss_feed_background(window: HWND, feed_index: usize) {
     }) else {
         return;
     };
-    let work = crate::podcast_win32::refresh_feeds(
+    let work = apricot_shell::podcast_work::refresh_feeds(
         vec![(url.clone(), url)],
         proxy,
         unknown_title,
@@ -6734,21 +6745,19 @@ unsafe fn poll_podcast_work(window: HWND) {
                     let timestamp = unix_timestamp();
                     let catalog =
                         apricot_app::embedded_catalog(&state.application.settings().language);
+                    let mut notifications = Vec::new();
                     for (feed, item) in &summary.new_items {
                         let notification_message = catalog
                             .text("notification_new_podcast")
                             .replace("{feed}", feed)
                             .replace("{title}", &item.title);
-                        let _ =
-                            state
-                                .application
-                                .add_notification(apricot_app::AppNotification::new(
-                                    "podcast",
-                                    catalog.text("rss_feeds"),
-                                    &notification_message,
-                                    Some(item.clone()),
-                                    timestamp,
-                                ));
+                        notifications.push(apricot_app::AppNotification::new(
+                            "podcast",
+                            catalog.text("rss_feeds"),
+                            &notification_message,
+                            Some(item.clone()),
+                            timestamp,
+                        ));
                         if state.application.settings().windows_notifications {
                             show_tray_notification(
                                 window,
@@ -6757,6 +6766,7 @@ unsafe fn poll_podcast_work(window: HWND) {
                             );
                         }
                     }
+                    let _ = state.application.add_notifications(notifications);
                     if !silent {
                         let message = if summary.failures == 0 {
                             catalog_text(&state.application, "rss_refresh_done")
@@ -6871,9 +6881,13 @@ unsafe fn refresh_podcast_directory_results(state: &mut WindowState, focus: bool
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("podcast_search_empty"), false);
     } else {
-        for item in &state.podcast_search_results {
-            add_list_string(state.list, &podcast_directory_label(item, &catalog));
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            state
+                .podcast_search_results
+                .iter()
+                .map(|item| podcast_directory_label(item, &catalog)),
+        );
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(
             state,
@@ -6930,7 +6944,7 @@ unsafe fn add_selected_podcast_result(window: HWND) {
     }) else {
         return;
     };
-    let work = crate::podcast_win32::add_feed(url, proxy, unknown_title, unix_timestamp());
+    let work = apricot_shell::podcast_work::add_feed(url, proxy, unknown_title, unix_timestamp());
     start_podcast_work(window, work, "rss_refresh_started");
 }
 
@@ -7419,7 +7433,8 @@ unsafe fn import_rss_opml(window: HWND) {
         return;
     }
     let count = entries.len();
-    let work = crate::podcast_win32::import_feeds(entries, proxy, unknown_title, unix_timestamp());
+    let work =
+        apricot_shell::podcast_work::import_feeds(entries, proxy, unknown_title, unix_timestamp());
     let message = state(window)
         .map(|state| {
             catalog_text(&state.application, "opml_import_started")
@@ -7679,9 +7694,10 @@ unsafe fn refresh_podcast_categories(state: &WindowState, focus: bool) {
         state.list,
         catalog.text("podcast_categories_title"),
     );
-    for (key, _) in PODCAST_GENRES {
-        add_list_string(state.list, catalog.text(key));
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        PODCAST_GENRES.iter().map(|(key, _)| catalog.text(key)),
+    );
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
     set_status(state, catalog.text("podcast_categories_title"), false);
     if focus {
@@ -7704,7 +7720,7 @@ unsafe fn open_selected_podcast_category(window: HWND) {
     }) else {
         return;
     };
-    let work = crate::podcast_win32::load_category(category, genre_id, proxy);
+    let work = apricot_shell::podcast_work::load_category(category, genre_id, proxy);
     if let Some(state) = state_mut(window) {
         state.podcast_search_view = Some(state.view);
     }
@@ -8299,6 +8315,7 @@ unsafe fn finish_subscription_check(window: HWND) {
         let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
         let notification_title = catalog.text("notification_subscription_title").to_owned();
         let mut channel_counts: Vec<(String, usize)> = Vec::new();
+        let mut notifications = Vec::new();
         for (channel, item) in summary.new_items {
             if let Some((_, count)) = channel_counts
                 .iter_mut()
@@ -8312,28 +8329,25 @@ unsafe fn finish_subscription_check(window: HWND) {
                 .text("notification_new_video")
                 .replace("{channel}", &channel)
                 .replace("{title}", &item.title);
-            if let Err(error) =
-                state
-                    .application
-                    .add_notification(apricot_app::AppNotification::new(
-                        "subscription",
-                        &notification_title,
-                        &notification_message,
-                        Some(item),
-                        timestamp,
-                    ))
-            {
-                set_status(
-                    state,
-                    &format!("Subscription notification was not saved: {error}"),
-                    true,
-                );
-            }
+            notifications.push(apricot_app::AppNotification::new(
+                "subscription",
+                &notification_title,
+                &notification_message,
+                Some(item),
+                timestamp,
+            ));
             if state.application.settings().windows_notifications
                 && state.application.settings().subscription_notifications
             {
                 show_tray_notification(window, &notification_title, &notification_message);
             }
+        }
+        if let Err(error) = state.application.add_notifications(notifications) {
+            set_status(
+                state,
+                &format!("Subscription notification was not saved: {error}"),
+                true,
+            );
         }
         for (channel, count) in channel_counts {
             let message = catalog
@@ -8954,12 +8968,20 @@ unsafe fn refresh_download_queue(state: &mut WindowState, focus: bool, announce_
     crate::accessibility_win32::set_control_name(state.list, catalog.text("current_downloads"));
     set_open_button_label(state, "download_selected_queued");
     let downloads = state.application.downloads();
-    for task in downloads.active() {
-        add_list_string(state.list, &active_download_label(task, &catalog));
-    }
-    for queued in downloads.queued() {
-        add_list_string(state.list, &queued_download_label(queued, &catalog));
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        downloads
+            .active()
+            .iter()
+            .map(|task| active_download_label(task, &catalog)),
+    );
+    crate::list_win32::add_rows(
+        state.list,
+        downloads
+            .queued()
+            .iter()
+            .map(|queued| queued_download_label(queued, &catalog)),
+    );
     let count = downloads.count();
     if count == 0 {
         add_list_string(state.list, catalog.text("no_queued_downloads"));
@@ -12481,12 +12503,12 @@ unsafe fn refresh_results(state: &mut WindowState, focus: bool) {
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("no_results"), false);
     } else {
-        for item in items {
-            add_list_string(
-                state.list,
-                &result_label(item, &catalog, state.application.downloads()),
-            );
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            items
+                .iter()
+                .map(|item| result_label(item, &catalog, state.application.downloads())),
+        );
         let selected = state
             .application
             .search_session()
@@ -12533,12 +12555,13 @@ unsafe fn refresh_youtube_collection(state: &mut WindowState, focus: bool) {
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("no_results"), false);
     } else {
-        for item in collection.items() {
-            add_list_string(
-                state.list,
-                &result_label(item, &catalog, state.application.downloads()),
-            );
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            collection
+                .items()
+                .iter()
+                .map(|item| result_label(item, &catalog, state.application.downloads())),
+        );
         let selected = collection
             .selected_index()
             .min(collection.items().len() - 1);
@@ -12564,9 +12587,13 @@ unsafe fn refresh_local_folder(state: &mut WindowState, focus: bool, announce_st
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("folder_no_media"), announce_status);
     } else {
-        for item in session.items() {
-            add_list_string(state.list, &local_folder_result_label(item, &catalog));
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            session
+                .items()
+                .iter()
+                .map(|item| local_folder_result_label(item, &catalog)),
+        );
         let selected = session.selected_index().min(session.items().len() - 1);
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(selected)), None);
         let message = catalog
@@ -12609,12 +12636,12 @@ unsafe fn refresh_media_collection(state: &mut WindowState, focus: bool) {
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text(empty_key), false);
     } else {
-        for item in items {
-            add_list_string(
-                state.list,
-                &media_collection_label(item, state.view, &catalog),
-            );
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            items
+                .iter()
+                .map(|item| media_collection_label(item, state.view, &catalog)),
+        );
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
     }
     if focus {
@@ -12663,9 +12690,12 @@ unsafe fn refresh_notification_center(
             announce_status,
         );
     } else {
-        for notification in notifications {
-            add_list_string(state.list, &notification_label(notification, &catalog));
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            notifications
+                .iter()
+                .map(|notification| notification_label(notification, &catalog)),
+        );
         let selected = selected_index
             .or(previous)
             .unwrap_or_default()
@@ -12710,11 +12740,14 @@ unsafe fn refresh_subscriptions(state: &mut WindowState, focus: bool, preferred_
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("category_filter_empty"), false);
     } else {
-        for index in &visible {
-            if let Some(subscription) = state.application.subscriptions().get(*index) {
-                add_list_string(state.list, &subscription_label(subscription, &catalog));
-            }
-        }
+        let subscriptions = state.application.subscriptions();
+        crate::list_win32::add_rows(
+            state.list,
+            visible
+                .iter()
+                .filter_map(|index| subscriptions.get(*index))
+                .map(|subscription| subscription_label(subscription, &catalog)),
+        );
         let selected = previous_url
             .as_deref()
             .and_then(|url| {
@@ -12840,17 +12873,17 @@ unsafe fn refresh_user_playlists(state: &mut WindowState, focus: bool) {
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("no_playlists"), false);
     } else {
-        for playlist in playlists {
-            add_list_string(
-                state.list,
-                &format!(
+        crate::list_win32::add_rows(
+            state.list,
+            playlists.iter().map(|playlist| {
+                format!(
                     "{} | {} {}",
                     playlist.title,
                     playlist.items.len(),
                     catalog.text("video")
-                ),
-            );
-        }
+                )
+            }),
+        );
         let selected = state
             .current_user_playlist_index
             .min(playlists.len().saturating_sub(1));
@@ -12886,12 +12919,12 @@ unsafe fn refresh_user_playlist_items(state: &mut WindowState, focus: bool, anno
         SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
         set_status(state, catalog.text("playlist_empty"), announce_status);
     } else {
-        for item in displayed {
-            add_list_string(
-                state.list,
-                &media_collection_label(item, MainView::UserPlaylistItems, &catalog),
-            );
-        }
+        crate::list_win32::add_rows(
+            state.list,
+            displayed
+                .iter()
+                .map(|item| media_collection_label(item, MainView::UserPlaylistItems, &catalog)),
+        );
         let selected = state
             .current_user_playlist_item_index
             .min(displayed.len().saturating_sub(1));
@@ -12998,12 +13031,12 @@ unsafe fn append_results(state: &mut WindowState, added: usize) {
         return;
     }
     let first_new = items.len().saturating_sub(added);
-    for item in &items[first_new..] {
-        add_list_string(
-            state.list,
-            &result_label(item, &catalog, state.application.downloads()),
-        );
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        items[first_new..]
+            .iter()
+            .map(|item| result_label(item, &catalog, state.application.downloads())),
+    );
     let selected = state
         .application
         .search_session()
@@ -13026,12 +13059,12 @@ unsafe fn append_youtube_collection_results(state: &mut WindowState, added: usiz
         return;
     }
     let first_new = collection.items().len().saturating_sub(added);
-    for item in &collection.items()[first_new..] {
-        add_list_string(
-            state.list,
-            &result_label(item, &catalog, state.application.downloads()),
-        );
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        collection.items()[first_new..]
+            .iter()
+            .map(|item| result_label(item, &catalog, state.application.downloads())),
+    );
     let selected = collection
         .selected_index()
         .min(collection.items().len() - 1);
@@ -18994,7 +19027,7 @@ unsafe fn show_player_transcript(window: HWND) {
             "transcript_source_auto_captions" => "transcript_source_auto_captions",
             _ => "transcript_source_subtitles",
         };
-        let _ = sender.send(Ok(crate::transcript_loader::LoadedTranscript {
+        let _ = sender.send(Ok(apricot_shell::transcript_loader::LoadedTranscript {
             entries: cached.entries,
             source_key,
         }));
@@ -19004,7 +19037,7 @@ unsafe fn show_player_transcript(window: HWND) {
             apricot_platform::app_update::preferred_ytdlp_executable(&path.join("components"))
         });
         std::thread::spawn(move || {
-            let result = crate::transcript_loader::load(
+            let result = apricot_shell::transcript_loader::load(
                 &worker_item,
                 executable.as_deref().unwrap_or(std::path::Path::new("")),
                 config,
@@ -20869,15 +20902,7 @@ unsafe fn refresh_main_menu(state: &mut WindowState, selection: MainMenuSelectio
     };
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, &state.model.accessible_name);
-    for item in &state.model.items {
-        let label = wide(&item.label);
-        SendMessageW(
-            state.list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(label.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(state.list, state.model.items.iter().map(|item| &item.label));
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(selected)), None);
 }
 

@@ -796,6 +796,18 @@ impl Application {
         self.state.notifications.add(notification)
     }
 
+    /// Adds the notifications of one check with a single durable write.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the notification file cannot be updated.
+    pub fn add_notifications(
+        &mut self,
+        notifications: Vec<AppNotification>,
+    ) -> Result<(), NotificationControllerError> {
+        self.state.notifications.add_many(notifications)
+    }
+
     /// Removes one displayed notification.
     ///
     /// # Errors

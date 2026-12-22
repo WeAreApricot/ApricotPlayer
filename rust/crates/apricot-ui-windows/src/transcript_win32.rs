@@ -1,11 +1,9 @@
 //! Native transcript dialog. Playback operations remain owned by the caller.
 #![allow(unsafe_code, unsafe_op_in_unsafe_fn)]
 
-use crate::{
-    announcement_win32::WindowsAnnouncer,
-    transcript_loader::{LoadedTranscript, TranscriptFailure},
-};
+use crate::announcement_win32::WindowsAnnouncer;
 use apricot_app::transcript::{TranscriptEntry, TranscriptView};
+use apricot_shell::transcript_loader::{LoadedTranscript, TranscriptFailure};
 use std::{
     collections::BTreeMap,
     mem::size_of,
@@ -22,13 +20,13 @@ use windows::{
                 CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW, EN_CHANGE,
                 ES_AUTOHSCROLL, GetClientRect, GetMessageW, GetWindowLongPtrW,
                 GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IsChild, IsDialogMessageW,
-                IsWindow, KillTimer, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL,
-                LBN_DBLCLK, LBS_NOTIFY, LoadCursorW, MSG, MoveWindow, PostQuitMessage,
-                RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-                WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_KEYDOWN,
-                WM_NCDESTROY, WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_CHILD, WS_EX_CLIENTEDGE,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                IsWindow, KillTimer, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
+                LBS_NOTIFY, LoadCursorW, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW,
+                SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, ShowWindow,
+                TranslateMessage, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE,
+                WM_COMMAND, WM_KEYDOWN, WM_NCDESTROY, WM_SETFONT, WM_SIZE, WM_TIMER, WNDCLASSW,
+                WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
+                WS_VSCROLL,
             },
         },
     },
@@ -290,15 +288,7 @@ unsafe fn refresh(state: &mut State<'_>, placeholder: Option<String>) {
             })
         })]
     };
-    for label in labels {
-        let text = wide(&label);
-        SendMessageW(
-            list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(text.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(list, labels);
     SendMessageW(list, LB_SETCURSEL, Some(WPARAM(0)), None);
     for index in [2, 3] {
         let _ = EnableWindow(state.controls[index], has_visible);

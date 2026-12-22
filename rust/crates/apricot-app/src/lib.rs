@@ -26,6 +26,7 @@ pub mod local_folder;
 pub mod main_menu;
 pub mod media_collection_controller;
 pub mod notification_controller;
+pub mod parallel;
 pub mod playback_features;
 pub mod playback_position_controller;
 pub mod playback_queue;

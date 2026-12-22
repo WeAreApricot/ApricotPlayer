@@ -437,25 +437,9 @@ pub fn prefilter_subscription_checks(
     fetch: &(dyn Fn(&str) -> Result<Vec<String>, String> + Sync),
     workers: usize,
 ) -> SubscriptionPrefilter {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let outcomes = std::sync::Mutex::new(vec![None; subscriptions.len()]);
-    std::thread::scope(|scope| {
-        for _ in 0..workers.clamp(1, 16) {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(subscription) = subscriptions.get(index) else {
-                        break;
-                    };
-                    let outcome = prefilter_one(subscription, fetch);
-                    if let Ok(mut outcomes) = outcomes.lock() {
-                        outcomes[index] = outcome;
-                    }
-                }
-            });
-        }
+    let outcomes = crate::parallel::map_in_order(subscriptions, workers, |subscription| {
+        prefilter_one(subscription, fetch)
     });
-    let outcomes = outcomes.into_inner().unwrap_or_default();
     let mut prefilter = SubscriptionPrefilter::default();
     for (subscription, outcome) in subscriptions.iter().zip(outcomes) {
         match outcome {

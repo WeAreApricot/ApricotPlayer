@@ -875,9 +875,12 @@ unsafe fn show_results(window: HWND, results: Vec<MediaItem>) {
     if results.is_empty() {
         add_list_string(state.list, catalog.text("no_results"));
     }
-    for item in &results {
-        add_list_string(state.list, &vault::result_line(item, &catalog));
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        results
+            .iter()
+            .map(|item| vault::result_line(item, &catalog)),
+    );
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
     let found = catalog
         .text("found")
@@ -1119,9 +1122,12 @@ unsafe fn show_episodes(window: HWND, show: &MediaItem, episodes: Vec<MediaItem>
         show.title.clone()
     };
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
-    for item in &episodes {
-        add_list_string(state.list, &vault::result_line(item, &catalog));
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        episodes
+            .iter()
+            .map(|item| vault::result_line(item, &catalog)),
+    );
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(0)), None);
     let loaded = catalog
         .text("audiovault_episodes_loaded")

@@ -500,14 +500,15 @@ unsafe fn refresh_list(window: HWND, selection: usize) {
     if state.items.is_empty() {
         add_list_string(state.list, &state.labels.empty);
     } else {
-        for (index, item) in state.items.iter().enumerate() {
+        let rows = state.items.iter().enumerate().map(|(index, item)| {
             let mut parts = vec![format!("{}. {}", index + 1, item.title)];
             if !item.channel.is_empty() {
                 parts.push(format!("{}: {}", state.labels.channel, item.channel));
             }
             parts.push(kind_label(item.kind, &state.labels).to_owned());
-            add_list_string(state.list, &parts.join(" | "));
-        }
+            parts.join(" | ")
+        });
+        crate::list_win32::add_rows(state.list, rows);
     }
     // Focus stays where it is, like Python's buttons.
     let selection = selection.min(state.items.len().saturating_sub(1));

@@ -18,7 +18,10 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, TryRecvError},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -205,7 +208,7 @@ pub struct SourcesController {
     channel_query: String,
     channel_group: String,
     channel_kind: Option<ChannelKind>,
-    guide: EpgGuide,
+    guide: Arc<EpgGuide>,
     recording: RecordingSettings,
     recorder: Option<RecordingSession>,
     available_sources: Vec<CaptureSource>,
@@ -230,7 +233,7 @@ pub struct SourcesController {
     playing_iptv: Option<String>,
     /// The playing channel and its source's guide, kept apart from what is
     /// browsed, so another source's list never answers for it (review 2.1).
-    playing_iptv_context: Option<(IptvChannel, EpgGuide)>,
+    playing_iptv_context: Option<(IptvChannel, Arc<EpgGuide>)>,
     /// The guide of a kept channel's own source, read in the background
     /// after the channel started: (source id, channel id, answer)
     /// (review 5, B16).
@@ -277,7 +280,7 @@ impl Default for SourcesController {
             channel_query: String::new(),
             channel_group: String::new(),
             channel_kind: None,
-            guide: EpgGuide::default(),
+            guide: Arc::default(),
             recording: RecordingSettings::default(),
             recorder: None,
             available_sources: Vec::new(),
@@ -584,7 +587,7 @@ impl SourcesController {
         if let Some((playing, kept)) = self.playing_iptv_context.as_mut()
             && playing.id == *channel
         {
-            *kept = guide;
+            *kept = Arc::new(guide);
         }
         self.kept_guide = None;
     }
@@ -793,7 +796,7 @@ impl SourcesController {
             }) => {
                 self.iptv_active = Some(source);
                 self.channels = channels;
-                self.guide = guide;
+                self.guide = Arc::new(guide);
                 self.channel_kind = None;
                 self.channel_group.clear();
                 self.channel_query.clear();
@@ -835,12 +838,12 @@ impl SourcesController {
                         .as_ref()
                         .is_some_and(|active| active.id == source.id)
                     {
-                        self.guide.clone()
+                        Arc::clone(&self.guide)
                     } else {
                         self.read_kept_guide(environment, &source, &channel.id);
-                        EpgGuide::default()
+                        Arc::default()
                     };
-                    self.playing_iptv_context = Some((channel.clone(), guide.clone()));
+                    self.playing_iptv_context = Some((channel.clone(), Arc::clone(&guide)));
                     // The player names the channel when it starts; the
                     // programme follows with its first stream details.
                     let now = chrono::Utc::now().timestamp();
@@ -3904,7 +3907,7 @@ mod tests {
         for (playing, expected) in [("two", false), ("one", true)] {
             let mut controller = SourcesController {
                 iptv_active: Some(source("one")),
-                guide: guide.clone(),
+                guide: Arc::new(guide.clone()),
                 ..SourcesController::default()
             };
             let mut news = channel("News", "", ChannelKind::Live);

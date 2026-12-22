@@ -4,7 +4,6 @@
 //! worker steps. Running ffmpeg is injected, so the steps are testable.
 
 use std::{
-    cmp::Ordering,
     collections::HashSet,
     ffi::OsString,
     fs,
@@ -383,7 +382,7 @@ pub fn media_files_in_folder(folder: &Path) -> Vec<PathBuf> {
                 .file_name()
                 .is_some_and(|name| name.to_string_lossy().contains(WORK_FILE_MARKER))
     });
-    files.sort_by(|left, right| compare_paths(left, right));
+    files.sort_by_cached_key(|path| path_sort_key(path));
     files
 }
 
@@ -405,13 +404,10 @@ fn collect_files(folder: &Path, files: &mut Vec<PathBuf>) {
 }
 
 /// Windows `PurePath` ordering: compares lower-cased components.
-fn compare_paths(left: &Path, right: &Path) -> Ordering {
-    let parts = |path: &Path| {
-        path.components()
-            .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
-            .collect::<Vec<_>>()
-    };
-    parts(left).cmp(&parts(right))
+fn path_sort_key(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
 }
 
 /// Python `candidate.resolve() == source.resolve()`: one file on disk. Two

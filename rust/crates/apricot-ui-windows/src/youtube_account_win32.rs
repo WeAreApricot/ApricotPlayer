@@ -21,10 +21,10 @@ use windows::Win32::{
 };
 
 use super::{
-    MainView, add_list_string, ask_yes_no, cancel_local_folder_scan, cancel_youtube_work,
-    catalog_text, focus_list, layout_controls_state, remember_menu_item, restore_from_tray,
-    set_open_button_label, set_status, show_error_message, show_main_menu,
-    start_youtube_collection_work, state, state_mut, stop_controlled_repeat,
+    MainView, ask_yes_no, cancel_local_folder_scan, cancel_youtube_work, catalog_text, focus_list,
+    layout_controls_state, remember_menu_item, restore_from_tray, set_open_button_label,
+    set_status, show_error_message, show_main_menu, start_youtube_collection_work, state,
+    state_mut, stop_controlled_repeat,
 };
 
 /// How long the own sign-in window waits for the user.
@@ -167,9 +167,7 @@ pub(super) unsafe fn show(window: HWND) {
     set_open_button_label(state, "open");
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
     crate::accessibility_win32::set_control_name(state.list, &model.accessible_name);
-    for row in &model.rows {
-        add_list_string(state.list, &row.label);
-    }
+    crate::list_win32::add_rows(state.list, model.rows.iter().map(|row| &row.label));
     state.my_youtube.rows = model.rows.iter().map(|row| row.entry).collect();
     let selected = state
         .my_youtube

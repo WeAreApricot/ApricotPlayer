@@ -906,6 +906,7 @@ impl Shell {
         let settings = self.application.settings();
         let system = settings.windows_notifications && settings.subscription_notifications;
         let mut channel_counts: Vec<(String, usize)> = Vec::new();
+        let mut notifications = Vec::new();
         for (channel, item) in summary.new_items {
             if let Some((_, count)) = channel_counts
                 .iter_mut()
@@ -919,21 +920,22 @@ impl Shell {
                 .text("notification_new_video")
                 .replace("{channel}", &channel)
                 .replace("{title}", &item.title);
-            if let Err(error) = self.application.add_notification(AppNotification::new(
+            notifications.push(AppNotification::new(
                 "subscription",
                 &notification_title,
                 &message,
                 Some(item),
                 timestamp,
-            )) {
-                ui.set_status(
-                    &format!("Subscription notification was not saved: {error}"),
-                    true,
-                );
-            }
+            ));
             if system {
                 ui.show_system_notification(&notification_title, &message);
             }
+        }
+        if let Err(error) = self.application.add_notifications(notifications) {
+            ui.set_status(
+                &format!("Subscription notification was not saved: {error}"),
+                true,
+            );
         }
         for (channel, count) in channel_counts {
             let message = catalog
