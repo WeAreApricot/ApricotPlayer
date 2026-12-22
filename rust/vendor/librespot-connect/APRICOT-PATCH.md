@@ -83,7 +83,7 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   songs before the oldest known one from the context (in its shuffled order,
   or from the recommendations back into the list); Spotify is still sent only
   ten. Tracks dropped from the end of the full next list are filled in again
-  (`fill_up_again_from`); upstream left them out after going back and forward.
+  (`shorten_next_tracks`); upstream left them out after going back and forward.
   The current index follows the previous song itself instead of counting down.
   A song that cannot play does not return into the previous tracks (Previous
   could never pass it), a changed playlist drops previous tracks that are out

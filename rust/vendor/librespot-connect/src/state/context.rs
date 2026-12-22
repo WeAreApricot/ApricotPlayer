@@ -560,6 +560,10 @@ impl ConnectState {
             ctx.tracks.len() - before,
             ctx.tracks.len()
         );
+        if matches!(ty, ContextType::Default) {
+            // A changed list may have the played songs only on this page.
+            self.forget_reordered_prev_tracks();
+        }
 
         Ok(())
     }
