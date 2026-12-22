@@ -8,7 +8,8 @@ use apricot_core::{
     spotify::SpotifyEntityKind,
 };
 use apricot_platform::{
-    SectionTempos, SongTempo, agreed_tempo, analyze_local_sections, other_tempo, sorting_tempo,
+    SectionTempos, SongTempo, agreed_tempo, analyze_local_sections, likely_tempo, other_tempo,
+    sorting_tempo,
 };
 use apricot_spotify::{Found, LibrarySong, SpotifyService, SpotifyTrack};
 use apricot_storage::{JsonFileError, TempoCorrectionFile, TempoCorrections};
@@ -272,7 +273,8 @@ fn leave_context(items: &mut [MediaItem]) {
 
 /// The tempo Spotify names is often two or three times that of a slower song,
 /// so its songs stay only when at least two of three sections measured in the
-/// sound are in the range as well. A tempo the user measured counts alone.
+/// sound are in the range as well. A section that heard only every second
+/// beat counts with its whole tempo. A tempo the user measured counts alone.
 /// `false` when some songs could not be measured now.
 fn keep_measured(
     items: &mut Vec<MediaItem>,
@@ -294,8 +296,10 @@ fn keep_measured(
     items.retain(|item| {
         unsure(item).is_none_or(|uri| {
             sections.found.get(&uri).is_some_and(|tempos| {
-                let inside = tempos.iter().flatten();
-                inside.filter(|tempo| range.contains(tempo)).count() >= 2
+                let named = listening::known_tempo(item, false);
+                let likely = |tempo: &f64| likely_tempo(*tempo, named);
+                let tempos = tempos.iter().flatten().filter_map(likely);
+                tempos.filter(|tempo| range.contains(tempo)).count() >= 2
             })
         })
     });
@@ -854,7 +858,8 @@ mod tests {
         let library = with([
             [Some(94.0), Some(50.0), Some(100.0)],
             [Some(150.0), Some(75.0), Some(75.0)],
-            [None, Some(128.0), Some(128.0)],
+            // Every second beat of 128.
+            [None, Some(64.0), Some(128.0)],
         ]);
         let (titles, complete) = chosen(&rule, Vec::new(), &library);
         assert_eq!(titles, ["Song 1", "Song 3"]);

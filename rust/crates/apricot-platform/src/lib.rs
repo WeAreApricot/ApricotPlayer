@@ -45,7 +45,7 @@ pub mod zip_archive;
 pub use bpm::{
     BpmAnalysisRequest, SectionTempos, SongTempo, agreed_tempo, analyze_file_sections,
     analyze_local_sections, analyze_pcm_bpm, analyze_source_bpm, bpm_ffmpeg_arguments,
-    ffmpeg_executable, other_tempo, sorting_tempo,
+    ffmpeg_executable, likely_tempo, other_tempo, sorting_tempo,
 };
 pub use clip_export::{
     ClipExportError, ClipExportMode, ClipExportRequest, build_clip_export_arguments,
