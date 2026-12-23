@@ -6,10 +6,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::context_menu::ContextCommand;
 use apricot_core::{SongOrder, TranslationCatalog, action::action_by_id};
 use apricot_spotify::{
-    CatalogItem, ItemKind, QueueSection, SearchKind, SpotifyAccount, SpotifyAccounts, SpotifyError,
-    SpotifyQueue, sorted_lists::MeasuringCost,
+    CatalogItem, Collection, ItemKind, QueueSection, SearchKind, SpotifyAccount, SpotifyAccounts,
+    SpotifyError, SpotifyQueue, sorted_lists::MeasuringCost,
 };
 
 /// The playing Spotify item projected as a catalog row. This deliberately has
@@ -683,6 +684,65 @@ pub fn tempo_text(catalog: &TranslationCatalog, bpm: f64, about: bool) -> String
     } else {
         format!("{bpm:.0} BPM")
     }
+}
+
+/// What happens with the selected or marked songs of a Spotify list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SongsAction {
+    /// Into Liked Songs (`true`) or out of them.
+    Save(bool),
+    AddTo(PlaylistTarget),
+}
+
+/// The playlist songs are added to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlaylistTarget {
+    /// The user chooses it from a list.
+    Ask,
+    New,
+    Playlist {
+        uri: String,
+        name: String,
+    },
+}
+
+impl PlaylistTarget {
+    /// What a command of the context menu adds to; `playlists` are those the
+    /// menu listed.
+    #[must_use]
+    pub fn of_command(command: ContextCommand, playlists: &[CatalogItem]) -> Option<Self> {
+        match command {
+            ContextCommand::SpotifyAddToPlaylist => Some(Self::Ask),
+            ContextCommand::SpotifyAddToNewPlaylist => Some(Self::New),
+            ContextCommand::SpotifyAddToListedPlaylist(index) => {
+                let playlist = playlists.get(index)?;
+                Some(Self::Playlist {
+                    uri: playlist.uri.clone(),
+                    name: playlist.name.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The name of an opened album, playlist, artist or show, or `None` when
+/// Spotify did not name it.
+#[must_use]
+pub fn collection_title(
+    catalog: &TranslationCatalog,
+    kind: ItemKind,
+    collection: &Collection,
+) -> Option<String> {
+    let word = kind_word(catalog, kind);
+    (!collection.name.is_empty()).then(|| {
+        [&collection.name, &word, &collection.subtitle]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
 }
 
 /// Sorting a list with more songs than this takes long enough to say so.

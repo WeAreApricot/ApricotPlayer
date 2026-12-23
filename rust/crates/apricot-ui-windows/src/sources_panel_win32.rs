@@ -22,10 +22,10 @@ use windows::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GW_CHILD, GW_HWNDNEXT, GetMessageW,
                 GetWindow, IsChild, IsWindow, IsWindowVisible, KillTimer, LB_DELETESTRING,
                 LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
-                LBS_NOTIFY, MF_STRING, MSG, MoveWindow, PostQuitMessage, SW_HIDE, SW_SHOW,
-                SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu,
-                WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT, WS_CHILD,
-                WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+                LBS_NOTIFY, MF_CHECKED, MF_POPUP, MF_STRING, MSG, MoveWindow, PostQuitMessage,
+                SW_HIDE, SW_SHOW, SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
+                TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT,
+                WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -504,7 +504,8 @@ unsafe fn menu(window: HWND) {
         return;
     };
     let row = usize::try_from(SendMessageW(panel.list, LB_GETCURSEL, None, None).0).ok();
-    for (index, action) in model.actions.iter().enumerate() {
+    let mut ids = Vec::new();
+    for action in &model.actions {
         let label = action.label_for(row);
         let label = if action.shortcut.is_empty() {
             label.to_owned()
@@ -512,7 +513,27 @@ unsafe fn menu(window: HWND) {
             format!("{label}\t{}", action.shortcut)
         };
         let label = wide(&label);
-        let _ = AppendMenuW(menu, MF_STRING, index + 1, PCWSTR(label.as_ptr()));
+        if action.choices.is_empty() {
+            ids.push(action.id.to_owned());
+            let _ = AppendMenuW(menu, MF_STRING, ids.len(), PCWSTR(label.as_ptr()));
+            continue;
+        }
+        let Ok(submenu) = CreatePopupMenu() else {
+            continue;
+        };
+        for (index, choice) in action.choices.iter().enumerate() {
+            let choice = wide(choice);
+            let flags = if action.chosen == Some(index) {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            };
+            ids.push(action.choice_id(index));
+            let _ = AppendMenuW(submenu, flags, ids.len(), PCWSTR(choice.as_ptr()));
+        }
+        if AppendMenuW(menu, MF_POPUP, submenu.0 as usize, PCWSTR(label.as_ptr())).is_err() {
+            let _ = DestroyMenu(submenu);
+        }
     }
     let mut point = POINT::default();
     let _ = ClientToScreen(panel.list, &raw mut point);
@@ -527,12 +548,12 @@ unsafe fn menu(window: HWND) {
     )
     .0;
     let _ = DestroyMenu(menu);
-    if let Some(action) = usize::try_from(chosen)
+    if let Some(id) = usize::try_from(chosen)
         .ok()
         .and_then(|chosen| chosen.checked_sub(1))
-        .and_then(|index| model.actions.get(index))
+        .and_then(|index| ids.get(index))
     {
-        run_action(window, action.id);
+        run_action(window, id);
     }
 }
 

@@ -92,17 +92,18 @@ use windows::{
                 IsDialogMessageW, KillTimer, LB_ADDSTRING, LB_DELETESTRING, LB_GETCOUNT,
                 LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
                 LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, LoadIconW, MB_ICONINFORMATION, MB_OK,
-                MB_YESNO, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, MessageBoxW,
-                MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-                SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-                SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                SetWindowPlacement, SetWindowPos, SetWindowTextW, ShowWindow, TPM_LEFTALIGN,
-                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
-                WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WINDOWPLACEMENT, WM_APP, WM_CLOSE, WM_COMMAND,
-                WM_CONTEXTMENU, WM_COPYDATA, WM_CREATE, WM_DESTROY, WM_KEYDOWN, WM_KEYUP,
-                WM_LBUTTONDBLCLK, WM_NCDESTROY, WM_RBUTTONUP, WM_SETFONT, WM_SIZE, WM_SYSKEYUP,
-                WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP,
-                WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+                MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
+                MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassW,
+                RegisterWindowMessageW, SW_HIDE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE,
+                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+                SetTimer, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, SetWindowTextW,
+                ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+                TranslateMessage, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE,
+                WINDOWPLACEMENT, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_COPYDATA,
+                WM_CREATE, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_NCDESTROY,
+                WM_RBUTTONUP, WM_SETFONT, WM_SIZE, WM_SYSKEYUP, WM_TIMER, WNDCLASSW, WS_CHILD,
+                WS_CLIPCHILDREN, WS_EX_CLIENTEDGE, WS_GROUP, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
+                WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -2738,7 +2739,7 @@ fn model_context_entries(
         }
         MainView::SpotifyBrowse | MainView::SpotifyHub => {
             let menu = spotify_browse::row_menu(state)?;
-            context_menu::spotify_browse_context_menu(&context, menu)
+            context_menu::spotify_browse_context_menu(&context, &menu)
         }
         _ => return None,
     };
@@ -2755,12 +2756,20 @@ unsafe fn append_context_model_entries(
     commands: &mut Vec<ContextCommand>,
 ) {
     for entry in entries {
-        let label = wide(entry.label());
+        // Playlists have any name; a single "&" would mark an access key.
+        let label = wide(&entry.label().replace('&', "&&"));
         match entry {
-            ContextMenuEntry::Command { command, .. } => {
+            ContextMenuEntry::Command { command, .. }
+            | ContextMenuEntry::Checked { command, .. } => {
                 let id = ID_CONTEXT_MODEL_FIRST + commands.len();
                 commands.push(*command);
-                let _ = AppendMenuW(menu, MF_STRING, id, PCWSTR(label.as_ptr()));
+                let checked = matches!(entry, ContextMenuEntry::Checked { .. });
+                let flags = if checked {
+                    MF_STRING | MF_CHECKED
+                } else {
+                    MF_STRING
+                };
+                let _ = AppendMenuW(menu, flags, id, PCWSTR(label.as_ptr()));
             }
             ContextMenuEntry::Submenu { entries, .. } => {
                 let Ok(submenu) = CreatePopupMenu() else {
@@ -2785,6 +2794,7 @@ fn context_model_command(commands: &[ContextCommand], selected: usize) -> Option
         .and_then(|index| commands.get(index).copied())
 }
 
+#[allow(clippy::too_many_lines)] // One dispatch by command.
 unsafe fn execute_context_command(
     window: HWND,
     command: ContextCommand,
@@ -2810,6 +2820,8 @@ unsafe fn execute_context_command(
         | C::SpotifyCopyLink
         | C::SpotifyToggleSaved
         | C::SpotifyAddToPlaylist
+        | C::SpotifyAddToNewPlaylist
+        | C::SpotifyAddToListedPlaylist(_)
         | C::SpotifyRemoveFromPlaylist
         | C::SpotifyMoveUp
         | C::SpotifyMoveDown
@@ -2821,7 +2833,7 @@ unsafe fn execute_context_command(
         | C::SpotifyEditDescription
         | C::SpotifyToggleVisibility
         | C::SpotifyPlayPreview
-        | C::SpotifySort
+        | C::SpotifySort(_)
         | C::SpotifyWrongTempo => spotify_browse::command(window, command),
         C::Play | C::OpenUserPlaylist => activate_selection(window),
         C::DownloadAudio => start_active_download(window, DownloadChoice::Audio),

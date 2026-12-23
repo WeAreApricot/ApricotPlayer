@@ -2,13 +2,13 @@
 //! on Spotify: only the rows Apricot shows and plays have another order.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use apricot_core::{SongFacts, SongOrder, SpotifyStamp, sort_songs};
@@ -20,6 +20,7 @@ use crate::{
     SpotifyService,
     api::{Api, ApiError},
     catalog,
+    kept_lists::{self, CurrentRows, KeptList, KeptTempos},
     library_songs::{AT_ONCE, at_once},
 };
 
@@ -60,9 +61,29 @@ pub struct SortedList {
     pub original: Vec<Occurrence>,
     /// `false` when some tempos could not be read or measured now.
     pub complete: bool,
+    /// The list as it was the last time. Another answer with the same stamp
+    /// follows once Spotify told what changed.
+    pub kept: bool,
 }
 
 impl SortedList {
+    fn new(
+        mut collection: Collection,
+        order: SongOrder,
+        tempos: &HashMap<String, SongTempo>,
+    ) -> Self {
+        let rows = &mut collection.page.items;
+        let original = rows.iter().map(occurrence).collect();
+        sort_rows(rows, order, tempos);
+        Self {
+            collection,
+            order,
+            original,
+            complete: true,
+            kept: false,
+        }
+    }
+
     /// How many songs are at the end because their tempo is not known.
     #[must_use]
     pub fn without_tempo(&self) -> usize {
@@ -77,7 +98,8 @@ impl SortedList {
 impl SpotifyService {
     /// Reads all of `list` (a playlist or Liked Songs) and sorts it. The
     /// answer is `SpotifyEvent::Catalog` with `stamp`, unless the returned
-    /// [`Sorting`] was dropped.
+    /// [`Sorting`] was dropped. With `show_kept`, a list that was sorted
+    /// before is answered at once and once more when it is up to date.
     #[must_use]
     pub fn load_sorted(
         self: &Arc<Self>,
@@ -85,6 +107,7 @@ impl SpotifyService {
         list: CatalogRequest,
         order: SongOrder,
         ffmpeg: Option<PathBuf>,
+        show_kept: bool,
     ) -> Sorting {
         let mut sorting = Sorting::default();
         sorting.order = order;
@@ -92,16 +115,79 @@ impl SpotifyService {
         let cancel = Arc::clone(&sorting.cancel);
         let measured = Arc::clone(&sorting.measured);
         std::thread::spawn(move || {
-            let result = service.sorted(&list, order, ffmpeg.as_deref(), &cancel, &measured);
+            let started = Instant::now();
+            let file = service.kept_list_file(&list);
+            let kept = file.as_deref().and_then(kept_lists::read);
+            if show_kept && let Some(kept) = kept.as_ref().filter(|kept| kept.can_show(order)) {
+                let shown = service.kept_sorted(&list, kept, order);
+                if cancel.load(Ordering::Acquire) {
+                    return;
+                }
+                log::info!(
+                    "a kept list of {} songs shown in {} ms",
+                    shown.collection.page.items.len(),
+                    started.elapsed().as_millis()
+                );
+                service.emit_catalog(stamp, Ok(CatalogResult::Sorted(shown)));
+            }
+            let result = service.sorted(
+                &list,
+                order,
+                ffmpeg.as_deref(),
+                kept.as_ref(),
+                &cancel,
+                &measured,
+            );
             if cancel.load(Ordering::Acquire) {
                 return;
             }
-            if let Err(error) = &result {
-                log::warn!("sorting a list failed: {error:?}");
+            let (result, current) = match result {
+                Ok((sorted, current)) => {
+                    log::info!(
+                        "a list of {} songs sorted in {} ms",
+                        sorted.collection.page.items.len(),
+                        started.elapsed().as_millis()
+                    );
+                    (Ok(CatalogResult::Sorted(sorted)), Some(current))
+                }
+                Err(error) => {
+                    log::warn!("sorting a list failed: {error:?}");
+                    (Err(error), None)
+                }
+            };
+            service.emit_catalog(stamp, result);
+            let (Some(file), Some(current)) = (file, current) else {
+                return;
+            };
+            if kept.as_ref() != Some(&current) {
+                kept_lists::write(&file, &current);
             }
-            service.emit_catalog(stamp, result.map(CatalogResult::Sorted));
+            if order.by_tempo() {
+                // "Incorrect tempo" also offers what Spotify names; a kept
+                // list did not ask for it.
+                let rows = current.collection.page.items.iter();
+                let uris: Vec<_> = rows.map(|row| row.uri.clone()).collect();
+                let _ = service.song_tempos(&uris, &AtomicBool::new(false));
+            }
         });
         sorting
+    }
+
+    /// The list as it was the last time, without what the user removed since
+    /// and with the tempos chosen since.
+    fn kept_sorted(&self, list: &CatalogRequest, kept: &KeptList, order: SongOrder) -> SortedList {
+        let mut collection = kept.collection.clone();
+        self.drop_removed(list, &mut collection.page.items);
+        collection.page.total = Some(collection.page.items.len() as u64);
+        let mut tempos = HashMap::new();
+        if order.by_tempo() {
+            tempos = kept_lists::known(&kept.tempos);
+            tempos.extend(self.chosen_tempos());
+        }
+        SortedList {
+            kept: true,
+            ..SortedList::new(collection, order, &tempos)
+        }
     }
 
     fn sorted(
@@ -109,43 +195,62 @@ impl SpotifyService {
         list: &CatalogRequest,
         order: SongOrder,
         ffmpeg: Option<&Path>,
+        kept: Option<&KeptList>,
         cancel: &AtomicBool,
         measured: &Arc<AtomicUsize>,
-    ) -> Result<SortedList, SpotifyError> {
+    ) -> Result<(SortedList, KeptList), SpotifyError> {
         if self.connected_account().is_none() {
             return Err(SpotifyError::NoCredentials);
         }
         let api = self.library_api_shared();
-        let mut collection = self
+        let mut current = self
             .waiting(cancel, ROWS_LIMIT, |session| {
-                whole_list(api, session, list.clone())
+                current_rows(api, session, list, kept)
             })
             .map_err(SpotifyError::Service)?;
-        let rows = &mut collection.page.items;
+        let rows = &mut current.collection.page.items;
         // One request marks all rows "liked"; without it they do not say so.
-        if rows.iter().any(|row| row.saved.is_none())
+        if matches!(list, CatalogRequest::Playlist { .. })
             && let Ok(liked) = self.liked_uris(cancel)
         {
             for row in rows.iter_mut().filter(|row| row.kind == ItemKind::Track) {
-                row.saved.get_or_insert(liked.contains(&row.uri));
+                row.saved = Some(liked.contains(&row.uri));
             }
         }
+        let mut tempos = kept
+            .filter(|kept| kept.is_fresh())
+            .map(|kept| kept.tempos.clone())
+            .unwrap_or_default();
+        let uris: HashSet<_> = rows.iter().map(|row| row.uri.as_str()).collect();
+        tempos.retain(|uri, _| uris.contains(uri.as_str()));
         let mut complete = true;
-        let mut tempos = HashMap::new();
+        let mut shown = HashMap::new();
         if order.by_tempo() {
-            let uris: Vec<_> = rows.iter().map(|row| row.uri.clone()).collect();
-            let answer = self.sorting_tempos(&uris, ffmpeg, cancel, measured);
-            complete = answer.complete;
-            tempos = answer.found;
+            let unknown = uris.iter().filter(|uri| !tempos.contains_key(**uri));
+            let unknown: Vec<_> = unknown.map(|uri| (*uri).to_owned()).collect();
+            if !unknown.is_empty() {
+                let answer = self.sorting_tempos(&unknown, ffmpeg, cancel, measured);
+                complete = answer.complete;
+                keep_tempos(&mut tempos, unknown, &answer);
+                shown = answer.found;
+            }
+            shown.extend(kept_lists::known(&tempos));
+            shown.extend(self.chosen_tempos());
         }
-        let original = rows.iter().map(occurrence).collect();
-        sort_rows(rows, order, &tempos);
-        Ok(SortedList {
-            collection,
-            order,
-            original,
+        let current = KeptList::new(current, tempos);
+        let sorted = SortedList {
             complete,
-        })
+            ..SortedList::new(current.collection.clone(), order, &shown)
+        };
+        Ok((sorted, current))
+    }
+
+    /// The tempos of Spotify songs the user chose.
+    fn chosen_tempos(&self) -> impl Iterator<Item = (String, SongTempo)> {
+        let chosen = self.tempo_corrections.load().into_iter();
+        chosen
+            .filter(|(uri, _)| uri.starts_with("spotify:"))
+            .map(|(uri, tempo)| (uri, SongTempo::sure(tempo)))
     }
 
     /// One tempo for each song: the one the user chose, or as three measured sections agree, or
@@ -168,15 +273,25 @@ impl SpotifyService {
                 Some((uri.clone(), tempo))
             })
             .collect();
-        let chosen = self.tempo_corrections.load().into_iter();
-        found.extend(
-            chosen
-                .filter(|(uri, _)| uri.starts_with("spotify:"))
-                .map(|(uri, tempo)| (uri, SongTempo::sure(tempo))),
-        );
+        found.extend(self.chosen_tempos());
         Found {
             found,
             complete: named.complete && sections.is_none_or(|sections| sections.complete),
+        }
+    }
+}
+
+/// Remembers what is known of the tempos of `asked`. What an incomplete answer
+/// left out, or took from Spotify instead, is asked for again.
+fn keep_tempos(
+    tempos: &mut KeptTempos,
+    asked: Vec<String>,
+    answer: &Found<HashMap<String, SongTempo>>,
+) {
+    for uri in asked {
+        let tempo = answer.found.get(&uri).map(|tempo| (tempo.bpm, tempo.about));
+        if answer.complete || tempo.is_some_and(|(_, about)| !about) {
+            tempos.insert(uri, tempo);
         }
     }
 }
@@ -192,24 +307,66 @@ pub fn occurrence(row: &CatalogItem) -> Occurrence {
 /// The row of a song after the list changed, or the first row.
 #[must_use]
 pub fn row_of(rows: &[CatalogItem], song: Option<&Occurrence>) -> usize {
+    row_near(rows, song, 0)
+}
+
+/// The row of a song after the list changed. When it is gone, the row in the
+/// same `place`.
+#[must_use]
+pub fn row_near(rows: &[CatalogItem], song: Option<&Occurrence>, place: usize) -> usize {
+    let place = place.min(rows.len().saturating_sub(1));
     let Some((uid, uri)) = song else {
-        return 0;
+        return place;
     };
     let exact = |row: &CatalogItem| row.uid == *uid && row.uri == *uri;
     rows.iter()
         .position(exact)
         .or_else(|| rows.iter().position(|row| row.uri == *uri))
-        .unwrap_or(0)
+        .unwrap_or(place)
 }
 
 /// Puts the rows of a sorted list back in the order of the list itself.
 pub fn restore_order(rows: &mut [CatalogItem], original: &[Occurrence]) {
+    original_places(rows, original);
+    forget_tempos(rows);
+}
+
+/// Puts a list whose rows are all loaded from the order `before` in another
+/// one at once. `false` when the rows do not know what `order` needs.
+/// `original` then has the songs in the order of the list itself.
+#[must_use]
+pub fn reorder(
+    rows: &mut Vec<CatalogItem>,
+    original: &mut Vec<Occurrence>,
+    before: SongOrder,
+    order: SongOrder,
+) -> bool {
+    if order.by_tempo() && !before.by_tempo() {
+        return false;
+    }
+    if before == SongOrder::Original {
+        *original = rows.iter().map(occurrence).collect();
+    } else {
+        // Equal songs stand in the order of the list, not of the last sort.
+        original_places(rows, original);
+    }
+    if !order.by_tempo() {
+        forget_tempos(rows);
+    }
+    arrange(rows, order);
+    true
+}
+
+fn original_places(rows: &mut [CatalogItem], original: &[Occurrence]) {
     let places: HashMap<_, _> = original
         .iter()
         .enumerate()
         .map(|(place, song)| (song, place))
         .collect();
     rows.sort_by_cached_key(|row| places.get(&occurrence(row)).copied().unwrap_or(usize::MAX));
+}
+
+fn forget_tempos(rows: &mut [CatalogItem]) {
     for row in rows {
         row.bpm = None;
         row.about_bpm = false;
@@ -250,13 +407,17 @@ pub fn change_tempo(
     moved.unwrap_or(place)
 }
 
-#[allow(clippy::cast_precision_loss)] // Dates and lengths are far below 2^52.
 fn sort_rows(rows: &mut Vec<CatalogItem>, order: SongOrder, tempos: &HashMap<String, SongTempo>) {
     for row in rows.iter_mut() {
         let tempo = tempos.get(&row.uri);
         row.bpm = tempo.map(|tempo| shown_bpm(tempo.bpm));
         row.about_bpm = tempo.is_some_and(|tempo| tempo.about);
     }
+    arrange(rows, order);
+}
+
+#[allow(clippy::cast_precision_loss)] // Dates and lengths are far below 2^52.
+fn arrange(rows: &mut Vec<CatalogItem>, order: SongOrder) {
     sort_songs(rows, order, |row| SongFacts {
         title: &row.name,
         artist: &row.subtitle,
@@ -265,6 +426,31 @@ fn sort_rows(rows: &mut Vec<CatalogItem>, order: SongOrder, tempos: &HashMap<Str
         tempo: row.bpm.map(f64::from),
         seconds: row.duration_ms.map(|length| length as f64 / 1000.0),
     });
+}
+
+/// The rows as Spotify has them now: the kept ones with what changed since,
+/// or all of them.
+async fn current_rows(
+    api: Arc<Api>,
+    session: Session,
+    list: &CatalogRequest,
+    kept: Option<&KeptList>,
+) -> Result<CurrentRows, String> {
+    let Some(kept) = kept else {
+        let (places, collection) = tokio::join!(
+            kept_lists::places(&session, list),
+            whole_list(api, session.clone(), list.clone())
+        );
+        return Ok(CurrentRows::whole(collection?, places));
+    };
+    let places = kept_lists::places(&session, list).await;
+    if let Some(places) = &places
+        && let Some(current) = kept_lists::updated(&api, &session, list, kept, places).await
+    {
+        return Ok(current);
+    }
+    let collection = whole_list(api, session, list.clone()).await?;
+    Ok(CurrentRows::whole(collection, places))
 }
 
 /// Every row of a playlist or Liked Songs. When songs come or go meanwhile,
@@ -326,7 +512,7 @@ async fn all_pages(
     Ok((collection, changed))
 }
 
-async fn page(
+pub(crate) async fn page(
     api: &Api,
     session: &Session,
     list: &CatalogRequest,
@@ -477,8 +663,47 @@ mod tests {
             order: SongOrder::SlowestFirst,
             original: Vec::new(),
             complete: true,
+            kept: false,
         };
         assert_eq!(list.without_tempo(), 1);
+        // Another order takes effect at once, also from the original one.
+        let mut turned = list.collection.page.items.clone();
+        let mut original: Vec<_> = ["a", "b", "c"].map(|uri| (None, uri.to_owned())).into();
+        let slowest = SongOrder::SlowestFirst;
+        assert!(reorder(
+            &mut turned,
+            &mut original,
+            slowest,
+            SongOrder::FastestFirst
+        ));
+        let shown: Vec<_> = turned.iter().map(|row| row.uri.as_str()).collect();
+        assert_eq!(shown, ["a", "c", "b"]);
+        assert!(reorder(
+            &mut turned,
+            &mut original,
+            slowest,
+            SongOrder::Artist
+        ));
+        let shown: Vec<_> = turned
+            .iter()
+            .map(|row| (row.uri.as_str(), row.bpm))
+            .collect();
+        assert_eq!(shown, [("a", None), ("b", None), ("c", None)]);
+        assert!(!reorder(
+            &mut turned,
+            &mut original,
+            SongOrder::Artist,
+            slowest
+        ));
+        turned.reverse();
+        let unsorted = SongOrder::Original;
+        assert!(reorder(
+            &mut turned,
+            &mut original,
+            unsorted,
+            SongOrder::Artist
+        ));
+        assert_eq!(original[0].1, "c");
         // The original order comes back without the songs removed since.
         let mut rows = list.collection.page.items;
         let selected = occurrence(&rows[1]);
@@ -489,6 +714,9 @@ mod tests {
         let shown: Vec<_> = rows.iter().map(|row| (row.uri.as_str(), row.bpm)).collect();
         assert_eq!(shown, [("a", None), ("b", None), ("c", None)]);
         assert_eq!(row_of(&rows, Some(&selected)), 0);
+        let gone = (None, "x".to_owned());
+        assert_eq!(row_near(&rows, Some(&gone), 1), 1);
+        assert_eq!(row_near(&rows, Some(&gone), 9), 2);
     }
 
     #[test]

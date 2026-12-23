@@ -33,9 +33,20 @@ pub struct SourceAction {
     /// A label for each row when it depends on the row, such as "Add to
     /// radio favorites" or "Remove from radio favorites"; empty otherwise.
     pub row_labels: Vec<String>,
+    /// A submenu whose items run the action as [`SourceAction::choice_id`];
+    /// empty for an action that runs itself.
+    pub choices: Vec<String>,
+    /// The choice that is in effect now.
+    pub chosen: Option<usize>,
 }
 
 impl SourceAction {
+    /// The action of the item `choice` of the submenu, as in "sort:2".
+    #[must_use]
+    pub fn choice_id(&self, choice: usize) -> String {
+        format!("{}:{choice}", self.id)
+    }
+
     /// The label the action menu shows while `row` is selected.
     #[must_use]
     pub fn label_for(&self, row: Option<usize>) -> &str {
@@ -984,6 +995,8 @@ impl SourcesController {
                         .cloned()
                         .unwrap_or_default(),
                     row_labels: Vec::new(),
+                    choices: Vec::new(),
+                    chosen: None,
                 })
                 .collect(),
             actions_button: catalog.text("sources_actions").to_owned(),
@@ -1412,6 +1425,8 @@ impl SourcesController {
                 .cloned()
                 .unwrap_or_else(|| "F8".into()),
             row_labels: Vec::new(),
+            choices: Vec::new(),
+            chosen: None,
         });
         browser.preview = Some(preview.clone());
     }

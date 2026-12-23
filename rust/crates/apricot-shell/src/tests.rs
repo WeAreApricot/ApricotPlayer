@@ -1141,7 +1141,8 @@ mod spotify_lists {
         entries
             .iter()
             .flat_map(|entry| match entry {
-                ContextMenuEntry::Command { command, .. } => vec![*command],
+                ContextMenuEntry::Command { command, .. }
+                | ContextMenuEntry::Checked { command, .. } => vec![*command],
                 ContextMenuEntry::Submenu { entries, .. } => commands(entries),
                 ContextMenuEntry::Disabled { .. } => Vec::new(),
             })
@@ -1391,6 +1392,7 @@ mod spotify_lists {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)] // One walk through a list sorted by tempo.
     fn a_wrong_tempo_is_offered_only_in_a_tempo_order_and_moves_the_song() {
         use apricot_core::SongOrder;
         use apricot_spotify::{CatalogPage, CatalogResult, Collection, SortedList};
@@ -1419,7 +1421,7 @@ mod spotify_lists {
         };
         let has = |commands: &[ContextCommand]| {
             [
-                ContextCommand::SpotifySort,
+                ContextCommand::SpotifySort(SongOrder::FastestFirst),
                 ContextCommand::SpotifyMoveDown,
                 ContextCommand::SpotifyWrongTempo,
             ]
@@ -1437,27 +1439,32 @@ mod spotify_lists {
             row("c", "u3", Some(174)),
             row("a", "u1", None),
         ];
-        shell.spotify_browse_loaded(
-            &mut ui,
-            stamp,
-            Ok(CatalogResult::Sorted(SortedList {
-                collection: Collection {
-                    page: CatalogPage {
-                        items,
-                        ..CatalogPage::default()
-                    },
-                    can_edit_items: true,
-                    ..Collection::default()
+        let sorted = SortedList {
+            collection: Collection {
+                page: CatalogPage {
+                    items,
+                    ..CatalogPage::default()
                 },
-                order: SongOrder::SlowestFirst,
-                original: ["u1", "u2", "u3"]
-                    .into_iter()
-                    .zip(["a", "b", "c"])
-                    .map(|(uid, name)| (Some(uid.to_owned()), track(name, uid).uri))
-                    .collect(),
-                complete: true,
-            })),
-        );
+                can_edit_items: true,
+                ..Collection::default()
+            },
+            order: SongOrder::SlowestFirst,
+            original: ["u1", "u2", "u3"]
+                .into_iter()
+                .zip(["a", "b", "c"])
+                .map(|(uid, name)| (Some(uid.to_owned()), track(name, uid).uri))
+                .collect(),
+            complete: true,
+            kept: true,
+        };
+        let answer = |list: &SortedList| Ok(CatalogResult::Sorted(list.clone()));
+        shell.spotify_browse_loaded(&mut ui, stamp, answer(&sorted));
+        // What changed since the list was kept comes later: here nothing did.
+        let (screens, said) = (ui.screens.len(), ui.announcements.len());
+        let mut current = sorted.clone();
+        current.kept = false;
+        shell.spotify_browse_loaded(&mut ui, stamp, answer(&current));
+        assert_eq!((ui.screens.len(), ui.announcements.len()), (screens, said));
         let screen = ui.screens.last().unwrap();
         assert_eq!(screen.list_name, "Mix, Tempo, slowest first");
         assert_eq!(screen.rows[1], "c, Artist, 3:00, 174 BPM");
@@ -1477,13 +1484,22 @@ mod spotify_lists {
         ui.selected = Some(2);
         shell.spotify_browse_command(&mut ui, ContextCommand::SpotifyWrongTempo);
         assert_eq!(ui.announcements.last().unwrap(), "BPM not available.");
-        // The original order comes back at once, on the same song.
-        ui.selected = Some(0);
-        ui.picks.push("Original order");
-        shell.spotify_browse_command(&mut ui, ContextCommand::SpotifySort);
+        // Another order shows at once, from its first song.
+        ui.selected = Some(2);
+        shell.spotify_browse_command(
+            &mut ui,
+            ContextCommand::SpotifySort(SongOrder::FastestFirst),
+        );
+        let screen = ui.screens.last().unwrap();
+        assert_eq!(screen.list_name, "Mix, Tempo, fastest first");
+        assert_eq!(screen.selected, Some(0));
+        assert_eq!(screen.rows[0], "b, Artist, 3:00, 100 BPM");
+        assert!(ui.announcements.last().unwrap().contains("fastest first"));
+        ui.selected = Some(1);
+        shell.spotify_browse_command(&mut ui, ContextCommand::SpotifySort(SongOrder::Original));
         let screen = ui.screens.last().unwrap();
         assert_eq!(screen.list_name, "Mix");
-        assert_eq!(screen.selected, Some(2));
+        assert_eq!(screen.selected, Some(0));
         assert_eq!(
             screen.rows,
             ["a, Artist, 3:00", "b, Artist, 3:00", "c, Artist, 3:00"]
@@ -1521,7 +1537,8 @@ mod spotify_lists {
         };
         assert_eq!(menu(&shell, &ui), None);
         shell.spotify_browse_test_order(SongOrder::SlowestFirst);
-        assert_eq!(menu(&shell, &ui), Some(vec![ContextCommand::SpotifySort]));
+        let orders = SongOrder::ALL.map(ContextCommand::SpotifySort).to_vec();
+        assert_eq!(menu(&shell, &ui), Some(orders));
         // When it cannot be sorted, it opens in its own order.
         let stamp = shell.spotify_browse_test_sorting();
         shell.spotify_browse_loaded(

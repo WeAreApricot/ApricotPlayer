@@ -26,7 +26,7 @@ use protobuf::{EnumOrUnknown, Message};
 use apricot_platform::SectionTempos;
 
 use crate::{
-    EditOutcome, SpotifyService, SpotifyTrack,
+    CatalogItem, EditOutcome, SpotifyService, SpotifyTrack,
     api::{Api, ApiError},
 };
 
@@ -84,6 +84,9 @@ pub(crate) struct Known {
     tracks: HashMap<String, SpotifyTrack>,
     /// The preview of a song, or `None` when it has none.
     previews: HashMap<String, Option<String>>,
+    /// Songs the user removed here: the URI from Liked Songs, the uid from a
+    /// playlist. A kept list may still have them.
+    removed: HashSet<String>,
     measured: Measured,
 }
 
@@ -168,6 +171,11 @@ impl Known {
             .map(|(_, _, uris)| Arc::clone(uris))
     }
 
+    /// The user removed these places of a playlist.
+    pub(crate) fn follow_removal(&mut self, uids: &[String]) {
+        self.removed.extend(uids.iter().cloned());
+    }
+
     /// The user liked songs here or took their like back.
     pub(crate) fn follow_edit(&mut self, account: &str, outcome: &EditOutcome) {
         let (uris, saved) = match outcome {
@@ -175,6 +183,13 @@ impl Known {
             EditOutcome::SavedBatch { uris, saved } => (uris.as_slice(), *saved),
             _ => return,
         };
+        for uri in uris.iter().filter(|uri| uri.starts_with(TRACK)) {
+            if saved {
+                self.removed.remove(uri);
+            } else {
+                self.removed.insert(uri.clone());
+            }
+        }
         let Some((_, _, liked)) = self.liked.as_mut().filter(|(of, ..)| of == account) else {
             return;
         };
@@ -415,6 +430,20 @@ impl SpotifyService {
         })
     }
 
+    /// Leaves out the songs of a kept list that the user removed since.
+    pub(crate) fn drop_removed(&self, list: &crate::CatalogRequest, rows: &mut Vec<CatalogItem>) {
+        let known = self.known();
+        let liked = matches!(list, crate::CatalogRequest::LikedSongs { .. });
+        rows.retain(|row| {
+            let place = if liked {
+                Some(&row.uri)
+            } else {
+                row.uid.as_ref()
+            };
+            place.is_none_or(|place| !known.removed.contains(place))
+        });
+    }
+
     fn known(&self) -> std::sync::MutexGuard<'_, Known> {
         self.library_known
             .lock()
@@ -634,7 +663,7 @@ fn seconds(milliseconds: i64) -> Option<f64> {
     (milliseconds > 0).then(|| milliseconds as f64 / 1000.0)
 }
 
-async fn limited<T, E: std::fmt::Display>(
+pub(crate) async fn limited<T, E: std::fmt::Display>(
     request: impl Future<Output = Result<T, E>>,
 ) -> Result<T, String> {
     match tokio::time::timeout(REQUEST_LIMIT, request).await {

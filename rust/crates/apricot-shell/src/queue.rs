@@ -543,6 +543,10 @@ fn find_label(entries: &[ContextMenuEntry], command: ContextCommand) -> Option<S
         ContextMenuEntry::Command {
             label,
             command: entry_command,
+        }
+        | ContextMenuEntry::Checked {
+            label,
+            command: entry_command,
         } if *entry_command == command => Some(label.clone()),
         ContextMenuEntry::Submenu { entries, .. } => find_label(entries, command),
         _ => None,
