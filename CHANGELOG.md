@@ -1,3 +1,19 @@
+# v2.3.0-beta.12 - Sorted lists open at once
+
+## Added
+
+- Add to Spotify playlist and Sort by are now submenus of the context menu. Press Right Arrow to go through your playlists or the orders and Enter to choose one. New playlist is first among the playlists, and the current order has a check mark. Sort by of a smart playlist works the same way. The shortcut for Add to Spotify playlist opens the list of playlists as before.
+
+## Changed
+
+- Choosing another order takes you to the first song of the list, so you hear the change right away.
+- Every question that you answer with Yes or No is now a normal dialog box of the system, also the question before measuring many songs and the one before removing several marked songs from Liked Songs.
+
+## Fixed
+
+- A sorted playlist or sorted Liked Songs no longer loads all its songs from Spotify again every time you open it. ApricotPlayer keeps the list on your computer and shows it at once. Songs added or removed on Spotify since then follow in the background, without moving you to another song.
+- Changing the order of an open sorted list, for example from slowest first to fastest first, no longer loads the list again. Before, the old order stayed for many seconds and then you remained on the same song, so it seemed that nothing had changed.
+
 # v2.3.0-beta.11 - Better tempo sorting
 
 ## Added

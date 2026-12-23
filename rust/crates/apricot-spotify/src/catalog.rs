@@ -153,7 +153,7 @@ impl CatalogItem {
 }
 
 /// A page of rows and where the next page starts.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogPage {
     pub items: Vec<CatalogItem>,
     pub total: Option<u64>,
@@ -162,7 +162,7 @@ pub struct CatalogPage {
 }
 
 /// Header of an opened album, playlist, artist or show.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Collection {
     pub uri: String,
     pub name: String,

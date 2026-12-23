@@ -514,11 +514,26 @@ impl Listening {
         preview: Option<ListPreview>,
         refresh: Option<RowRefresh>,
     ) -> Option<SourceSelection> {
-        if rows.is_empty() {
+        let browser = self.list(title, rows, selected, actions, preview, refresh);
+        self.browse(ui, &browser)
+    }
+    fn browse(&self, ui: &mut dyn SourcesUi, browser: &SourceBrowser) -> Option<SourceSelection> {
+        if browser.rows.is_empty() {
             ui.status(self.t("listen_empty"), true);
             return None;
         }
-        ui.browse(&SourceBrowser {
+        ui.browse(browser)
+    }
+    fn list(
+        &self,
+        title: &str,
+        rows: Vec<String>,
+        selected: usize,
+        actions: &[(&'static str, &str)],
+        preview: Option<ListPreview>,
+        refresh: Option<RowRefresh>,
+    ) -> SourceBrowser {
+        SourceBrowser {
             title: self.t("listening").into(),
             list_name: title.into(),
             prompt: self.t("sources_browser_prompt").into(),
@@ -536,13 +551,15 @@ impl Listening {
                         .map(|(_, shortcut)| shortcut.clone())
                         .unwrap_or_default(),
                     row_labels: Vec::new(),
+                    choices: Vec::new(),
+                    chosen: None,
                 })
                 .collect(),
             actions_button: self.t("sources_actions").into(),
             back_button: self.t("sources_back").into(),
             preview,
             refresh,
-        })
+        }
     }
     /// The saved items after a change made in these lists.
     fn reload_inbox(&mut self) {
@@ -575,23 +592,29 @@ impl Listening {
             if order.by_tempo() {
                 actions.push(("wrong_tempo", "song_tempo_wrong"));
             }
-            let choice = self.choose(
-                ui,
-                &title,
-                labels,
-                index,
-                &actions,
-                Some(self.preview.clone()),
-            )?;
+            let preview = Some(self.preview.clone());
+            let mut browser = self.list(&title, labels, index, &actions, preview, None);
+            for action in browser
+                .actions
+                .iter_mut()
+                .filter(|action| action.id == "sort")
+            {
+                action.choices = apricot_app::spotify::song_order_labels(&self.catalog);
+                action.chosen = SongOrder::ALL.iter().position(|other| *other == order);
+            }
+            let choice = self.browse(ui, &browser)?;
             index = choice.index;
-            match choice.action.as_str() {
-                "sort" => {
-                    if let Some(order) = self.choose_order(ui, order)
-                        && self.measuring_agreed(ui, order, &rows.items)
-                    {
-                        return Some(Picked::Sort(order));
-                    }
+            let chosen = choice.action.strip_prefix("sort:");
+            if let Some(chosen) = chosen.and_then(|index| index.parse::<usize>().ok()) {
+                if let Some(chosen) = SongOrder::ALL.get(chosen).copied()
+                    && chosen != order
+                    && self.measuring_agreed(ui, chosen, &rows.items)
+                {
+                    return Some(Picked::Sort(chosen));
                 }
+                continue;
+            }
+            match choice.action.as_str() {
                 "wrong_tempo" => {
                     let chosen = apricot_storage::TempoCorrectionFile::new(&self.dir);
                     let spotify = self.spotify.as_deref();
@@ -643,23 +666,6 @@ impl Listening {
                     cost,
                 ))
             })
-    }
-
-    /// Asks for another order than `now`.
-    fn choose_order(&self, ui: &mut dyn SourcesUi, now: SongOrder) -> Option<SongOrder> {
-        let selected = SongOrder::ALL.iter().position(|order| *order == now);
-        let choice = self.choose(
-            ui,
-            self.t("song_order"),
-            apricot_app::spotify::song_order_labels(&self.catalog),
-            selected.unwrap_or(0),
-            &[("open", "ok")],
-            None,
-        )?;
-        SongOrder::ALL
-            .get(choice.index)
-            .copied()
-            .filter(|order| *order != now)
     }
 
     fn rows(
@@ -1585,8 +1591,8 @@ mod tests {
         let open = [Some((3, "open")), Some((1, "open"))];
         let mut ui = Scripted::default();
         ui.answers.extend(open);
-        ui.answers
-            .extend([Some((0, "sort")), Some((slowest, "open"))]);
+        let sort: &str = Box::leak(format!("sort:{slowest}").into_boxed_str());
+        ui.answers.push_back(Some((0, sort)));
         let mut listening =
             Listening::new(&app, YoutubeSessionConfig::default(), None, None).expect("lists");
         assert!(listening.open(&mut ui, false).is_none());

@@ -6,7 +6,7 @@
 //! `menu_label_with_shortcut`, which appends the configured shortcut after a
 //! tab so screen readers announce it as the menu item's shortcut.
 
-use apricot_core::{MediaItem, MediaKind, TranslationCatalog, action::action_by_id};
+use apricot_core::{MediaItem, MediaKind, SongOrder, TranslationCatalog, action::action_by_id};
 use apricot_storage::SettingsDocument;
 
 /// What a context-menu entry does when chosen.
@@ -74,7 +74,12 @@ pub enum ContextCommand {
     SpotifyCopyLink,
     SpotifyToggleSaved,
     SpotifyToggleProfilePublication,
+    /// Asks for the playlist, for the shortcut and while the playlists of the
+    /// account are not known.
     SpotifyAddToPlaylist,
+    SpotifyAddToNewPlaylist,
+    /// Adds to the playlist at this index of [`SpotifyRowMenu::playlists`].
+    SpotifyAddToListedPlaylist(usize),
     SpotifyRemoveFromPlaylist,
     SpotifyMoveUp,
     SpotifyMoveDown,
@@ -87,7 +92,7 @@ pub enum ContextCommand {
     SpotifyToggleVisibility,
     SpotifyPlayPreview,
     /// Sorts the open playlist or Liked Songs.
-    SpotifySort,
+    SpotifySort(SongOrder),
     /// Gives a song of a list sorted by tempo another tempo.
     SpotifyWrongTempo,
     /// Keeps the tempo measured in the player for lists sorted by tempo.
@@ -105,6 +110,11 @@ pub enum ContextMenuEntry {
         label: String,
         command: ContextCommand,
     },
+    /// The command of a group that is in effect now, with a check mark.
+    Checked {
+        label: String,
+        command: ContextCommand,
+    },
     Submenu {
         label: String,
         entries: Vec<ContextMenuEntry>,
@@ -119,6 +129,7 @@ impl ContextMenuEntry {
     pub fn label(&self) -> &str {
         match self {
             Self::Command { label, .. }
+            | Self::Checked { label, .. }
             | Self::Submenu { label, .. }
             | Self::Disabled { label } => label,
         }
@@ -438,7 +449,7 @@ pub fn spotify_accounts_context_menu(
 
 /// What the selected row of a Spotify list offers.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SpotifyRowMenu {
     pub playlist_profile: bool,
     pub playlist_published: Option<bool>,
@@ -480,8 +491,12 @@ pub struct SpotifyRowMenu {
     pub hidden: bool,
     /// A track, artist, album or playlist Spotify makes a radio for.
     pub radio: bool,
-    /// The open list is a playlist or Liked Songs.
-    pub sort: bool,
+    /// The open list is a playlist or Liked Songs, in this order.
+    pub sort: Option<SongOrder>,
+    /// It is being sorted: so many percent of the tempos are measured.
+    pub sorting: Option<usize>,
+    /// The names of the playlists the account may add to, when known.
+    pub playlists: Option<Vec<String>>,
     /// A song in a list that is sorted by tempo now.
     pub wrong_tempo: bool,
 }
@@ -491,7 +506,7 @@ pub struct SpotifyRowMenu {
 #[allow(clippy::too_many_lines)] // One flat list of entries in menu order.
 pub fn spotify_browse_context_menu(
     context: &ContextMenuContext<'_>,
-    menu: SpotifyRowMenu,
+    menu: &SpotifyRowMenu,
 ) -> Vec<ContextMenuEntry> {
     use ContextCommand as C;
     let mut entries = Vec::new();
@@ -521,7 +536,7 @@ pub fn spotify_browse_context_menu(
             "spotify_toggle_saved",
             C::SpotifyToggleSaved,
         ));
-        entries.push(context.shortcut("spotify_add_to_playlist", C::SpotifyAddToPlaylist));
+        entries.push(spotify_playlists_entry(context, menu.playlists.as_deref()));
     }
     if let Some(pinned) = menu.main_menu_pin {
         entries.push(context.command(
@@ -672,13 +687,65 @@ pub fn spotify_browse_context_menu(
     if menu.link {
         entries.push(context.command("copy_link", C::SpotifyCopyLink));
     }
-    if menu.sort {
-        entries.push(context.command("song_order", C::SpotifySort));
+    if let Some(order) = menu.sort {
+        entries.push(song_order_entry(context, order, menu.sorting));
     }
     if menu.wrong_tempo {
         entries.push(context.command("song_tempo_wrong", C::SpotifyWrongTempo));
     }
     entries
+}
+
+/// "Add to Spotify playlist" with New playlist and the playlists; without
+/// them its command loads them and asks.
+fn spotify_playlists_entry(
+    context: &ContextMenuContext<'_>,
+    playlists: Option<&[String]>,
+) -> ContextMenuEntry {
+    let key = "spotify_add_to_playlist";
+    let Some(playlists) = playlists else {
+        return context.shortcut(key, ContextCommand::SpotifyAddToPlaylist);
+    };
+    let mut entries = vec![context.command(
+        "spotify_new_playlist",
+        ContextCommand::SpotifyAddToNewPlaylist,
+    )];
+    entries.extend(playlists.iter().enumerate().map(|(index, name)| {
+        ContextMenuEntry::Command {
+            // A tab would start the shortcut of the item.
+            label: name.replace('\t', " "),
+            command: ContextCommand::SpotifyAddToListedPlaylist(index),
+        }
+    }));
+    ContextMenuEntry::Submenu {
+        label: context.label_with_shortcut(key, key),
+        entries,
+    }
+}
+
+/// "Sort by" with every order. While the list is being sorted, it says how
+/// far that is.
+fn song_order_entry(
+    context: &ContextMenuContext<'_>,
+    now: SongOrder,
+    sorting: Option<usize>,
+) -> ContextMenuEntry {
+    let progress = sorting.map(|percent| ContextMenuEntry::Disabled {
+        label: format!("{} {percent} %", context.catalog.text("spotify_loading")),
+    });
+    let orders = SongOrder::ALL.map(|order| {
+        let label = context.text(order.text_key());
+        let command = ContextCommand::SpotifySort(order);
+        if order == now {
+            ContextMenuEntry::Checked { label, command }
+        } else {
+            ContextMenuEntry::Command { label, command }
+        }
+    });
+    ContextMenuEntry::Submenu {
+        label: context.text("song_order"),
+        entries: progress.into_iter().chain(orders).collect(),
+    }
 }
 
 /// Python `open_context_menu` for search results, trending, channel and
@@ -990,7 +1057,7 @@ pub fn player_context_menu_with_spotify(
         spotify_menu.radio = track.kind == apricot_spotify::ItemKind::Track;
         spotify_menu.album = !track.album_uri.is_empty();
         spotify_menu.artist = track.artist_uri.starts_with("spotify:artist:");
-        entries = spotify_browse_context_menu(context, spotify_menu);
+        entries = spotify_browse_context_menu(context, &spotify_menu);
         entries.retain(|entry| {
             !matches!(
                 entry,
@@ -1207,7 +1274,8 @@ mod tests {
                     format!("{label} > [{}]", labels(entries).join(", "))
                 }
                 ContextMenuEntry::Disabled { label } => format!("{label} (disabled)"),
-                ContextMenuEntry::Command { label, .. } => label.clone(),
+                ContextMenuEntry::Command { label, .. }
+                | ContextMenuEntry::Checked { label, .. } => label.clone(),
             })
             .collect()
     }
@@ -1250,7 +1318,7 @@ mod tests {
             let menu = fixture.with(|context| {
                 labels(&spotify_browse_context_menu(
                     context,
-                    SpotifyRowMenu {
+                    &SpotifyRowMenu {
                         collection: true,
                         collection_plays: true,
                         playlist_profile: true,
@@ -1282,7 +1350,7 @@ mod tests {
             let menu = fixture.with(|context| {
                 labels(&spotify_browse_context_menu(
                     context,
-                    SpotifyRowMenu {
+                    &SpotifyRowMenu {
                         collection: true,
                         collection_plays: true,
                         playlist_profile: true,
@@ -1304,7 +1372,7 @@ mod tests {
     fn spotify_profiles_owners_previews_and_own_playlists() {
         let fixture = Fixture::new();
         let menu = |menu: SpotifyRowMenu| {
-            fixture.with(|context| labels(&spotify_browse_context_menu(context, menu)))
+            fixture.with(|context| labels(&spotify_browse_context_menu(context, &menu)))
         };
         assert_eq!(
             menu(SpotifyRowMenu {
@@ -1335,6 +1403,55 @@ mod tests {
             ..SpotifyRowMenu::default()
         });
         assert!(episode.contains(&"Play preview".to_owned()));
+    }
+
+    #[test]
+    fn playlists_and_orders_are_submenus_that_run_with_one_enter() {
+        use apricot_core::SongOrder;
+        let fixture = Fixture::new();
+        let menu = |playlists: Option<Vec<String>>| {
+            fixture.with(|context| {
+                spotify_browse_context_menu(
+                    context,
+                    &SpotifyRowMenu {
+                        playable_item: true,
+                        sort: Some(SongOrder::FastestFirst),
+                        sorting: Some(40),
+                        playlists,
+                        ..SpotifyRowMenu::default()
+                    },
+                )
+            })
+        };
+        let submenu = |entries: Vec<ContextMenuEntry>, name: &str| {
+            entries.into_iter().find_map(|entry| match entry {
+                ContextMenuEntry::Submenu { label, entries } if label.starts_with(name) => {
+                    Some(entries)
+                }
+                _ => None,
+            })
+        };
+        // Until the playlists are known, the command asks for one.
+        assert_eq!(submenu(menu(None), "Add to Spotify playlist"), None);
+        let known = Some(vec!["Mix".to_owned(), "Run\tfast".to_owned()]);
+        let playlists = submenu(menu(known), "Add to Spotify playlist").unwrap();
+        assert_eq!(labels(&playlists), ["New playlist", "Mix", "Run fast"]);
+        assert!(matches!(
+            playlists[2],
+            ContextMenuEntry::Command {
+                command: ContextCommand::SpotifyAddToListedPlaylist(1),
+                ..
+            }
+        ));
+        let orders = submenu(menu(None), "Sort by").unwrap();
+        assert_eq!(orders.len(), SongOrder::ALL.len() + 1);
+        assert!(orders[0].label().ends_with("40 %"));
+        let checked: Vec<_> = orders
+            .iter()
+            .filter(|entry| matches!(entry, ContextMenuEntry::Checked { .. }))
+            .map(ContextMenuEntry::label)
+            .collect();
+        assert_eq!(checked, ["Tempo, fastest first"]);
     }
 
     #[test]

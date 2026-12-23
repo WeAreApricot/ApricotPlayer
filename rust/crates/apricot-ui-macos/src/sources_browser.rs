@@ -7,9 +7,9 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSEvent, NSEventType, NSMenu, NSMenuItem,
-    NSModalResponseCancel, NSModalResponseOK, NSResponder, NSScrollView, NSTextField, NSWindow,
-    NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSControlStateValueOn, NSEvent, NSEventType, NSMenu,
+    NSMenuItem, NSModalResponseCancel, NSModalResponseOK, NSResponder, NSScrollView, NSTextField,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSTimer};
 use std::cell::RefCell;
@@ -17,6 +17,8 @@ use std::cell::RefCell;
 #[derive(Default)]
 pub struct DialogIvars {
     model: RefCell<Option<SourceBrowser>>,
+    /// The actions of the open menu, by the tags of its items.
+    menu_ids: RefCell<Vec<String>>,
     list: RefCell<Option<Retained<List>>>,
     result: RefCell<Option<SourceSelection>>,
 }
@@ -56,7 +58,7 @@ define_class!(
         #[unsafe(method(actions:))]
         fn actions(&self,_:Option<&AnyObject>){self.menu();}
         #[unsafe(method(chosen:))]
-        fn chosen(&self,item:Option<&NSMenuItem>){let id=item.and_then(|item|usize::try_from(item.tag()).ok()).and_then(|index|self.ivars().model.borrow().as_ref().and_then(|model|model.actions.get(index).map(|action|action.id.to_owned())));if let Some(id)=id{self.finish(id)}}
+        fn chosen(&self,item:Option<&NSMenuItem>){let id=item.and_then(|item|usize::try_from(item.tag()).ok()).and_then(|index|self.ivars().menu_ids.borrow().get(index).cloned());if let Some(id)=id{self.finish(id)}}
     }
 );
 
@@ -115,6 +117,19 @@ impl Dialog {
             false
         }
     }
+    fn menu_item(&self, label: &str) -> Retained<NSMenuItem> {
+        // SAFETY: the menu and target remain live until the native popup exits.
+        unsafe {
+            let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(self.mtm()),
+                &NSString::from_str(label),
+                Some(sel!(chosen:)),
+                &NSString::from_str(""),
+            );
+            item.setTarget(Some(self));
+            item
+        }
+    }
     fn menu(&self) {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -128,7 +143,8 @@ impl Dialog {
             .borrow()
             .as_ref()
             .and_then(|list| usize::try_from(list.selectedRow()).ok());
-        for (index, action) in model.actions.iter().enumerate() {
+        let mut ids = Vec::new();
+        for action in &model.actions {
             let label = action.label_for(row);
             let label = if action.shortcut.is_empty() {
                 label.to_owned()
@@ -138,19 +154,27 @@ impl Dialog {
                     apricot_core::shortcut::display_shortcut(&action.shortcut)
                 )
             };
-            // SAFETY: the menu and target remain live until the native popup exits.
-            let item = unsafe {
-                NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(&label),
-                    Some(sel!(chosen:)),
-                    &NSString::from_str(""),
-                )
-            };
-            item.setTag(isize::try_from(index).unwrap_or(isize::MAX));
-            unsafe { item.setTarget(Some(self)) };
+            let item = self.menu_item(&label);
             menu.addItem(&item);
+            if action.choices.is_empty() {
+                item.setTag(isize::try_from(ids.len()).unwrap_or(isize::MAX));
+                ids.push(action.id.to_owned());
+                continue;
+            }
+            let submenu = NSMenu::new(mtm);
+            submenu.setAutoenablesItems(false);
+            for (index, choice) in action.choices.iter().enumerate() {
+                let choice = self.menu_item(choice);
+                choice.setTag(isize::try_from(ids.len()).unwrap_or(isize::MAX));
+                ids.push(action.choice_id(index));
+                if action.chosen == Some(index) {
+                    choice.setState(NSControlStateValueOn);
+                }
+                submenu.addItem(&choice);
+            }
+            item.setSubmenu(Some(&submenu));
         }
+        self.ivars().menu_ids.replace(ids);
         if let Some(list) = self.ivars().list.borrow().as_ref() {
             let rect = list.rectOfRow(list.selectedRow().max(0));
             menu.popUpMenuPositioningItem_atLocation_inView(

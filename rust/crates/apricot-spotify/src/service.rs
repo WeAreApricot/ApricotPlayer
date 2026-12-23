@@ -827,6 +827,12 @@ impl SpotifyService {
         Self::connected_session(&self.session).await
     }
 
+    /// Where the list is kept for the connected account.
+    pub(crate) fn kept_list_file(&self, list: &CatalogRequest) -> Option<std::path::PathBuf> {
+        let account = self.store.account_dir(&self.connected_account()?);
+        crate::kept_lists::file(&account, list)
+    }
+
     pub(crate) fn library_api(&self) -> &crate::api::Api {
         &self.api
     }
@@ -1238,10 +1244,15 @@ impl SpotifyService {
                     None
                 };
                 let confirmed = crate::library_edit::apply(&api, &session, edit.clone()).await?;
-                library_known
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .follow_edit(&session.username(), &confirmed);
+                {
+                    let mut known = library_known
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    known.follow_edit(&session.username(), &confirmed);
+                    if let crate::LibraryEdit::RemoveFromPlaylist { uids, .. } = &edit {
+                        known.follow_removal(uids);
+                    }
+                }
                 if playlist_edit && let Some(account) = subscription_account {
                     match crate::playlist_subscriptions::load(&subscription_store, &account) {
                         Ok(mut doc) => {

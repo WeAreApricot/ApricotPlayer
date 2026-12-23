@@ -9,6 +9,7 @@ pub mod bpm;
 pub mod catalog;
 pub mod devices;
 pub mod diagnostics;
+mod kept_lists;
 pub mod key_cache;
 pub mod library_edit;
 pub mod library_songs;
