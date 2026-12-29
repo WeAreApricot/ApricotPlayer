@@ -2256,6 +2256,17 @@ pub(crate) fn run_in_modal_loops(timer: &NSTimer) {
     }
 }
 
+/// A question with Yes and No.
+pub(crate) fn ask_yes_no(mtm: MainThreadMarker, message: &str, yes: &str, no: &str) -> bool {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(message));
+    // No comes first so Return answers No, as `MB_DEFBUTTON2` does on
+    // Windows: these questions guard overwrites and deletions.
+    alert.addButtonWithTitle(&NSString::from_str(no));
+    alert.addButtonWithTitle(&NSString::from_str(yes));
+    alert.runModal() == objc2_app_kit::NSAlertSecondButtonReturn
+}
+
 /// The shell's view of the macOS main window.
 struct MacUi<'a> {
     controller: &'a MainWindowController,
@@ -2508,17 +2519,11 @@ impl ShellUi for MacUi<'_> {
     fn ask_yes_no(&mut self, message: &str, yes: &str, no: &str) -> bool {
         let window = self.controller.window();
         let previous = window.as_ref().and_then(|window| window.firstResponder());
-        let alert = NSAlert::new(self.controller.mtm());
-        alert.setMessageText(&NSString::from_str(message));
-        // No comes first so Return answers No, as `MB_DEFBUTTON2` does on
-        // Windows: these questions guard overwrites and deletions.
-        alert.addButtonWithTitle(&NSString::from_str(no));
-        alert.addButtonWithTitle(&NSString::from_str(yes));
-        let answer = alert.runModal();
+        let answer = ask_yes_no(self.controller.mtm(), message, yes, no);
         if let (Some(window), Some(previous)) = (window, previous) {
             window.makeFirstResponder(Some(&previous));
         }
-        answer == objc2_app_kit::NSAlertSecondButtonReturn
+        answer
     }
 
     fn confirm_spotify_history(
