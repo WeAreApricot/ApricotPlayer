@@ -54,7 +54,7 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     #[name = "ApricotBookmarksDialog"]
     #[ivars = DialogIvars]
-    struct BookmarksDialog;
+    pub(crate) struct BookmarksDialog;
 
     unsafe impl NSObjectProtocol for BookmarksDialog {}
 
@@ -67,6 +67,13 @@ define_class!(
     }
 
     impl BookmarksDialog {
+        /// AppKit drops the commands of a menu while a modal window is open,
+        /// unless their target says it works then.
+        #[unsafe(method(worksWhenModal))]
+        fn works_when_modal(&self) -> bool {
+            true
+        }
+
         #[unsafe(method(closeDialog:))]
         fn close_dialog(&self, _sender: Option<&AnyObject>) {
             NSApplication::sharedApplication(self.mtm()).stopModal();

@@ -41,7 +41,7 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     #[name = "ApricotPlaybackQueueDialog"]
     #[ivars = DialogIvars]
-    struct QueueWindow;
+    pub(crate) struct QueueWindow;
 
     unsafe impl NSObjectProtocol for QueueWindow {}
 
@@ -54,6 +54,13 @@ define_class!(
     }
 
     impl QueueWindow {
+        /// AppKit drops the commands of a menu while a modal window is open,
+        /// unless their target says it works then.
+        #[unsafe(method(worksWhenModal))]
+        fn works_when_modal(&self) -> bool {
+            true
+        }
+
         #[unsafe(method(closeDialog:))]
         fn close_dialog(&self, _sender: Option<&AnyObject>) {
             NSApplication::sharedApplication(self.mtm()).stopModal();

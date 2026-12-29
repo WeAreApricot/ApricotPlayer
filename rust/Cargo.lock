@@ -289,6 +289,7 @@ dependencies = [
  "objc2-quartz-core",
  "objc2-user-notifications",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

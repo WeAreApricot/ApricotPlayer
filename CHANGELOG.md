@@ -11,6 +11,7 @@
 
 ## Fixed
 
+- On the Mac, commands chosen from the Actions button or the context menu did nothing in the windows of IPTV, Radio and other lists that open in their own window. This is why Add source and Remove source seemed dead. macOS silently ignored them. They work now, also in the windows of bookmarks, comments and the playback queue.
 - When a playlist cannot be read again, for example without a connection, the channels loaded before now stay open. When only the programme guide cannot be read, the previous guide stays.
 
 # v2.3.0-beta.12 - Sorted lists open at once

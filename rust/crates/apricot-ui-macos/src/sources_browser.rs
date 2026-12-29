@@ -28,13 +28,20 @@ define_class!(
     #[thread_kind=MainThreadOnly]
     #[name="ApricotSourcesTarget"]
     #[ivars=DialogIvars]
-    struct Dialog;
+    pub(crate) struct Dialog;
     unsafe impl NSObjectProtocol for Dialog {}
     unsafe impl NSWindowDelegate for Dialog {
         #[unsafe(method(windowShouldClose:))]
         fn window_should_close(&self,_:&NSWindow)->bool {NSApplication::sharedApplication(self.mtm()).stopModalWithCode(NSModalResponseCancel);false}
     }
     impl Dialog {
+        /// AppKit drops the commands of a menu while a modal window is open,
+        /// unless their target says it works then.
+        #[unsafe(method(worksWhenModal))]
+        fn works_when_modal(&self) -> bool {
+            true
+        }
+
         #[unsafe(method(open:))]
         fn open(&self,_:Option<&AnyObject>){let id=self.ivars().model.borrow().as_ref().and_then(|model|model.actions.first().map(|action|action.id.to_owned()));if let Some(id)=id{self.finish(id)}}
         #[unsafe(method(back:))]
@@ -130,13 +137,13 @@ impl Dialog {
             item
         }
     }
-    fn menu(&self) {
+    /// The menu of the Actions button and of the list, with its actions kept
+    /// for `chosen:`.
+    fn action_menu(&self) -> Option<Retained<NSMenu>> {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
-        let Some(model) = self.ivars().model.borrow().clone() else {
-            return;
-        };
+        let model = self.ivars().model.borrow().clone()?;
         let row = self
             .ivars()
             .list
@@ -175,6 +182,12 @@ impl Dialog {
             item.setSubmenu(Some(&submenu));
         }
         self.ivars().menu_ids.replace(ids);
+        Some(menu)
+    }
+    fn menu(&self) {
+        let Some(menu) = self.action_menu() else {
+            return;
+        };
         if let Some(list) = self.ivars().list.borrow().as_ref() {
             let rect = list.rectOfRow(list.selectedRow().max(0));
             menu.popUpMenuPositioningItem_atLocation_inView(
@@ -215,6 +228,23 @@ define_class!(
         }
     }
 );
+
+/// Chooses the menu item `label` in the open source window, as AppKit does
+/// after the menu closed; `false` when `window` is another window.
+#[cfg(debug_assertions)]
+pub(crate) fn choose_in(window: &NSWindow, label: &str) -> bool {
+    let Some(target) = window
+        .downcast_ref::<SourcesWindow>()
+        .and_then(|window| window.ivars().target.borrow().as_ref().and_then(Weak::load))
+    else {
+        return false;
+    };
+    let menu = target.action_menu().expect("the window has a menu");
+    let index = menu.indexOfItemWithTitle(&NSString::from_str(label));
+    assert!(index >= 0, "no {label} in the menu");
+    menu.performActionForItemAtIndex(index);
+    true
+}
 
 pub(crate) fn show(mtm: MainThreadMarker, model: &SourceBrowser) -> Option<SourceSelection> {
     let app = NSApplication::sharedApplication(mtm);
