@@ -1,3 +1,18 @@
+# v2.3.0-beta.13 - Refresh IPTV playlists
+
+## Added
+
+- Refresh playlist for IPTV. Open IPTV, press the Applications key or Shift+F10 on a playlist, on the Mac the VoiceOver context menu command, or press the Actions button, and choose Refresh playlist. ApricotPlayer reads the channels and the programme guide again and says how many items the playlist has. The command is also there inside a playlist: in the list of kinds such as Live TV and Movies, in the categories and in the channels.
+
+## Changed
+
+- Refreshing keeps your place. You stay in the same category on the same channel, also when the provider added channels above it. If the category is gone, the list of categories opens. Before, the command in the channel list was called Reload source and took you back to the beginning of the playlist.
+- If you refresh a playlist in the list of IPTV sources and then open it, it opens at once, without loading a second time.
+
+## Fixed
+
+- When a playlist cannot be read again, for example without a connection, the channels loaded before now stay open. When only the programme guide cannot be read, the previous guide stays.
+
 # v2.3.0-beta.12 - Sorted lists open at once
 
 ## Added

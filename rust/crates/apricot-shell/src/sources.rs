@@ -177,9 +177,14 @@ enum Work {
     MyStation(Result<Station, String>),
     Iptv {
         source: IptvSource,
-        channels: Vec<IptvChannel>,
-        guide: EpgGuide,
-        warning: Option<String>,
+        read: IptvRead,
+    },
+    /// Refresh playlist, chosen on `screen`: what was read, or why it could
+    /// not be, and then `screen` again.
+    IptvRefreshed {
+        source: IptvSource,
+        screen: IptvScreen,
+        read: Result<IptvRead, String>,
     },
     IptvSeries {
         source: IptvSource,
@@ -194,6 +199,13 @@ enum Work {
     },
     Sources(Vec<CaptureSource>),
     Message(String),
+}
+
+/// The channels of an IPTV source with their guide.
+struct IptvRead {
+    channels: Vec<IptvChannel>,
+    /// The guide, or the message why it could not be read.
+    guide: Result<EpgGuide, String>,
 }
 
 pub struct SourcesController {
@@ -214,6 +226,9 @@ pub struct SourcesController {
     radio_has_more: bool,
     iptv_sources: Vec<IptvSource>,
     iptv_active: Option<IptvSource>,
+    /// The source refreshed in the list of sources: opening it there next
+    /// shows what was just read instead of reading it once more.
+    iptv_refreshed: Option<IptvSource>,
     channels: Vec<IptvChannel>,
     channel_selected: usize,
     channel_query: String,
@@ -286,6 +301,7 @@ impl Default for SourcesController {
             radio_has_more: false,
             iptv_sources: Vec::new(),
             iptv_active: None,
+            iptv_refreshed: None,
             channels: Vec::new(),
             channel_selected: 0,
             channel_query: String::new(),
@@ -799,24 +815,35 @@ impl SourcesController {
                     self.radio_navigate(ui, environment, RadioScreen::Surprise);
                 }
             }
-            Ok(Work::Iptv {
-                source,
-                channels,
-                guide,
-                warning,
-            }) => {
+            Ok(Work::Iptv { source, read }) => {
                 self.iptv_active = Some(source);
-                self.channels = channels;
+                self.channels = read.channels;
+                let (guide, warning) = match read.guide {
+                    Ok(guide) => (guide, None),
+                    Err(warning) => (EpgGuide::default(), Some(warning)),
+                };
                 self.guide = Arc::new(guide);
-                self.channel_kind = None;
-                self.channel_group.clear();
-                self.channel_query.clear();
-                self.channel_selected = 0;
-                self.episodes.clear();
+                self.forget_channel_place();
                 if let Some(warning) = warning {
                     ui.status(&warning, true);
                 }
                 self.iptv_navigate(ui, environment, IptvScreen::Kinds);
+            }
+            Ok(Work::IptvRefreshed {
+                source,
+                screen,
+                read,
+            }) => {
+                let screen = match read {
+                    Ok(read) => {
+                        self.show_refreshed(ui, &environment.catalog(), source, screen, read)
+                    }
+                    Err(error) => {
+                        ui.error(&error);
+                        screen
+                    }
+                };
+                self.iptv_navigate(ui, environment, screen);
             }
             Ok(Work::IptvSeries { source, channels }) => {
                 self.iptv_active = Some(source);
@@ -1919,8 +1946,8 @@ impl SourcesController {
         loop {
             let next = match screen {
                 IptvScreen::Sources => self.iptv_hub(ui, environment),
-                IptvScreen::Kinds => Some(self.iptv_kinds(ui, environment)),
-                IptvScreen::Groups => Some(self.iptv_groups(ui, environment)),
+                IptvScreen::Kinds => self.iptv_kinds(ui, environment),
+                IptvScreen::Groups => self.iptv_groups(ui, environment),
                 IptvScreen::Channels => self.channel_list(ui, environment),
                 IptvScreen::Episodes => self.episode_list(ui, environment),
             };
@@ -1949,7 +1976,7 @@ impl SourcesController {
                 .iter()
                 .map(|source| source.name.clone())
                 .collect();
-            let selection = ui.browse(&Self::browser(
+            let Some(selection) = ui.browse(&Self::browser(
                 environment,
                 catalog.text("iptv_sources"),
                 rows,
@@ -1959,8 +1986,12 @@ impl SourcesController {
                     ("add", catalog.text("iptv_add_source")),
                     ("edit", catalog.text("iptv_edit_source")),
                     ("remove", catalog.text("iptv_remove_source")),
+                    ("iptv_refresh", catalog.text("iptv_refresh")),
                 ],
-            ))?;
+            )) else {
+                self.iptv_refreshed = None;
+                return None;
+            };
             self.iptv_selected = selection.index;
             match selection.action.as_str() {
                 "add" => {
@@ -1998,8 +2029,18 @@ impl SourcesController {
                         }
                     }
                 }
+                "iptv_refresh" => {
+                    if let Some(source) = self.iptv_sources.get(selection.index).cloned() {
+                        self.refresh_iptv(ui, environment, source, IptvScreen::Sources);
+                        return None;
+                    }
+                }
                 _ => {
                     if let Some(source) = self.iptv_sources.get(selection.index).cloned() {
+                        if self.iptv_refreshed.take().as_ref() == Some(&source) {
+                            self.forget_channel_place();
+                            return Some(IptvScreen::Kinds);
+                        }
                         self.load_iptv(ui, environment, source);
                         return None;
                     }
@@ -2183,32 +2224,110 @@ impl SourcesController {
         let proxy = environment.proxy.clone();
         let catalog = environment.catalog();
         self.spawn(ui, move || {
-            let client =
-                IptvClient::new(Some(&proxy)).map_err(|error| iptv_error(&catalog, error))?;
-            let channels = client
-                .load(&source)
-                .map_err(|error| iptv_error(&catalog, error))?;
-            let mut warning = None;
-            let guide_address = source.epg_url();
-            let guide = if guide_address.trim().is_empty() {
-                EpgGuide::default()
-            } else {
-                client.epg(&guide_address).unwrap_or_else(|error| {
-                    warning = Some(
-                        catalog
-                            .text("iptv_guide_failed")
-                            .replace("{error}", &iptv_error(&catalog, error)),
-                    );
-                    EpgGuide::default()
-                })
-            };
-            Ok(Work::Iptv {
+            let read = read_iptv(&catalog, &proxy, &source)?;
+            Ok(Work::Iptv { source, read })
+        });
+    }
+
+    /// Refresh playlist: reads `source` again and comes back to `screen`.
+    fn refresh_iptv(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        source: IptvSource,
+        screen: IptvScreen,
+    ) {
+        let proxy = environment.proxy.clone();
+        let catalog = environment.catalog();
+        self.spawn(ui, move || {
+            Ok(Work::IptvRefreshed {
+                read: read_iptv(&catalog, &proxy, &source),
                 source,
-                channels,
-                guide,
-                warning,
+                screen,
             })
         });
+    }
+
+    /// Takes over a refreshed playlist and returns the screen to show. The
+    /// kind, category, search and channel stay; when the playlist no longer
+    /// has the kind or the category, its choice opens instead.
+    fn show_refreshed(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        catalog: &TranslationCatalog,
+        source: IptvSource,
+        screen: IptvScreen,
+        read: IptvRead,
+    ) -> IptvScreen {
+        let known = self
+            .iptv_active
+            .as_ref()
+            .is_some_and(|active| active.id == source.id);
+        let selected = self
+            .visible_channels()
+            .get(self.channel_selected)
+            .map(|&index| self.channels[index].id.clone());
+        let mut message = catalog
+            .text("iptv_refreshed")
+            .replace("{count}", &read.channels.len().to_string());
+        self.channels = read.channels;
+        match read.guide {
+            Ok(guide) => self.guide = Arc::new(guide),
+            Err(warning) => {
+                message.push(' ');
+                message.push_str(&warning);
+                // The guide of the same playlist read before still helps.
+                if !known {
+                    self.guide = Arc::default();
+                }
+            }
+        }
+        self.iptv_refreshed = (screen == IptvScreen::Sources).then(|| source.clone());
+        self.iptv_active = Some(source);
+        ui.status(&message, true);
+        if !known {
+            self.forget_channel_place();
+            return screen;
+        }
+        let kind_gone = self
+            .channel_kind
+            .is_some_and(|kind| !self.kinds_present().contains(&kind));
+        let group_gone = !self.channel_group.is_empty()
+            && !self
+                .groups_present()
+                .iter()
+                .any(|(name, _)| *name == self.channel_group);
+        if kind_gone || group_gone {
+            if kind_gone {
+                self.channel_kind = None;
+            }
+            self.channel_group.clear();
+            self.channel_query.clear();
+            self.channel_selected = 0;
+            return match screen {
+                IptvScreen::Sources => screen,
+                _ if kind_gone => IptvScreen::Kinds,
+                IptvScreen::Channels => IptvScreen::Groups,
+                _ => screen,
+            };
+        }
+        if let Some(index) = selected.and_then(|id| {
+            self.visible_channels()
+                .iter()
+                .position(|&index| self.channels[index].id == id)
+        }) {
+            self.channel_selected = index;
+        }
+        screen
+    }
+
+    /// Another playlist opens: from its beginning.
+    fn forget_channel_place(&mut self) {
+        self.channel_kind = None;
+        self.channel_group.clear();
+        self.channel_query.clear();
+        self.channel_selected = 0;
+        self.episodes.clear();
     }
 
     fn kinds_present(&self) -> Vec<ChannelKind> {
@@ -2247,11 +2366,11 @@ impl SourcesController {
         &mut self,
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
-    ) -> IptvScreen {
+    ) -> Option<IptvScreen> {
         let kinds = self.kinds_present();
         if kinds.len() <= 1 {
             self.channel_kind = kinds.first().copied();
-            return IptvScreen::Groups;
+            return Some(IptvScreen::Groups);
         }
         let catalog = environment.catalog();
         let rows = kinds
@@ -2282,9 +2401,12 @@ impl SourcesController {
                 .map_or(catalog.text("iptv_title"), |source| &source.name),
             rows,
             selected,
-            &[("open", catalog.text("open"))],
+            &[
+                ("open", catalog.text("open")),
+                ("iptv_refresh", catalog.text("iptv_refresh")),
+            ],
         )) else {
-            return IptvScreen::Sources;
+            return Some(IptvScreen::Sources);
         };
         let kind = kinds.get(choice.index).copied();
         if kind != self.channel_kind {
@@ -2292,14 +2414,20 @@ impl SourcesController {
             self.channel_group.clear();
             self.channel_selected = 0;
         }
-        IptvScreen::Groups
+        self.refresh_or(
+            ui,
+            environment,
+            &choice,
+            IptvScreen::Kinds,
+            IptvScreen::Groups,
+        )
     }
 
     fn iptv_groups(
         &mut self,
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
-    ) -> IptvScreen {
+    ) -> Option<IptvScreen> {
         let groups = self.groups_present();
         let back = if self.kinds_present().len() > 1 {
             IptvScreen::Kinds
@@ -2311,7 +2439,7 @@ impl SourcesController {
                 .first()
                 .map(|(name, _)| name.clone())
                 .unwrap_or_default();
-            return IptvScreen::Channels;
+            return Some(IptvScreen::Channels);
         }
         let catalog = environment.catalog();
         let total: usize = groups.iter().map(|(_, count)| count).sum();
@@ -2352,9 +2480,12 @@ impl SourcesController {
             title,
             rows,
             selected,
-            &[("open", catalog.text("open"))],
+            &[
+                ("open", catalog.text("open")),
+                ("iptv_refresh", catalog.text("iptv_refresh")),
+            ],
         )) else {
-            return back;
+            return Some(back);
         };
         let group = choice
             .index
@@ -2366,7 +2497,31 @@ impl SourcesController {
             self.channel_group = group;
             self.channel_selected = 0;
         }
-        IptvScreen::Channels
+        self.refresh_or(
+            ui,
+            environment,
+            &choice,
+            IptvScreen::Groups,
+            IptvScreen::Channels,
+        )
+    }
+
+    /// Refresh playlist on `screen`, whose focused row is chosen already so
+    /// it is the one to come back to; any other action goes on to `next`.
+    fn refresh_or(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        choice: &SourceSelection,
+        screen: IptvScreen,
+        next: IptvScreen,
+    ) -> Option<IptvScreen> {
+        if choice.action != "iptv_refresh" {
+            return Some(next);
+        }
+        let source = self.iptv_active.clone()?;
+        self.refresh_iptv(ui, environment, source, screen);
+        None
     }
 
     fn visible_channels(&self) -> Vec<usize> {
@@ -2457,7 +2612,7 @@ impl SourcesController {
                     continue;
                 }
                 "iptv_refresh" => {
-                    self.load_iptv(ui, environment, source);
+                    self.refresh_iptv(ui, environment, source, IptvScreen::Channels);
                     return None;
                 }
                 _ => {}
@@ -3153,6 +3308,29 @@ enum SourceReturn {
     Iptv(IptvScreen),
 }
 
+/// Reads the channels of an IPTV source and, where it has one, its guide.
+fn read_iptv(
+    catalog: &TranslationCatalog,
+    proxy: &str,
+    source: &IptvSource,
+) -> Result<IptvRead, String> {
+    let client = IptvClient::new(Some(proxy)).map_err(|error| iptv_error(catalog, error))?;
+    let channels = client
+        .load(source)
+        .map_err(|error| iptv_error(catalog, error))?;
+    let guide_address = source.epg_url();
+    let guide = if guide_address.trim().is_empty() {
+        Ok(EpgGuide::default())
+    } else {
+        client.epg(&guide_address).map_err(|error| {
+            catalog
+                .text("iptv_guide_failed")
+                .replace("{error}", &iptv_error(catalog, error))
+        })
+    };
+    Ok(IptvRead { channels, guide })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IptvScreen {
     Sources,
@@ -3603,12 +3781,24 @@ mod tests {
         answers: std::collections::VecDeque<Option<(usize, &'static str)>>,
         titles: Vec<String>,
         rows: Vec<Vec<String>>,
+        selected: Vec<usize>,
+        actions: Vec<Vec<String>>,
+        spoken: Vec<String>,
+        errors: Vec<String>,
     }
 
     impl SourcesUi for Browsing {
         fn browse(&mut self, browser: &SourceBrowser) -> Option<SourceSelection> {
             self.titles.push(browser.list_name.clone());
             self.rows.push(browser.rows.clone());
+            self.selected.push(browser.selected);
+            self.actions.push(
+                browser
+                    .actions
+                    .iter()
+                    .map(|action| action.label.clone())
+                    .collect(),
+            );
             self.answers
                 .pop_front()
                 .flatten()
@@ -3620,8 +3810,12 @@ mod tests {
         fn form(&mut self, _form: &FeatureForm) -> Option<FormValues> {
             None
         }
-        fn status(&mut self, _message: &str, _announce: bool) {}
-        fn error(&mut self, _message: &str) {}
+        fn status(&mut self, message: &str, _announce: bool) {
+            self.spoken.push(message.to_owned());
+        }
+        fn error(&mut self, message: &str) {
+            self.errors.push(message.to_owned());
+        }
         fn play(&mut self, _item: MediaItem) {}
         fn choose_file(&mut self, _title: &str) -> Option<PathBuf> {
             None
@@ -4008,5 +4202,154 @@ mod tests {
         assert_eq!(ui.rows[1], ["All categories, 2", "News, 1", "Sport, 1"]);
         assert_eq!(ui.rows[2], ["Sport One"]);
         assert_eq!(ui.rows[5], ["Home"]);
+    }
+
+    /// Waits for the work a list started and shows what follows it.
+    fn finish_loading(
+        controller: &mut SourcesController,
+        ui: &mut Browsing,
+        environment: &SourcesEnvironment,
+    ) {
+        for _ in 0..1000 {
+            if !controller.poll(ui, environment) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the playlist never finished loading");
+    }
+
+    fn m3u(channels: &[(&str, &str)]) -> String {
+        channels
+            .iter()
+            .fold("#EXTM3U\n".to_owned(), |text, (group, name)| {
+                text + &format!(
+                    "#EXTINF:-1 group-title=\"{group}\",{name}\nhttps://example.test/{name}\n"
+                )
+            })
+    }
+
+    fn playlist_file(folder: &std::path::Path) -> (PathBuf, SourcesController) {
+        let path = folder.join("list.m3u");
+        std::fs::write(
+            &path,
+            m3u(&[("News", "N1"), ("Sport", "S1"), ("Sport", "S2")]),
+        )
+        .unwrap();
+        let controller = SourcesController {
+            iptv_sources: vec![IptvSource {
+                id: "one".into(),
+                name: "Home".into(),
+                kind: SourceKind::Playlist,
+                address: path.to_string_lossy().into_owned(),
+                protected_credentials: String::new(),
+                epg_address: String::new(),
+                protected_epg: String::new(),
+                prefer_hls: false,
+            }],
+            ..SourcesController::default()
+        };
+        (path, controller)
+    }
+
+    /// 2.3 Beta 13: Refresh playlist reads the channels again and leaves the
+    /// user in the same category on the same channel, also when the playlist
+    /// cannot be read; then the channels known so far stay.
+    #[test]
+    fn refreshing_a_playlist_keeps_the_place_in_its_channels() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        // Sport.
+        ui.answers.push_back(Some((2, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        std::fs::write(
+            &path,
+            m3u(&[
+                ("Film", "F1"),
+                ("Sport", "S0"),
+                ("Sport", "S1"),
+                ("Sport", "S2"),
+            ]),
+        )
+        .unwrap();
+        // Its second channel, Refresh playlist.
+        ui.answers.push_back(Some((1, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.titles.clear();
+        ui.rows.clear();
+        ui.selected.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+
+        assert_eq!(ui.titles[0], "Sport");
+        assert_eq!(ui.rows[0], ["S0", "S1", "S2"]);
+        assert_eq!(ui.selected[0], 2);
+        assert!(
+            ui.spoken
+                .contains(&"Playlist refreshed. Items: 4.".to_owned())
+        );
+        for actions in &ui.actions {
+            assert!(actions.contains(&"Refresh playlist".to_owned()));
+        }
+
+        std::fs::remove_file(&path).unwrap();
+        ui.answers.push_back(Some((2, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.rows.clear();
+        ui.selected.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.errors.len(), 1);
+        assert_eq!(ui.rows[0], ["S0", "S1", "S2"]);
+        assert_eq!(ui.selected[0], 2);
+    }
+
+    /// A category the playlist no longer has: the categories open instead of
+    /// an empty list.
+    #[test]
+    fn refreshing_a_playlist_without_the_open_category_shows_the_categories() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        ui.answers.push_back(Some((2, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        std::fs::write(&path, m3u(&[("Film", "F1"), ("News", "N1")])).unwrap();
+        ui.answers.push_back(Some((1, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.rows.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.rows[0], ["All categories, 2", "Film, 1", "News, 1"]);
+    }
+
+    /// Refresh playlist on a playlist in the list of IPTV sources stays
+    /// there, and opening the playlist then does not read it once more.
+    #[test]
+    fn refreshing_from_the_sources_stays_there_and_opens_what_was_read() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        ui.answers.push_back(Some((0, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.titles[..2], ["IPTV sources", "IPTV sources"]);
+        assert!(
+            ui.spoken
+                .contains(&"Playlist refreshed. Items: 3.".to_owned())
+        );
+        assert_eq!(ui.rows[2], ["All categories, 3", "News, 1", "Sport, 2"]);
+        // Left and opened again, it is read again.
+        std::fs::write(&path, m3u(&[("News", "N1")])).unwrap();
+        ui.rows.clear();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.rows[1], ["N1"]);
     }
 }
