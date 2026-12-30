@@ -12,6 +12,7 @@ final class DownloadTransportMock: DownloadTransport {
 
     init() { (events, continuation) = AsyncStream.makeStream() }
 
+    func answerLogins(with source: @escaping DownloadLoginSource) {}
     func start(_ request: DownloadRequest) { started.append(request) }
 
     func cancel(_ token: UUID) async -> Data? {

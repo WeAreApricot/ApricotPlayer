@@ -126,7 +126,9 @@ final class QuickPreview {
             if url.isFileURL {
                 try await LocalFile(url: url).withAccess { try await listen(to: AVURLAsset(url: url), of: track, player: player) }
             } else {
-                try await listen(to: AVURLAsset(url: url), of: track, player: player)
+                let asset = AVURLAsset(url: url)
+                player.podcasts.mediaLogin(for: track, at: url)?.attach(to: asset)
+                try await listen(to: asset, of: track, player: player)
             }
         }
     }

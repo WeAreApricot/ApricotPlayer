@@ -3,6 +3,8 @@ import Foundation
 /// Reads the beginning of a stream. The system player follows redirects by
 /// itself, so an address with a login is checked here before it gets it.
 struct StreamProbe: Sendable {
+    private static let mediaLimit = 8192
+
     /// Replace the network in tests.
     var protocols: @Sendable () -> [AnyClass] = { [] }
 
@@ -26,11 +28,14 @@ struct StreamProbe: Sendable {
             let (bytes, response) = try await session.bytes(for: ask, delegate: guardian)
             if guardian.hasRefused { throw StreamError.insecureRedirect }
             guard let http = response as? HTTPURLResponse else { throw StreamError.connection }
+            let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
             var head = Data()
             do {
                 for try await byte in bytes {
                     head.append(byte)
                     if head.count >= limit { break }
+                    // A long list is read whole, but not the media itself.
+                    if head.count == Self.mediaLimit, StreamFormat(contentType: contentType, head: head) != .hls { break }
                 }
             } catch {
                 // A slow stream still answered; what came is enough to decide.
@@ -38,7 +43,7 @@ struct StreamProbe: Sendable {
             }
             return StreamAnswer(
                 url: http.url ?? request.url, status: http.statusCode,
-                contentType: http.value(forHTTPHeaderField: "Content-Type") ?? "", head: head)
+                contentType: contentType, head: head)
         } catch let error as StreamError {
             throw error
         } catch {

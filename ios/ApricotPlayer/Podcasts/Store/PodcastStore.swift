@@ -203,11 +203,19 @@ final class PodcastStore {
     }
 
     /// The header for audio on the same server as a private feed. It must never be saved or logged.
-    func authorization(for track: Track) -> String? {
+    func authorization(for track: Track) -> String? { mediaLogin(for: track)?.authorization }
+
+    /// The answer to the audio server when the system player asks who is listening.
+    func mediaLogin(for track: Track, at url: URL) -> MediaLogin? {
+        guard url.isSecure, url.hasSameOrigin(as: track.requestURL) else { return nil }
+        return mediaLogin(for: track).map { MediaLogin($0, for: url) }
+    }
+
+    func mediaLogin(for track: Track) -> PodcastLogin? {
         guard track.kind == .episode, let id = PodcastEpisode.feedID(of: track.id), let feed = feed(id),
               track.requestURL.scheme?.lowercased() == "https",
               track.requestURL.hasSameOrigin(as: PodcastClient.secureVariant(of: feed.url) ?? feed.url) else { return nil }
-        return login(of: feed)?.authorization
+        return login(of: feed)
     }
 
     private func saveLogin(_ login: PodcastLogin, for feed: inout PodcastFeed) throws {

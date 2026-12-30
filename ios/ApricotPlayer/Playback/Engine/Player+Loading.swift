@@ -55,7 +55,9 @@ extension Player {
         var options = request?.assetOptions ?? [:]
         // Exact timing matters for bookmarks in long local files. Remote media opens without extra reading.
         options[AVURLAssetPreferPreciseDurationAndTimingKey] = url.isFileURL
-        return AVURLAsset(url: url, options: options)
+        let asset = AVURLAsset(url: url, options: options)
+        podcasts.mediaLogin(for: track, at: url)?.attach(to: asset)
+        return asset
     }
 
     func openAsset(_ asset: AVAsset, isLocal: Bool) {
@@ -84,6 +86,7 @@ extension Player {
         generation += 1
         retryTask?.cancel()
         prepareTask?.cancel()
+        watchTask?.cancel()
         stream = nil
         isStreamChecked = false
         detailsTask?.cancel()

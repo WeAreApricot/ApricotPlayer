@@ -106,6 +106,7 @@ final class Player {
     @ObservationIgnored var streams = StreamOpener.shared
     @ObservationIgnored var retryTask: Task<Void, Never>?
     @ObservationIgnored var prepareTask: Task<Void, Never>?
+    @ObservationIgnored var watchTask: Task<Void, Never>?
     @ObservationIgnored var detailsTask: Task<Void, Never>?
     @ObservationIgnored var sleepTask: Task<Void, Never>?
     @ObservationIgnored var silenceTask: Task<Void, Never>?

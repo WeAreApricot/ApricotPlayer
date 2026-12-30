@@ -3,6 +3,18 @@ import Foundation
 /// iOS plays live television as HLS, but lists often name the MPEG-TS address.
 /// Providers offer both under addresses that differ in a known way.
 enum HLSVariant {
+    /// The lists of every quality, sound and subtitle that a main list names.
+    static func lists(in text: String, at address: URL) -> [URL] {
+        guard text.contains("#EXT-X-STREAM-INF") else { return [] }
+        var found: [URL] = []
+        for line in text.split(whereSeparator: \.isNewline).map({ String($0).trimmed }) where !line.isEmpty {
+            let entry = line.hasPrefix("#") ? line.firstMatch(of: /URI="([^"]+)"/).map { String($0.output.1) } : line
+            guard let entry, let url = URL(string: entry, relativeTo: address)?.absoluteURL, !found.contains(url) else { continue }
+            found.append(url)
+        }
+        return found
+    }
+
     static func candidates(for url: URL) -> [URL] {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return [] }
         let path = parts.percentEncodedPath

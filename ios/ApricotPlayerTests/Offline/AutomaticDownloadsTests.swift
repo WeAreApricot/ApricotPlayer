@@ -97,6 +97,21 @@ final class AutomaticDownloadsTests {
         #expect(transport.started.map(\.title) == ["E3", "E2"])
     }
 
+    @Test(arguments: ["https://example.com/1.mp3", "https://example.com/1.m3u8"])
+    func anEpisodeWaitsUntilItsDownloadIsSaved(address: String) throws {
+        let track = Track(title: "E1", url: try #require(URL(string: address)), kind: .episode, id: "podcast:1")
+        let downloads = makeDownloads(announce: { _ in })
+        // A file in place of the folder, so the list cannot be written.
+        let folder = root.appending(path: "Offline")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Data().write(to: folder)
+        #expect(!downloads.startAutomatically(track, wifiOnly: false))
+        #expect(downloads.records.isEmpty)
+        try FileManager.default.removeItem(at: folder)
+        #expect(downloads.startAutomatically(track, wifiOnly: false))
+        #expect(makeDownloads().records.map(\.track.id) == [track.id])
+    }
+
     @Test func onlyTheNewestAutomaticCopiesAreKept() async throws {
         let store = try await storeWaiting(for: 2...3, rule: PodcastDownloadRule(keepsLast: 2))
         var announcements: [String] = []

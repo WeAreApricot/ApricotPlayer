@@ -8,6 +8,8 @@ struct StreamOpener: Sendable {
 
     /// Most servers without HTTPS refuse it at once; a few never answer.
     private static let secureLimit = 4.0
+    private static let maximumLists = 12
+    private static let listLimit = 262_144
 
     var memory = TransportMemory.shared
     var probe = StreamProbe()
@@ -50,18 +52,18 @@ struct StreamOpener: Sendable {
         try check(request)
         if let ready = try ready(request) { return ready }
         if needsGuard(request) {
-            let answer = try await probe.look(at: request, timeout: 12, limit: 8192)
+            let answer = try await probe.look(at: request, timeout: 12, limit: Self.listLimit)
             try Self.check(answer)
             try await checkEntries(of: answer, for: request)
             // The player gets the end of the way, so nobody can redirect it again.
-            request.url = answer.url
-            return request
+            return request.moved(to: answer.url)
         }
         if triesSecure(request), let secure = request.url.secureVariant, memory.connection(to: request.url) == nil {
             let candidate = upgraded(request, to: secure)
             do {
                 let answer = try await probe.look(at: candidate, timeout: Self.secureLimit)
-                if answer.isGood, answer.format != .webPage { return candidate }
+                // A private podcast asks for its login, which only HTTPS may carry.
+                if answer.status == 401 || (answer.isGood && answer.format != .webPage) { return candidate }
             } catch {
                 try Task.checkCancellation()
             }
@@ -137,25 +139,38 @@ struct StreamOpener: Sendable {
     }
 
     /// An HLS list sent over HTTPS may point to HTTP parts with the same login.
-    /// The first list below it names the parts themselves.
-    private func checkEntries(of answer: StreamAnswer, for request: StreamRequest, readsNext: Bool = true) async throws {
+    /// Each quality and sound below it has a list of its own, which names the parts.
+    private func checkEntries(of answer: StreamAnswer, for request: StreamRequest) async throws {
         guard answer.format == .hls else { return }
-        for match in answer.text.matches(of: /(?i)http:\/\/[^\s"]+/) {
+        try Self.checkParts(of: answer)
+        let lists = HLSVariant.lists(in: answer.text, at: answer.url).filter(\.isSecure)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for url in lists.prefix(Self.maximumLists) {
+                let next = request.moved(to: url)
+                group.addTask {
+                    do {
+                        try await Self.checkParts(of: probe.look(at: next, timeout: 12, limit: Self.listLimit))
+                    } catch StreamError.connection {
+                        // The player cannot use a list that does not answer either.
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
+    private static func checkParts(of list: StreamAnswer) throws {
+        for match in list.text.matches(of: /(?i)http:\/\/[^\s"]+/) {
             if let url = URL.web(String(match.output)), url.carriesLogin { throw StreamError.insecureRedirect }
         }
-        guard readsNext, answer.text.contains("#EXT-X-STREAM-INF"),
-              let line = answer.text.split(whereSeparator: \.isNewline).first(where: { !$0.hasPrefix("#") && !String($0).trimmed.isEmpty }),
-              let url = URL(string: String(line).trimmed, relativeTo: answer.url)?.absoluteURL, url.isSecure else { return }
-        var next = request
-        next.url = url
-        try await checkEntries(of: probe.look(at: next, timeout: 12, limit: 8192), for: next, readsNext: false)
     }
 
     private func triesSecure(_ request: StreamRequest) -> Bool {
         request.rule == .open && !request.isChannel
     }
 
-    private func needsGuard(_ request: StreamRequest) -> Bool {
+    /// Whether every address on the way must stay on HTTPS.
+    func needsGuard(_ request: StreamRequest) -> Bool {
         guard request.url.isSecure else { return false }
         if case .login = request.rule { return true }
         return request.rule == .open && request.url.holdsCredentials

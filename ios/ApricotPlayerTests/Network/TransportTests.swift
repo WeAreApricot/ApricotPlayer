@@ -106,9 +106,15 @@ struct TransportTests {
         await #expect(throws: StreamError.insecureRedirect) {
             try await opener.prepare(StreamRequest(url: url("https://mixed.test/live/U/P/1.m3u8"), rule: login, isChannel: true))
         }
+        // Only the second quality has parts over HTTP.
+        await #expect(throws: StreamError.insecureRedirect) {
+            try await opener.prepare(StreamRequest(url: url("https://qualities.test/live/U/P/1.m3u8"), rule: login, isChannel: true))
+        }
         #expect(TransportURLProtocol.requests(to: "stream.test").isEmpty)
-        let opened = try await opener.prepare(StreamRequest(url: url("https://move-final.test/live/U/P/1.m3u8"), rule: login, isChannel: true))
+        let portal = StreamRequest(url: try url("https://move-final.test/live/U/P/1.m3u8"), rule: login, cookie: "mac=FAKE", isChannel: true)
+        let opened = try await opener.prepare(portal)
         #expect(opened.url.absoluteString == "https://final.test/live/U/P/1.m3u8")
+        #expect(opened.cookie == nil)
         await #expect(throws: StreamError.insecure) {
             try await opener.prepare(StreamRequest(url: url("http://tv.test/live/U/P/1.m3u8"), rule: .login(allowsHTTP: false), isChannel: true))
         }

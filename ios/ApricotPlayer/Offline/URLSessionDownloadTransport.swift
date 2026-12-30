@@ -34,6 +34,8 @@ final class URLSessionDownloadTransport: DownloadTransport {
         return configuration
     }
 
+    func answerLogins(with source: @escaping DownloadLoginSource) { delegate.answerLogins(with: source) }
+
     func start(_ request: DownloadRequest) {
         switch request.medium {
         case .file:

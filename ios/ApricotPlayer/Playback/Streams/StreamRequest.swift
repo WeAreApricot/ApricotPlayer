@@ -16,6 +16,14 @@ struct StreamRequest: Equatable, Sendable {
 }
 
 extension StreamRequest {
+    /// The same request elsewhere. The identity of a portal stays with its server.
+    func moved(to url: URL) -> StreamRequest {
+        var next = self
+        next.url = url
+        if !url.hasSameOrigin(as: self.url) { next.cookie = nil }
+        return next
+    }
+
     @MainActor
     init(_ track: Track) throws {
         if IPTVResolver.handles(track) {

@@ -28,6 +28,9 @@ final class TransportURLProtocol: URLProtocol {
         switch url.pathExtension {
         case "m3u8" where host.hasPrefix("mixed"):
             answer("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\nhttp://\(host)/part.ts?token=X\n")
+        case "m3u8" where host.hasPrefix("qualities") && url.lastPathComponent == "1.m3u8":
+            answer("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"a\",URI=\"sound.m3u8\"\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhttps://mixed-\(host)/high.m3u8\n")
         case "m3u8" where !host.contains("nohls"):
             answer("application/vnd.apple.mpegurl", "#EXTM3U\n#EXT-X-TARGETDURATION:6\npart.ts\n")
         case "m3u8": answer("text/html", "", status: 404)

@@ -191,8 +191,24 @@ final class PodcastStoreTests {
         foreign.mediaURL = URL(string: "https://elsewhere.example/1.mp3")
         let elsewhere = try #require(feed.track(for: foreign))
         #expect(restarted.authorization(for: elsewhere) == nil)
+        #expect(restarted.mediaLogin(for: own, at: try #require(URL(string: "https://elsewhere.example/1.mp3"))) == nil)
         restarted.unsubscribe(feed.id)
         #expect(try secrets.read(PodcastLogin.secretKey(feed.id)) == nil)
+    }
+
+    @Test func onlyThePodcastServerGetsTheLoginAndOnlyOnce() throws {
+        let login = PodcastLogin(user: "ana", password: "skrito")
+        func answer(_ host: String, port: Int = 443, scheme: String = "https", failures: Int = 0) -> URLCredential? {
+            login.credential(
+                for: URLProtectionSpace(host: host, port: port, protocol: scheme, realm: "x", authenticationMethod: NSURLAuthenticationMethodHTTPBasic),
+                origin: url, failures: failures
+            )
+        }
+        #expect(answer("example.com")?.password == "skrito")
+        #expect(answer("cdn.example.com") == nil)
+        #expect(answer("example.com", port: 8443) == nil)
+        #expect(answer("example.com", port: 80, scheme: "http") == nil)
+        #expect(answer("example.com", failures: 1) == nil)
     }
 
     @Test func olderEpisodesAreMarkedWithoutTheChosenOne() async throws {
