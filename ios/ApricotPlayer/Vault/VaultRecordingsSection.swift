@@ -11,7 +11,7 @@ struct VaultRecordingsSection: View {
     var body: some View {
         let tracks = model.tracks(of: saved)
         Section {
-            if tracks.count == 1, let track = tracks.first {
+            if tracks.count == 1, let track = tracks.first, saved.title.category == .movies || saved.recordings.first?.member == "" {
                 TrackRow(track: track, playbackButton: true)
             } else {
                 VaultTrackRows(tracks: tracks)
@@ -27,7 +27,6 @@ struct VaultRecordingsSection: View {
             Button("Izbriši z naprave", systemImage: "trash", role: .destructive) {
                 isConfirmingDelete = true
             }
-            .disabled(isPlaying(tracks))
             .confirmationDialog("Izbrišem prenesene posnetke?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Izbriši", role: .destructive, action: delete)
             } message: {
@@ -36,18 +35,15 @@ struct VaultRecordingsSection: View {
         } footer: {
             if let deleteError {
                 Text(deleteError)
-            } else if isPlaying(tracks) {
-                Text("Naslova med predvajanjem ni mogoče izbrisati.")
             }
         }
     }
 
-    private func isPlaying(_ tracks: [Track]) -> Bool {
-        tracks.contains { $0.id == player.current?.id }
-    }
-
     private func delete() {
         do {
+            let ids = Set(model.tracks(of: saved).map(\.id))
+            if let current = player.current, ids.contains(current.id) { player.pause() }
+            player.removeEntries(Set(player.queue.entries.filter { ids.contains($0.track.id) }.map(\.id)))
             try model.delete(saved.title)
         } catch {
             deleteError = error.localizedDescription

@@ -22,7 +22,7 @@ struct DesktopRemoteView: View {
                 }
                 Section {
                     LabeledContent("Računalnik", value: remote.address.debugDescription)
-                    Button("Prekini povezavo") { session.remote = nil }
+                    Button("Prekini povezavo") { session.disconnect() }
                 }
             } else {
                 Section {
@@ -33,6 +33,7 @@ struct DesktopRemoteView: View {
                         send(.ping, to: remote)
                     }
                     .disabled(code.isEmpty)
+                    Link("ApricotRemote.ps1", destination: URL(string: "https://github.com/WeAreApricot/ApricotPlayer/blob/beta/ios/README.md#daljinski-upravljalnik-za-windows")!)
                 } footer: {
                     Text("V istem omrežju Wi-Fi v Windows zaženi ApricotRemote.ps1 in sem prilepi kodo.")
                 }
@@ -43,6 +44,10 @@ struct DesktopRemoteView: View {
         .navigationTitle("Daljinski upravljalnik")
         .alert("Povezava ni uspela. Poskusi znova.", isPresented: $failed) {}
         .onDisappear { work?.cancel() }
+        .onChange(of: session.generation) {
+            work?.cancel()
+            code = ""
+        }
     }
 
     private func control(_ title: LocalizedStringResource, _ symbol: String, _ command: DesktopRemote.Command,
@@ -54,10 +59,11 @@ struct DesktopRemoteView: View {
     private func send(_ command: DesktopRemote.Command, to remote: DesktopRemote) {
         guard !sending else { return }
         sending = true
+        let generation = session.generation
         work = Task {
             defer { sending = false }
             let success = await remote.send(command, step: player.preferences.sliderStep)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session.generation == generation else { return }
             if !success { failed = true; return }
             if command == .ping {
                 code = ""
@@ -69,7 +75,13 @@ struct DesktopRemoteView: View {
     }
 }
 
-@MainActor @Observable private final class RemoteSession {
+@MainActor @Observable final class RemoteSession {
     static let shared = RemoteSession()
     var remote: DesktopRemote?
+    private(set) var generation = UUID()
+
+    func disconnect() {
+        remote = nil
+        generation = UUID()
+    }
 }

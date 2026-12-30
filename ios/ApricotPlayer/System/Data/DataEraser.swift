@@ -15,6 +15,7 @@ struct DataEraser {
             do { try work() } catch { problems.append(ErrorLog.code(of: error)) }
         }
 
+        RemoteSession.shared.disconnect()
         ExportCenter.shared.cancel()
         session.player.stop()
         session.player.clearQueue()

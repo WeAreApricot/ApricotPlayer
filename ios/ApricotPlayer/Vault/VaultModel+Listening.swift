@@ -41,6 +41,7 @@ extension VaultModel {
         } catch is VaultClient.SingleRecording {
             cache.forgetPackage(title.id)
             episodes[title.id] = .single
+            if known == nil { announce(String(localized: "Število naloženih epizod: \(1)")) }
         } catch {
             // The earlier list stays when a newer one does not come.
             guard known == nil else { return }

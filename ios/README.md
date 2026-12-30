@@ -25,7 +25,7 @@ V Xcodu izberi shemo ApricotPlayer in simulator iPhona. Za preizkus na telefonu 
 
 ## Daljinski upravljalnik za Windows
 
-1. Na računalniku z odprtim ApricotPlayerjem v zasebnem domačem omrežju zaženi [ApricotRemote.ps1](../rust/scripts/ApricotRemote.ps1) v Windows PowerShellu. Požarni zid naj dovoli promet UDP na vratih 48631 samo v zasebnem omrežju. Če imaš več omrežnih kartic, uporabi parameter `-Address` z lokalnim naslovom IPv4.
+1. Na računalniku z odprtim ApricotPlayerjem v zasebnem domačem omrežju zaženi [ApricotRemote.ps1](../rust/scripts/ApricotRemote.ps1) v Windows PowerShellu. Če sistem blokira preneseno datoteko, najprej preveri njeno vsebino in izvor. Upoštevaj pravilnik računalnika za izvajanje skript. Požarni zid naj dovoli promet UDP na vratih 48631 samo v zasebnem omrežju. Če imaš več omrežnih kartic, uporabi parameter `-Address` z lokalnim naslovom IPv4.
 2. V iPhonu na istem omrežju odpri Knjižnica → Daljinski upravljalnik. Celotno kodo iz konzole prenesi zasebno, jo prilepi v polje in izberi Poveži. Dovoli dostop do lokalnega omrežja. Čas na obeh napravah mora biti usklajen.
 3. Na računalniku začni predvajanje. Na telefonu lahko nadaljuješ, ustaviš za premor, zamenjaš posnetek in skočiš po nastavljenem koraku drsnika. Potrditev pomeni, da je okno sprejelo ukaz. Trenutni naslov in čas se ne prenašata.
 4. Zapri okno skripte, ko končaš. Ob novem zagonu dobiš novo kodo. Prekini povezavo na telefonu jo odstrani iz pomnilnika. Ukazi so overjeni, njihova vsebina pa je v omrežju vidna.

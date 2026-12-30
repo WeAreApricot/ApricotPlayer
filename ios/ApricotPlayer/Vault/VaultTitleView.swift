@@ -35,10 +35,15 @@ struct VaultTitleView: View {
             opened = true
             await model.prepare()
             guard !Task.isCancelled else { return }
+            model.updateCount()
             if let saved = model.savedTitle(for: title) {
-                if let first = model.tracks(of: saved).first { player.play(first) }
-            } else if model.email != nil {
-                player.play(VaultPart(number: title.id).track(name: title.name, title: title))
+                let tracks = model.tracks(of: saved)
+                if tracks.contains(where: { $0.id == player.current?.id }) { player.resume() }
+                else { player.playAll(tracks) }
+            } else if model.email != nil, model.jobs[title.id] == nil {
+                let part = VaultPart(number: title.id)
+                guard model.opensEpisodesByItself || player.current?.id == part.trackID || model.cache.recording(part) != nil else { return }
+                player.play(part.track(name: title.name, title: title))
             }
         }
         .task(id: Opening(email: model.email, isActive: scenePhase == .active)) {

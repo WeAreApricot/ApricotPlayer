@@ -73,6 +73,10 @@ struct PodcastFeedView: View {
                 .disabled(subscription == nil)
             }
         }
+        .onChange(of: store.libraryGeneration) { removedFeed = nil }
+        .onChange(of: store.feed(feedID) != nil) { _, subscribed in
+            if subscribed { removedFeed = nil }
+        }
         .modifier(PodcastNavigation(route: $route, focus: $focus, origin: origin, order: contexts.map(\.id), store: store))
         .sheet(isPresented: $isEditing) {
             if let feed { PodcastFeedSettingsView(feed: feed, store: store) }
@@ -103,10 +107,11 @@ struct PodcastFeedView: View {
         let started = filter == .inProgress ? Set(library.positions.filter { $0.value > 0 }.keys) : []
         let episodes = filter.apply(to: feed.episodes, downloaded: downloaded, started: started, query: query,
                                     kept: kept.ids(for: ShownKey(filter: filter, query: query)))
+        let subscribed = store.feed(feedID) != nil
         return feed.order.apply(to: episodes)
             .map {
                 var context = PodcastEpisodeContext($0, feed: feed)
-                context.isSubscribed = removedFeed == nil || store.feed(feedID) != nil
+                context.isSubscribed = subscribed
                 return context
             }
     }

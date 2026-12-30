@@ -13,7 +13,7 @@ struct BackupSettings: Codable, Equatable, Sendable {
     private enum Kind { case flag, number, text, group }
 
     private static let known: [String: Kind] = [
-        "pinned": .text, "saveHistory": .flag, "files.order": .text, Announcer.shortKey: .flag,
+        "pinned": .text, HomeSection.orderKey: .text, "saveHistory": .flag, "files.order": .text, Announcer.shortKey: .flag,
         "playback.preferences": .group, "playback.sound": .group, "playback.quickPositions": .group,
         "tools.subtitleSpeechRate": .number, "preview.seconds": .number, "lyrics.readsLines": .flag,
         "downloads.automaticLimit": .number, "notices.downloads": .flag, "later.removesFinished": .flag,
