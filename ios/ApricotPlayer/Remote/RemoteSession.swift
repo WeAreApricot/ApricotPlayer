@@ -149,17 +149,16 @@ final class RemoteSession {
 
     /// The computer that opens a packet sealed with this code. Others on the network do not answer.
     private func connect(key: SymmetricKey, address: String, run: UUID) async -> Found? {
-        let fixed = [known, RemoteFinder.endpoint(address)].compactMap(\.self)
-        for endpoint in fixed {
+        let typed = RemoteFinder.endpoint(address)
+        for endpoint in [known, typed == known ? nil : typed].compactMap(\.self) {
             if let found = await reach(endpoint, key: key) { return found }
         }
         guard isCurrent(run) else { return nil }
-        // After a short interruption the endpoint above answers again and the screen stays as it was.
+        // After a short interruption an endpoint above answers again and the screen stays as it was.
         if phase == .connected {
             pending = []
             phase = .searching
         }
-        var tried = Set(fixed)
         var isDenied = false
         for await finding in RemoteFinder.search(for: .seconds(12)) {
             guard isCurrent(run) else { return nil }
@@ -168,8 +167,7 @@ final class RemoteSession {
                 isDenied = true
                 phase = .denied
             case .computers(let endpoints):
-                for endpoint in endpoints.subtracting(tried) {
-                    tried.insert(endpoint)
+                for endpoint in endpoints {
                     if let found = await reach(endpoint, key: key) { return found }
                 }
             }

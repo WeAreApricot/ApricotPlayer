@@ -40,7 +40,7 @@ struct DesktopRemoteTests {
     }
 
     /// The screen starts a new run before the old one ends, for example when the app returns.
-    @MainActor @Test func endedRunLeavesTheNewConnectionAlone() async throws {
+    @MainActor @Test(.timeLimit(.minutes(1))) func endedRunLeavesTheNewConnectionAlone() async throws {
         let code = try #require(RemoteCode("ABCD-EFGH-JKMN"))
         let computer = try FakeComputer(key: try #require(code.key()))
         guard case .hostPort(_, let port) = try await computer.start() else { return }
@@ -49,7 +49,8 @@ struct DesktopRemoteTests {
         let old = Task { await session.follow() }
         while session.phase != .connected { try await Task.sleep(for: .milliseconds(20)) }
         let new = Task { await session.follow() }
-        await Task.yield()
+        // The new run has its connection once the computer answered it a second time.
+        while computer.connections.withLock({ $0.count < 2 || $0[1] < 2 }) { try await Task.sleep(for: .milliseconds(20)) }
         old.cancel()
         await old.value
         await session.send(.pause)
@@ -72,6 +73,8 @@ struct DesktopRemoteTests {
 private final class FakeComputer: Sendable {
     let stamp = Mutex("old")
     let ran = Mutex<[String]>([])
+    /// Answers sent to each connection, in the order they were opened.
+    let connections = Mutex<[Int]>([])
     private let lost = Mutex(false)
     private let listener: NWListener
     private let key: SymmetricKey
@@ -84,7 +87,8 @@ private final class FakeComputer: Sendable {
     func start() async throws -> NWEndpoint {
         listener.newConnectionHandler = { [self] connection in
             connection.start(queue: .global())
-            receive(connection)
+            let number = connections.withLock { $0.append(0); return $0.count - 1 }
+            receive(connection, number)
         }
         let (ports, sink) = AsyncStream<NWEndpoint.Port>.makeStream()
         listener.stateUpdateHandler = { [listener] state in
@@ -97,10 +101,13 @@ private final class FakeComputer: Sendable {
 
     func stop() { listener.cancel() }
 
-    private func receive(_ connection: NWConnection) {
+    private func receive(_ connection: NWConnection, _ number: Int) {
         connection.receiveMessage { [self] data, _, _, error in
-            if let data, let answer = answer(data) { connection.send(content: answer, completion: .idempotent) }
-            if error == nil { receive(connection) }
+            if let data, let answer = answer(data) {
+                connection.send(content: answer, completion: .idempotent)
+                connections.withLock { $0[number] += 1 }
+            }
+            if error == nil { receive(connection, number) }
         }
     }
 

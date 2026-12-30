@@ -1422,6 +1422,7 @@ impl Shell {
 
     /// Closes the player when the application quits, saving its position.
     pub fn shutdown(&mut self, ui: &mut dyn ShellUi) {
+        self.integrations.phone = crate::integrations::PhoneRemoteControl::default();
         if self.windows_import_committed {
             return;
         }

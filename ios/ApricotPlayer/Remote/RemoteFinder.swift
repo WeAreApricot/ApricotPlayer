@@ -9,8 +9,9 @@ enum RemoteFinder {
         case denied
     }
 
+    /// Reports the computers again every two seconds, because one that did not answer yet may be about to.
     static func search(for time: Duration) -> AsyncStream<Finding> {
-        AsyncStream { stream in
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { stream in
             let browser = NWBrowser(for: .bonjour(type: "_apricot-remote._udp", domain: nil), using: .udp)
             browser.browseResultsChangedHandler = { results, _ in
                 stream.yield(.computers(Set(results.map(\.endpoint))))
@@ -20,7 +21,12 @@ enum RemoteFinder {
                 if case .waiting(.dns(-65570)) = state { stream.yield(.denied) }
             }
             let deadline = Task {
-                try? await Task.sleep(for: time)
+                let end = ContinuousClock.now + time
+                while ContinuousClock.now < end, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(2))
+                    let found = Set(browser.browseResults.map(\.endpoint))
+                    if !found.isEmpty { stream.yield(.computers(found)) }
+                }
                 stream.finish()
             }
             stream.onTermination = { _ in

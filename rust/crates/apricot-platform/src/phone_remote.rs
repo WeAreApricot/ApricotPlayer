@@ -132,8 +132,10 @@ impl PhoneRemote {
                     let mut session = Session::new(&derive_key(&code), &name);
                     let service = advertise.then(|| advertise_service(&name, port)).flatten();
                     listen(&socket, &state, &mut session, &playing, &stop, &events);
-                    if let Some(service) = service {
-                        let _ = service.shutdown();
+                    // Waits a moment for the goodbye, so the phone does not
+                    // look for a computer that has just left.
+                    if let Some(ended) = service.and_then(|service| service.shutdown().ok()) {
+                        let _ = ended.recv_timeout(Duration::from_millis(500));
                     }
                 }
             })?;
@@ -245,7 +247,9 @@ fn listen(
             }
             // A computer on cable and Wi-Fi has two addresses. The phone only
             // takes an answer from the one it asked.
-            send_from(socket, state, &answer, received.dst_ip, received.addr);
+            if send_from(socket, state, &answer, received.dst_ip, received.addr).is_err() {
+                let _ = socket.send_to(&answer, received.addr);
+            }
         }
     }
 }
@@ -257,8 +261,8 @@ fn send_from(
     contents: &[u8],
     src_ip: Option<IpAddr>,
     destination: SocketAddr,
-) {
-    let _ = state.send(
+) -> io::Result<()> {
+    state.try_send(
         socket.into(),
         &quinn_udp::Transmit {
             destination,
@@ -267,7 +271,7 @@ fn send_from(
             segment_size: None,
             src_ip,
         },
-    );
+    )
 }
 
 /// `quinn_udp` names the source in a way macOS ignores.
@@ -278,14 +282,14 @@ fn send_from(
     contents: &[u8],
     src_ip: Option<IpAddr>,
     destination: SocketAddr,
-) {
+) -> io::Result<()> {
     use nix::{
         libc::{in_addr, in_pktinfo},
         sys::socket::{ControlMessage, MsgFlags, SockaddrIn, sendmsg},
     };
     use std::os::fd::AsRawFd;
     let (Some(IpAddr::V4(source)), SocketAddr::V4(destination)) = (src_ip, destination) else {
-        return;
+        return Err(io::ErrorKind::InvalidInput.into());
     };
     let source = in_addr {
         s_addr: u32::from_ne_bytes(source.octets()),
@@ -295,13 +299,14 @@ fn send_from(
         ipi_spec_dst: source,
         ipi_addr: source,
     };
-    let _ = sendmsg(
+    sendmsg(
         socket.as_raw_fd(),
         &[io::IoSlice::new(contents)],
         &[ControlMessage::Ipv4PacketInfo(&source)],
         MsgFlags::empty(),
         Some(&SockaddrIn::from(destination)),
-    );
+    )?;
+    Ok(())
 }
 
 /// Bonjour, so the phone needs no address. Without it the typed address
@@ -658,20 +663,21 @@ mod tests {
 
     #[test]
     fn the_answer_comes_from_the_address_that_was_asked() {
-        // Every address of 127.0.0.0/8 is this computer on Windows. A Mac has
-        // only one, so its network address stands in for the second.
-        let asked = if cfg!(windows) {
-            Ipv4Addr::new(127, 0, 0, 2)
-        } else if let Some(address) = local_address() {
-            address
-        } else {
+        let Some(asked) = local_address() else {
             return;
         };
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
         let port = socket.local_addr().unwrap().port();
         let remote = PhoneRemote::serve("ABCD", socket, false, |_| {}).unwrap();
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&derive_key("ABCD")));
-        let phone = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        // macOS would answer a loopback address from the loopback address.
+        // Windows does not let that one reach the network address at all.
+        let phone = UdpSocket::bind(if cfg!(windows) {
+            (asked, 0)
+        } else {
+            (Ipv4Addr::LOCALHOST, 0)
+        })
+        .unwrap();
         phone
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
