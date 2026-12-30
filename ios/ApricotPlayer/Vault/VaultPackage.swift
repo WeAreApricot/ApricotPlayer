@@ -5,12 +5,14 @@ struct VaultPackage: Codable, Equatable, Sendable {
     let number: VaultTitle.ID
     /// The length of the remote file. Another one means that AudioVault changed the package.
     let length: Int64
+    /// What the server calls this state of the file.
+    let version: String?
     /// Only files that iPhone can play, in the order for listening.
     let entries: [VaultArchiveEntry]
     /// Files in a format that iPhone cannot play.
     let skipped: Int
 
-    init(number: VaultTitle.ID, length: Int64, entries: [VaultArchiveEntry]) throws {
+    init(number: VaultTitle.ID, length: Int64, version: String? = nil, entries: [VaultArchiveEntry]) throws {
         try VaultArchiveEntry.validate(entries)
         let (playable, skipped) = try Self.audio(in: entries)
         for entry in playable {
@@ -20,6 +22,7 @@ struct VaultPackage: Codable, Equatable, Sendable {
         }
         self.number = number
         self.length = length
+        self.version = version
         self.entries = playable
         self.skipped = skipped
     }

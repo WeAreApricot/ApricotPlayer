@@ -51,7 +51,7 @@ struct VaultURLSessionTransport: VaultTransport {
             return (file, response)
         } catch {
             if let failure = observer.failure { throw failure }
-            if let data = (error as? URLError)?.downloadTaskResumeData { throw VaultInterruption(resumeData: data, reason: error) }
+            if let data = (error as? URLError)?.downloadTaskResumeData { throw VaultInterruption(resumeData: data, reason: error, hasAnswer: observer.hasAnswer) }
             throw error
         }
     }

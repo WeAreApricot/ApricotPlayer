@@ -78,7 +78,9 @@ enum VaultError: LocalizedError, Equatable, Sendable {
     static func neverArrived(_ error: any Error) -> Bool {
         let codes: Set<URLError.Code> = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
                                          .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost]
-        return (error as? URLError).map { codes.contains($0.code) } ?? false
+        guard let error = error as? URLError, codes.contains(error.code) else { return false }
+        // A redirect means that AudioVault itself has already answered.
+        return error.failingURL.map(VaultAddress.isTrusted) ?? true
     }
 
     static func from(_ error: any Error) -> VaultError {

@@ -26,7 +26,9 @@ struct VaultFiles: Sendable {
 
     func tracks(of saved: VaultSavedTitle) -> [Track] {
         saved.recordings.map { recording in
-            VaultPart(number: saved.id, member: recording.member.isEmpty ? nil : recording.member).track(
+            // A film has the same identity as its stream, also when it came in a package.
+            let isFilm = saved.title.category == .movies && saved.recordings.count == 1
+            return VaultPart(number: saved.id, member: isFilm || recording.member.isEmpty ? nil : recording.member).track(
                 name: recording.name, title: saved.title, group: recording.group,
                 url: folder(for: saved.id).appending(path: recording.file)
             )

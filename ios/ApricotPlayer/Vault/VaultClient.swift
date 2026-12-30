@@ -57,6 +57,7 @@ actor VaultClient {
         await transport.reset()
         let form = try await page(VaultAddress.login)
         guard form.token.isEmpty == false, form.hasPasswordField else { throw VaultError.loginPage }
+        guard version == accountVersion else { throw VaultError.loginRequired }
 
         var request = URLRequest(url: VaultAddress.login)
         request.httpMethod = "POST"
@@ -119,7 +120,12 @@ actor VaultClient {
     private func signInAgain() async throws {
         if let login { return try await login.value }
         guard let credentials else { throw VaultError.loginRequired }
-        let task = Task { try await signIn(credentials) }
+        let version = accountVersion
+        let task = Task {
+            // The account can change before the task begins.
+            guard version == accountVersion else { throw VaultError.loginRequired }
+            try await signIn(credentials)
+        }
         login = task
         defer { login = nil }
         try await task.value
@@ -131,13 +137,17 @@ actor VaultClient {
         meter: VaultMeter,
         progress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> Payload {
-        try await meter(.sending)
+        let id = try await begin(meter)
         let file: URL
         let response: HTTPURLResponse
         do {
             (file, response) = try await transport.download(for: URLRequest(url: title.downloadURL), resuming: resuming, progress: progress)
+        } catch let error as VaultInterruption {
+            // A transfer that broke in the middle still counts.
+            if error.hasAnswer == false { await giveBack(id, after: error.reason, to: meter) }
+            throw error
         } catch let error as URLError {
-            await giveBack(after: error, to: meter)
+            await giveBack(id, after: error, to: meter)
             guard resuming != nil, VaultError.isCancellation(error) == false else { throw error }
             // Without a connection the earlier part is still good. Any other error means that it is gone.
             guard VaultError.from(error) == .offline, let resuming else { throw VaultError.cannotResume }
@@ -147,7 +157,7 @@ actor VaultClient {
             try checkMedia(response)
         } catch {
             try? FileManager.default.removeItem(at: file)
-            await giveBack(after: error, to: meter)
+            await giveBack(id, after: error, to: meter)
             throw error
         }
         return Payload(file: file, suggestedName: response.suggestedFilename, contentType: response.mimeType)
@@ -171,20 +181,28 @@ actor VaultClient {
         _ number: VaultTitle.ID, _ range: VaultByteRange, isShort: Bool = false, meter: VaultMeter = { _ in }
     ) async throws -> VaultOpening {
         try await signedIn {
-            try await meter(.sending)
+            let id = try await begin(meter)
             do {
                 return try await requestPart(of: VaultAddress.download(number), range, isShort: isShort)
             } catch {
-                await giveBack(after: error, to: meter)
+                await giveBack(id, after: error, to: meter)
                 throw error
             }
         }
     }
 
     /// A request that never left the phone, or ended at the login page, is not a download.
-    private func giveBack(after error: any Error, to meter: VaultMeter) async {
+    private func giveBack(_ id: UUID, after error: any Error, to meter: VaultMeter) async {
         guard VaultError.neverArrived(error) || error as? VaultError == .loginRequired else { return }
-        try? await meter(.returned)
+        try? await meter(.returned(id))
+    }
+
+    /// The listener may have chosen something else during the sign-in.
+    private func begin(_ meter: VaultMeter) async throws -> UUID {
+        try Task.checkCancellation()
+        let id = UUID()
+        try await meter(.sending(id))
+        return id
     }
 
     private func requestPart(of url: URL, _ range: VaultByteRange, isShort: Bool) async throws -> VaultOpening {
@@ -195,7 +213,7 @@ actor VaultClient {
         let (chunks, response) = try await transport.stream(for: request, isShort: isShort)
         try checkMedia(response)
         var opening = VaultOpening(
-            version: response.value(forHTTPHeaderField: "Last-Modified") ?? response.value(forHTTPHeaderField: "ETag"),
+            version: response.value(forHTTPHeaderField: "ETag") ?? response.value(forHTTPHeaderField: "Last-Modified"),
             suggestedName: response.suggestedFilename, contentType: response.mimeType, chunks: chunks
         )
         if response.statusCode == 206 {
@@ -228,13 +246,13 @@ actor VaultClient {
                     guard start + Int64(count) <= Int64(window.data.count) else { throw VaultError.damagedPackage }
                     return window.data.subdata(in: Int(start)..<(Int(start) + count))
                 }
-                return try VaultPackage(number: number, length: length, entries: entries)
+                return try VaultPackage(number: number, length: length, version: tail.version, entries: entries)
             } catch let missing as VaultArchive.Missing {
                 guard length - missing.start <= VaultLimits.packageList else { throw VaultError.damagedPackage }
                 let before = try await part(number, .from(missing.start, through: window.start - 1), meter: meter)
-                guard before.start == missing.start, before.total == length,
+                guard before.start == missing.start, before.total == length, before.version == tail.version,
                       Int64(before.data.count) == window.start - missing.start else { throw VaultError.invalidPage }
-                window = (before.start, length, before.data + window.data)
+                window = (before.start, length, tail.version, before.data + window.data)
             }
         }
         throw VaultError.damagedPackage
@@ -242,7 +260,7 @@ actor VaultClient {
 
     private func part(
         _ number: VaultTitle.ID, _ range: VaultByteRange, meter: VaultMeter
-    ) async throws -> (start: Int64, total: Int64, data: Data) {
+    ) async throws -> (start: Int64, total: Int64, version: String?, data: Data) {
         let opening = try await open(number, range, isShort: true, meter: meter)
         // Without support for ranges the whole package would arrive.
         guard opening.acceptsRanges, let total = opening.total else { throw VaultError.cannotStream }
@@ -252,7 +270,7 @@ actor VaultClient {
             guard data.count <= VaultLimits.packageList else { throw VaultError.invalidPage }
         }
         try Task.checkCancellation()
-        return (opening.start, total, data)
+        return (opening.start, total, opening.version, data)
     }
 
     // MARK: Pages

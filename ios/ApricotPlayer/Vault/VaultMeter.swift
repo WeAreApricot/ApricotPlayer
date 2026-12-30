@@ -5,7 +5,7 @@ typealias VaultMeter = @Sendable (VaultMeterEvent) async throws -> Void
 
 enum VaultMeterEvent: Sendable {
     /// Before a request. Throwing stops it.
-    case sending
+    case sending(UUID)
     /// The request never reached a file, so it does not count.
-    case returned
+    case returned(UUID)
 }

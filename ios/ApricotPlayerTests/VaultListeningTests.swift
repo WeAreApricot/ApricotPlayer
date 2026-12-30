@@ -78,16 +78,27 @@ struct VaultListeningTests {
         let count = transport.requests(to: "/download/101")
         try await Task.sleep(for: .seconds(2))
         player.stop()
-        try await fixture.wait("kept pieces") { hasPartial }
         player.play(movie, at: 3005)
         try await fixture.wait("sound again") { player.phase == .ready && player.elapsed > 3005.3 }
         // The end may still be missing, but the listener does not wait for it.
         #expect(transport.requests(to: "/download/101") <= count + 1)
     }
 
-    private var hasPartial: Bool {
-        let files = FileManager.default.enumerator(at: model.cache.root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
-        return files.contains { $0.lastPathComponent.hasSuffix(".part.json") }
+    @Test func opensEpisodesAfterPasswordIsCorrected() async throws {
+        defer { fixture.close() }
+        transport.reply("POST", "/login", .init(url: "https://direct.audiovault.net/login"))
+        transport.reply("GET", "/download/7", .init(type: "application/zip", body: VaultTestArchive(files: ["1.mp3": "one"]).data()))
+        await model.prepare()
+        await model.showEpisodes(of: VaultSample.show)
+        #expect(model.episodes["7"] == .failed(.loginFailed))
+        #expect(model.email == nil)
+        transport.acceptLogin()
+        try await model.signIn(email: "a@example.com", password: "right", remember: false)
+        await model.showEpisodes(of: VaultSample.show)
+        guard case .ready = model.episodes["7"] else {
+            Issue.record("The old error stays")
+            return
+        }
     }
 
     @Test(.timeLimit(.minutes(1)))

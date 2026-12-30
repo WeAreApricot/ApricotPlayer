@@ -32,6 +32,10 @@ final class VaultModel {
     private(set) var jobs: [VaultTitle.ID: VaultJob] = [:]
     private(set) var recentDownloads = 0
     var episodes: [VaultTitle.ID: VaultEpisodes] = [:]
+    @ObservationIgnored private var requestStarts: [UUID: Date] = [:]
+    /// When an old list was last replaced or could not be.
+    @ObservationIgnored var episodeUpdates: [VaultTitle.ID: Date] = [:]
+    @ObservationIgnored var spools: [VaultPart: WeakSpool] = [:]
     @ObservationIgnored var episodeTasks: [VaultTitle.ID: Task<Void, Never>] = [:]
 
     @ObservationIgnored private var queue: [VaultTitle] = []
@@ -178,6 +182,8 @@ final class VaultModel {
             if VaultError.isCancellation(error) { throw CancellationError() }
             throw VaultError.from(error)
         }
+        // Lists that only waited for the right password open again.
+        for (id, state) in episodes where state == .failed(.loginFailed) || state == .failed(.loginRequired) { episodes[id] = nil }
         self.email = credentials.email
         isSignedOut = false
         // The session already works, so a Keychain failure only affects the next launch.
@@ -346,8 +352,8 @@ final class VaultModel {
     func meter(_ event: VaultMeterEvent) throws {
         defer { recentDownloads = ledger.count() }
         switch event {
-        case .sending: try ledger.record()
-        case .returned: ledger.giveBack()
+        case .sending(let id): requestStarts[id] = try ledger.record()
+        case .returned(let id): if let start = requestStarts.removeValue(forKey: id) { ledger.giveBack(start) }
         }
         ledger.save(to: defaults)
     }

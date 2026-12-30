@@ -33,6 +33,7 @@ final class VaultFakeTransport: VaultTransport {
         var ignoresRange = false
         /// The pause after each piece of a stream.
         var pause = Duration.zero
+        var version: String?
     }
 
     private struct State {
@@ -87,6 +88,7 @@ final class VaultFakeTransport: VaultTransport {
             status = start == 0 && end == reply.body.count - 1 ? 200 : 206
             if status == 200 { headers["Content-Range"] = nil }
             headers["Accept-Ranges"] = "bytes"
+            headers["Last-Modified"] = reply.version
         }
         if let url = whole.url, let part = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) { response = part }
         let sent = reply.breaksAfter.map { body.prefix($0) } ?? body

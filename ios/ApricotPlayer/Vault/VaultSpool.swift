@@ -33,7 +33,7 @@ actor VaultSpool {
 
     nonisolated let file: URL
     private let entry: VaultArchiveEntry?
-    private let packageLength: Int64?
+    private let package: (length: Int64, version: String?)?
     private let open: Open
     private let completed: @Sendable (URL, Info) -> Void
     private let interrupted: @Sendable (URL, Partial) -> Void
@@ -56,6 +56,9 @@ actor VaultSpool {
     private var transferID = 0
     private var attempts = 0
     private var reconnects = 0
+    private static let maximumReconnects = 8
+    /// About three seconds of transfer, which is less than another request costs.
+    private static let longRun: Int64 = 20_000_000
     /// Another file has the same address now.
     private var isStale = false
     private var isComplete = false
@@ -70,13 +73,13 @@ actor VaultSpool {
     /// - Parameter entry: A file inside a package of the given length. Without it the whole remote file is the recording.
     /// - Parameter partial: What an earlier spool left in the same file.
     init(
-        file: URL, entry: VaultArchiveEntry? = nil, packageLength: Int64? = nil, partial: Partial? = nil, open: @escaping Open,
+        file: URL, entry: VaultArchiveEntry? = nil, package: (length: Int64, version: String?)? = nil, partial: Partial? = nil, open: @escaping Open,
         completed: @escaping @Sendable (URL, Info) -> Void = { _, _ in },
         interrupted: @escaping @Sendable (URL, Partial) -> Void = { file, _ in try? FileManager.default.removeItem(at: file) }
     ) {
         self.file = file
         self.entry = entry
-        self.packageLength = packageLength
+        self.package = package
         self.open = open
         self.completed = completed
         self.interrupted = interrupted
@@ -197,6 +200,10 @@ actor VaultSpool {
             steerLater(.milliseconds(400), for: waiter.order)
             return
         }
+        guard reconnects <= Self.maximumReconnects else {
+            failWaiters(URLError(.networkConnectionLost))
+            return
+        }
         start(at: isSequential || info == nil ? position : target)
     }
 
@@ -225,7 +232,7 @@ actor VaultSpool {
         transfer = Task { [weak self] in
             while let from = await self?.beginAttempt(id) {
                 do {
-                    guard let opening = try await self?.connect(from) else { return }
+                    guard let opening = try await self?.connect(from, id: id) else { return }
                     for try await chunk in opening.chunks {
                         guard let self, try await receive(chunk, id: id) else { return }
                     }
@@ -253,7 +260,7 @@ actor VaultSpool {
         // Without a connection at the very start the listener should hear that at once.
         let isTransient = error is URLError && VaultError.isCancellation(error) == false && (info != nil || VaultError.neverArrived(error) == false)
         // Every reconnection can count as a download, so a bad network must not use up the day.
-        if isTransient, attempts <= 3, reconnects <= 8, waiters.isEmpty == false { return .seconds(1 << (attempts - 1)) }
+        if isTransient, attempts <= 3, reconnects <= Self.maximumReconnects, waiters.isEmpty == false { return .seconds(1 << (attempts - 1)) }
         transfer = nil
         if waiters.isEmpty == false {
             failWaiters(error)
@@ -271,8 +278,8 @@ actor VaultSpool {
 
     private var connection = Connection()
 
-    private func connect(_ offset: Int64) async throws -> VaultOpening {
-        let id = transferID
+    private func connect(_ offset: Int64, id: Int) async throws -> VaultOpening {
+        guard id == transferID, Task.isCancelled == false else { throw CancellationError() }
         let range: VaultByteRange
         if let entry {
             let content = isSequential ? consumed : offset
@@ -282,7 +289,7 @@ actor VaultSpool {
                 // The header of the file is read on the way. It can be a little longer than the list says.
                 let header = Int64(entry.headerOffset)
                 let end = header + Int64(VaultArchive.headerLength + entry.name.utf8.count + 4096) + Int64(entry.compressedSize)
-                range = .from(header, through: min(end, (packageLength ?? .max) - 1))
+                range = .from(header, through: min(end, (package?.length ?? .max) - 1))
             }
         } else {
             range = .from(offset)
@@ -292,7 +299,10 @@ actor VaultSpool {
         guard case .from(let wanted, _) = range else { return opening }
         connection = Connection()
         if entry != nil {
-            if let packageLength, let total = opening.total, total != packageLength { throw PackageChanged() }
+            if let package {
+                if let total = opening.total, total != package.length { throw PackageChanged() }
+                if let version = package.version, opening.version != version { throw PackageChanged() }
+            }
             guard opening.start == wanted else { throw VaultError.cannotStream }
             if contentStart == nil { connection.header = Data() }
         } else {
@@ -336,6 +346,7 @@ actor VaultSpool {
                 connection.header = chunk
                 return true
             }
+            guard entry.map({ VaultArchive.name(in: chunk) == $0.name }) ?? true else { throw PackageChanged() }
             connection.header = nil
             contentStart = Int64(entry?.headerOffset ?? 0) + Int64(content)
             chunk = Data(chunk.dropFirst(content))
@@ -356,14 +367,19 @@ actor VaultSpool {
         wakeWaiters()
         // Waking somebody can send the connection elsewhere.
         guard id == transferID else { return false }
-        // The rest may already be here from an earlier connection.
-        guard position < info.length, filled.contains(position) == false else {
+        guard position < info.length, isRestHere(info) == false else {
             transfer = nil
             finish(info)
             steer()
             return false
         }
         return true
+    }
+
+    /// A short piece from an earlier connection is read again, because stopping would need another request after it.
+    private func isRestHere(_ info: Info) -> Bool {
+        guard let run = filled.ranges.first(where: { $0.contains(position) }) else { return false }
+        return run.upperBound == info.length || run.upperBound - position > Self.longRun
     }
 
     private func store(_ data: Data, of info: Info) throws {

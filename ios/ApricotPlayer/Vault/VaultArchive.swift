@@ -66,6 +66,12 @@ struct VaultArchive {
         return headerLength + Int(header.integer(at: 26, as: UInt16.self)) + Int(header.integer(at: 28, as: UInt16.self))
     }
 
+    /// The name in a header that is here in full.
+    static func name(in header: Data) -> String {
+        let length = Int(header.integer(at: 26, as: UInt16.self))
+        return name(Data(header.dropFirst(headerLength).prefix(length)), isUnicode: header.integer(at: 6, as: UInt16.self) & 0x800 != 0)
+    }
+
     // MARK: Directory
 
     private static func read(_ handle: FileHandle, at offset: UInt64, count: Int, length: UInt64) throws -> Data {

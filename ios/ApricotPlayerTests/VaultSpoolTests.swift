@@ -27,7 +27,7 @@ struct VaultSpoolTests {
         _ entry: VaultArchiveEntry? = nil, of package: VaultPackage? = nil,
         completed: @escaping @Sendable (URL, VaultSpool.Info) -> Void = { _, _ in }
     ) -> VaultSpool {
-        VaultSpool(file: folder.url.appending(path: "spool"), entry: entry, packageLength: package?.length, open: { [client] range in
+        VaultSpool(file: folder.url.appending(path: "spool"), entry: entry, package: package.map { ($0.length, $0.version) }, open: { [client] range in
             try await client.open("101", range)
         }, completed: completed)
     }
@@ -122,6 +122,14 @@ struct VaultSpoolTests {
         await #expect(throws: VaultSpool.PackageChanged.self) { try await spool(package.entries[0], of: package).prepare() }
     }
 
+    @Test func noticesPackageReplacedWithSameLength() async throws {
+        let archives = ["one", "two"].map { VaultTestArchive(files: ["1.mp3": $0]).data() }
+        transport.reply("GET", "/download/101", .init(type: "application/zip", body: archives[0], version: "Monday"),
+                        .init(type: "application/zip", body: archives[1], version: "Tuesday"))
+        let package = try await client.package("101")
+        await #expect(throws: VaultSpool.PackageChanged.self) { try await spool(package.entries[0], of: package).prepare() }
+    }
+
     @Test func offersDownloadWhenPackageCannotBeRead() async throws {
         transport.reply("GET", "/download/101", .init(type: "application/zip", body: VaultTestArchive(files: ["1.mp3": "one"]).data(), ignoresRange: true))
         await #expect(throws: VaultError.cannotStream) { try await client.package("101") }
@@ -145,7 +153,7 @@ struct VaultSpoolTests {
     func countsOnlyRequestsThatReachAudioVault() async throws {
         let count = Mutex(0)
         let open = { [client] in
-            _ = try await client.open("101", .from(0)) { event in count.withLock { $0 += event == .sending ? 1 : -1 } }
+            _ = try await client.open("101", .from(0)) { event in count.withLock { if case .sending = event { $0 += 1 } else { $0 -= 1 } } }
         }
         try await client.signIn(VaultSample.credentials)
         // Without a reply the invented server is offline.
