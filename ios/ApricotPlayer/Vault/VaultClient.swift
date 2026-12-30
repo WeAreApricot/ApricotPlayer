@@ -202,6 +202,10 @@ actor VaultClient {
         try Task.checkCancellation()
         let id = UUID()
         try await meter(.sending(id))
+        guard Task.isCancelled == false else {
+            try? await meter(.returned(id))
+            throw CancellationError()
+        }
         return id
     }
 

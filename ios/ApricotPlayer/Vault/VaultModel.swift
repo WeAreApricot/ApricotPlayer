@@ -349,6 +349,12 @@ final class VaultModel {
         Task { await client.use(nil) }
     }
 
+    /// Older requests leave the count by themselves.
+    func updateCount() {
+        let count = ledger.count()
+        if recentDownloads != count { recentDownloads = count }
+    }
+
     func meter(_ event: VaultMeterEvent) throws {
         defer { recentDownloads = ledger.count() }
         switch event {
