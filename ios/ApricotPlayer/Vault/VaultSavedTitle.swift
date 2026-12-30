@@ -15,6 +15,8 @@ struct VaultSavedTitle: Identifiable, Hashable, Codable, Sendable {
     var recordings: [Recording]
     /// Files in a format that iPhone cannot play.
     var skipped = 0
+    /// Missing for downloads from before streaming. They keep the identity that their positions and bookmarks use.
+    var sharesIdentity: Bool?
 
     var id: String { title.id }
 }

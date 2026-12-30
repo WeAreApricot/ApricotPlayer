@@ -1,6 +1,6 @@
 import Foundation
 
-struct VaultArchiveEntry: Equatable, Sendable {
+struct VaultArchiveEntry: Equatable, Codable, Sendable {
     var name: String
     var flags: UInt16
     var method: UInt16

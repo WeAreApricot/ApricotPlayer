@@ -15,6 +15,10 @@ class VaultRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        Self.allows(request, from: task.originalRequest) ? request : nil
+        guard Self.allows(request, from: task.originalRequest) else { return nil }
+        // The storage server behind AudioVault needs the same range.
+        var request = request
+        if let range = task.originalRequest?.value(forHTTPHeaderField: "Range") { request.setValue(range, forHTTPHeaderField: "Range") }
+        return request
     }
 }

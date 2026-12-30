@@ -10,10 +10,17 @@ struct VaultDownloadLedger: Codable, Equatable, Sendable {
         starts.count { Self.isRecent($0, now) }
     }
 
-    mutating func record(at now: Date = .now) throws {
+    @discardableResult
+    mutating func record(at now: Date = .now) throws -> Date {
         starts.removeAll { Self.isRecent($0, now) == false }
         guard starts.count < VaultLimits.downloadsPerDay else { throw VaultError.dailyLimit }
         starts.append(now)
+        return now
+    }
+
+    /// This request turned out not to count.
+    mutating func giveBack(_ start: Date) {
+        if let index = starts.lastIndex(of: start) { starts.remove(at: index) }
     }
 
     private static func isRecent(_ date: Date, _ now: Date) -> Bool {

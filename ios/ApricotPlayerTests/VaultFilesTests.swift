@@ -120,3 +120,13 @@ struct VaultFilesTests {
         (try? FileManager.default.contentsOfDirectory(atPath: files.root.path)) ?? []
     }
 }
+
+extension VaultFilesTests {
+    @Test func earlierDownloadsKeepTheirIdentity() throws {
+        let film = VaultSavedTitle(title: VaultSample.movie, recordings: [.init(member: "a.mp3", name: "a", group: "", file: "1.mp3")])
+        #expect(files.tracks(of: film).map(\.id) == ["audiovault:101:a.mp3"])
+        var new = film
+        new.sharesIdentity = true
+        #expect(files.tracks(of: new).map(\.id) == ["audiovault:101"])
+    }
+}

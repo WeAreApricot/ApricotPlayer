@@ -28,14 +28,26 @@ final class VaultFakeTransport: VaultTransport {
         var type = "text/html"
         var name: String?
         var body = Data()
+        /// Bytes after which the connection breaks.
+        var breaksAfter: Int?
+        var ignoresRange = false
+        /// The pause after each piece of a stream.
+        var pause = Duration.zero
+        var version: String?
     }
 
     private struct State {
         var replies: [String: [Reply]] = [:]
         var requests: [URLRequest] = []
+        var pauseLogin = Duration.zero
     }
 
     private let state = Mutex(State())
+    /// How long the login form takes.
+    var pauseLogin: Duration {
+        get { state.withLock { $0.pauseLogin } }
+        set { state.withLock { $0.pauseLogin = newValue } }
+    }
     var requests: [URLRequest] { state.withLock { $0.requests } }
 
     func requests(to path: String) -> Int {
@@ -53,6 +65,49 @@ final class VaultFakeTransport: VaultTransport {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (reply, response) = try answer(request)
+        if pauseLogin > .zero { try await Task.sleep(for: pauseLogin) }
+        return (reply.body, response)
+    }
+
+    func stream(for request: URLRequest, isShort: Bool) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
+        let (reply, whole) = try answer(request)
+        var body = reply.body
+        var response = whole
+        var headers = ["Content-Type": reply.type, "Content-Length": String(body.count)]
+        if let name = reply.name { headers["Content-Disposition"] = "attachment; filename=\"\(name)\"" }
+        var status = reply.status
+        if status == 200, reply.ignoresRange == false, let range = request.value(forHTTPHeaderField: "Range")?.dropFirst(6) {
+            let ends = range.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            let start = ends[0] ?? max(body.count - (ends[1] ?? 0), 0)
+            let end = ends[0] == nil ? body.count - 1 : min(ends[1] ?? .max, body.count - 1)
+            headers["Content-Range"] = "bytes \(start)-\(end)/\(body.count)"
+            body = body.subdata(in: start..<(end + 1))
+            headers["Content-Length"] = String(body.count)
+            // AudioVault does the same: the whole file is no part.
+            status = start == 0 && end == reply.body.count - 1 ? 200 : 206
+            if status == 200 { headers["Content-Range"] = nil }
+            headers["Accept-Ranges"] = "bytes"
+            headers["Last-Modified"] = reply.version
+        }
+        if let url = whole.url, let part = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) { response = part }
+        let sent = reply.breaksAfter.map { body.prefix($0) } ?? body
+        return (VaultOpening.Chunks { continuation in
+            let task = Task {
+                var offset = 0
+                while offset < sent.count, Task.isCancelled == false {
+                    let end = min(offset + 16 * 1024, sent.count)
+                    continuation.yield(sent.subdata(in: (sent.startIndex + offset)..<(sent.startIndex + end)))
+                    offset = end
+                    if reply.pause > .zero { try? await Task.sleep(for: reply.pause) }
+                }
+                continuation.finish(throwing: reply.breaksAfter == nil ? nil : URLError(.networkConnectionLost))
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }, response)
+    }
+
+    private func answer(_ request: URLRequest) throws -> (Reply, HTTPURLResponse) {
         guard let url = request.url else { throw URLError(.badURL) }
         let key = "\(request.httpMethod ?? "GET") \(url.path())"
         let reply = state.withLock { state -> Reply? in
@@ -71,7 +126,7 @@ final class VaultFakeTransport: VaultTransport {
         guard let response = HTTPURLResponse(url: final, statusCode: reply.status, httpVersion: nil, headerFields: headers) else {
             throw URLError(.badServerResponse)
         }
-        return (reply.body, response)
+        return (reply, response)
     }
 
     func download(

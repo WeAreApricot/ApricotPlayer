@@ -20,25 +20,35 @@ struct VaultFiles: Sendable {
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return folders
             .filter { $0.lastPathComponent.hasPrefix(".") == false }
-            .compactMap { folder in
-                guard let data = try? Data(contentsOf: folder.appending(path: Self.infoName)) else { return nil }
-                return try? JSONDecoder().decode(VaultSavedTitle.self, from: data)
-            }
+            .compactMap(Self.info)
             .sorted { $0.title.name.localizedStandardCompare($1.title.name) == .orderedAscending }
     }
 
     func tracks(of saved: VaultSavedTitle) -> [Track] {
         saved.recordings.map { recording in
-            let isPart = recording.member.isEmpty == false
-            let details = isPart ? [saved.title.name, recording.group] : [Self.folderName]
-            return Track(
-                title: recording.name,
-                url: folder(for: saved.title).appending(path: recording.file),
-                subtitle: details.filter { $0.isEmpty == false }.joined(separator: ", "),
-                kind: .audioVault,
-                id: isPart ? "audiovault:\(saved.id):\(recording.member)" : "audiovault:\(saved.id)"
+            // A film has the same identity as its stream, also when it came in a package.
+            let isFilm = saved.sharesIdentity == true && saved.title.category == .movies && saved.recordings.count == 1
+            return VaultPart(number: saved.id, member: isFilm || recording.member.isEmpty ? nil : recording.member).track(
+                name: recording.name, title: saved.title, group: recording.group,
+                url: folder(for: saved.id).appending(path: recording.file)
             )
         }
+    }
+
+    /// The downloaded file of a recording, also when a list still knows it only as a stream.
+    func file(of part: VaultPart) -> URL? {
+        let folder = folder(for: part.number)
+        guard let saved = Self.info(in: folder),
+              // A film that came in a package is still one recording.
+              let recording = saved.recordings.first(where: { $0.member == part.member ?? "" })
+                ?? (part.member == nil && saved.recordings.count == 1 ? saved.recordings.first : nil) else { return nil }
+        let file = folder.appending(path: recording.file)
+        return FileManager.default.isReadableFile(atPath: file.path(percentEncoded: false)) ? file : nil
+    }
+
+    private static func info(in folder: URL) -> VaultSavedTitle? {
+        guard let data = try? Data(contentsOf: folder.appending(path: infoName)) else { return nil }
+        return try? JSONDecoder().decode(VaultSavedTitle.self, from: data)
     }
 
     // MARK: Changes
@@ -52,7 +62,7 @@ struct VaultFiles: Sendable {
     }
 
     func delete(_ title: VaultTitle) throws {
-        try FileManager.default.removeItem(at: folder(for: title))
+        try FileManager.default.removeItem(at: folder(for: title.id))
     }
 
     /// Checks and stores a download. It always removes the temporary payload.
@@ -75,7 +85,7 @@ struct VaultFiles: Sendable {
             }
             try JSONEncoder().encode(saved).write(to: partial.appending(path: Self.infoName), options: .atomic)
             try Task.checkCancellation()
-            let target = folder(for: title)
+            let target = folder(for: title.id)
             if manager.fileExists(atPath: target.path) { try manager.removeItem(at: target) }
             try manager.moveItem(at: partial, to: target)
             return saved
@@ -102,13 +112,7 @@ struct VaultFiles: Sendable {
         progress: (Double) -> Void
     ) throws -> VaultSavedTitle {
         let archive = try VaultArchive(file)
-        let audio = archive.entries
-            .filter { $0.isFolder == false && VaultAudioFormat.isAudio(Self.parts($0.name).fileExtension) }
-            .filter { $0.name.hasPrefix("__MACOSX/") == false }
-            .sorted { Self.isOrdered($0.name, $1.name) }
-        guard audio.isEmpty == false else { throw VaultError.noEpisodes }
-        let playable = audio.filter { VaultAudioFormat.isPlayable(Self.parts($0.name).fileExtension) }
-        guard playable.isEmpty == false else { throw VaultError.unsupportedAudio }
+        let (playable, skipped) = try VaultPackage.audio(in: archive.entries)
 
         let total = playable.reduce(0) { $0 + $1.size }
         guard VaultLimits.hasSpace(for: Int64(total)) else { throw VaultError.notEnoughSpace }
@@ -117,7 +121,7 @@ struct VaultFiles: Sendable {
         var recordings: [VaultSavedTitle.Recording] = []
         for (index, entry) in playable.enumerated() {
             // Names on disk are made here, so a package can never choose its own path.
-            let parts = Self.parts(entry.name)
+            let parts = entry.parts
             let number = (index + 1).formatted(.number.precision(.integerLength(4...)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
             let name = "\(number) - \(Self.safeName(parts.stem)).\(parts.fileExtension)"
             try archive.extract(entry, to: folder.appending(path: name)) { count in
@@ -130,7 +134,7 @@ struct VaultFiles: Sendable {
             }
             recordings.append(.init(member: entry.name, name: parts.stem, group: parts.group, file: name))
         }
-        return VaultSavedTitle(title: title, recordings: recordings, skipped: audio.count - playable.count)
+        return VaultSavedTitle(title: title, recordings: recordings, skipped: skipped, sharesIdentity: true)
     }
 
     private func prepareRoot() throws {
@@ -142,21 +146,11 @@ struct VaultFiles: Sendable {
         try folder.setResourceValues(values)
     }
 
-    private func folder(for title: VaultTitle) -> URL {
-        root.appending(path: "title-\(title.number)", directoryHint: .isDirectory)
+    private func folder(for number: VaultTitle.ID) -> URL {
+        root.appending(path: "title-\(number)", directoryHint: .isDirectory)
     }
 
     // MARK: Names
-
-    private static func isOrdered(_ first: String, _ second: String) -> Bool {
-        first.compare(second, options: [.numeric, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")) == .orderedAscending
-    }
-
-    private static func parts(_ member: String) -> (group: String, stem: String, fileExtension: String) {
-        var folders = member.replacing("\\", with: "/").split(separator: "/").map(String.init)
-        let name = (folders.popLast() ?? "") as NSString
-        return (folders.last ?? "", name.deletingPathExtension, name.pathExtension.lowercased())
-    }
 
     static func safeName(_ value: String) -> String {
         let cleaned = String(value.map { character in

@@ -27,6 +27,8 @@ extension Player {
 
         if IPTVResolver.handles(track) {
             openStream(track)
+        } else if let part = streamedVaultPart(of: track) {
+            openVault(part)
         } else if track.needsPreparedFile {
             prepareFile(track)
         } else {
@@ -210,6 +212,10 @@ extension Player {
     func fail(_ error: (any Error)?) {
         guard let current else { return }
         if recoverStream(after: error) { return }
+        if let failure = vaultFailure {
+            fail(text: failure.localizedDescription)
+            return
+        }
         if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
             fail(text: String(localized: "Za predvajanje je potrebna varna povezava HTTPS."))
             return

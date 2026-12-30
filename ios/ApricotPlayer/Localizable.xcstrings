@@ -41872,172 +41872,6 @@
         }
       }
     },
-    "Film se najprej prenese na iPhone, nato ga lahko poslušaš tudi brez povezave." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "يُنزَّل الفيلم أولًا إلى هذا الـ iPhone. ثم يمكنك الاستماع إليه دون اتصال أيضًا."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film se nejprve stáhne do tohoto iPhonu. Potom ho můžete poslouchat i offline."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Film wird zuerst auf dieses iPhone geladen. Dann können Sie ihn auch offline anhören."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Γίνεται πρώτα λήψη της ταινίας σε αυτό το iPhone. Έπειτα μπορείτε να την ακούσετε και χωρίς σύνδεση."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The movie is downloaded to this iPhone first. Then you can listen to it offline too."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primero se descarga la película en este iPhone. Después puedes escucharla también sin conexión."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elokuva ladataan ensin tähän iPhoneen. Sen jälkeen voit kuunnella sitä myös ilman yhteyttä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le film est d’abord téléchargé sur cet iPhone. Vous pourrez ensuite l’écouter aussi hors ligne."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "फ़िल्म पहले इस iPhone पर डाउनलोड होती है। फिर आप उसे ऑफ़लाइन भी सुन सकते हैं।"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film se najprije preuzima na ovaj iPhone. Zatim ga možete slušati i bez interneta."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A film először letöltődik erre az iPhone-ra. Utána offline is meghallgathatja."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film diunduh ke iPhone ini dahulu. Setelah itu Anda juga dapat mendengarkannya secara offline."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il film viene prima scaricato su questo iPhone. Poi puoi ascoltarlo anche offline."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "映画はまずこの iPhone にダウンロードされます。その後はオフラインでも聴けます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "영화는 먼저 이 iPhone에 다운로드됩니다. 그 후에는 오프라인으로도 들을 수 있습니다."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De film wordt eerst naar deze iPhone gedownload. Daarna kun je er ook offline naar luisteren."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film jest najpierw pobierany na tego iPhone’a. Potem możesz go słuchać także offline."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O filme é primeiro baixado neste iPhone. Depois, você também pode ouvi-lo sem conexão."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filmul se descarcă mai întâi pe acest iPhone. Apoi îl poți asculta și offline."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сначала фильм скачивается на этот iPhone. После этого его можно слушать и без интернета."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film sa najprv stiahne do tohto iPhonu. Potom ho môžete počúvať aj offline."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film se najprej prenese na iPhone, nato ga lahko poslušaš tudi brez povezave."
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Филм се прво преузима на овај iPhone. Затим можете да га слушате и без интернета."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filmen hämtas först till den här iPhone. Sedan kan du lyssna på den även offline."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Film önce bu iPhone’a indirilir. Ardından çevrimdışı da dinleyebilirsiniz."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Спочатку фільм завантажується на цей iPhone. Після цього його можна слухати й без інтернету."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "电影会先下载到此 iPhone，之后也可离线收听。"
-          }
-        }
-      }
-    },
     "Filmi" : {
       "localizations" : {
         "ar" : {
@@ -167771,168 +167605,168 @@
         }
       }
     },
-    "Poslušanje" : {
+    "Poslušanje brez povezave" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الاستماع"
+            "value" : "الاستماع دون اتصال"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poslech"
+            "value" : "Poslech offline"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hören"
+            "value" : "Offline anhören"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ακρόαση"
+            "value" : "Ακρόαση χωρίς σύνδεση"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Listening"
+            "value" : "Offline listening"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escucha"
+            "value" : "Escuchar sin conexión"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kuuntelu"
+            "value" : "Kuuntelu ilman yhteyttä"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Écoute"
+            "value" : "Écoute hors ligne"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "सुनना"
+            "value" : "ऑफ़लाइन सुनना"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Slušanje"
+            "value" : "Slušanje bez interneta"
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hallgatás"
+            "value" : "Hallgatás offline"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mendengarkan"
+            "value" : "Mendengarkan offline"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ascolto"
+            "value" : "Ascolto offline"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リスニング"
+            "value" : "オフラインで聴く"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "듣기"
+            "value" : "오프라인으로 듣기"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Luisteren"
+            "value" : "Offline luisteren"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Słuchanie"
+            "value" : "Słuchanie offline"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Audição"
+            "value" : "Ouvir sem conexão"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ascultare"
+            "value" : "Ascultare offline"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Прослушивание"
+            "value" : "Прослушивание без интернета"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Počúvanie"
+            "value" : "Počúvanie offline"
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Poslušanje"
+            "value" : "Poslušanje brez povezave"
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Слушање"
+            "value" : "Слушање без интернета"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lyssning"
+            "value" : "Lyssna offline"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dinleme"
+            "value" : "Çevrimdışı dinleme"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Прослуховування"
+            "value" : "Прослуховування без інтернету"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聆听"
+            "value" : "离线收听"
           }
         }
       }
@@ -169431,6 +169265,172 @@
         }
       }
     },
+    "Posnetek se predvaja takoj prek spleta. Prenos ni potreben." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يبدأ التشغيل فورًا عبر الإنترنت. لا حاجة إلى التنزيل."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přehrává se hned přes internet. Stahování není potřeba."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Wiedergabe beginnt sofort über das Internet. Ein Download ist nicht nötig."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Η αναπαραγωγή ξεκινά αμέσως μέσω διαδικτύου. Δεν χρειάζεται λήψη."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plays right away over the internet. No download is needed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se reproduce al momento por internet. No hace falta descargar nada."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toisto alkaa heti internetin kautta. Latausta ei tarvita."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lecture commence aussitôt par Internet. Aucun téléchargement n’est nécessaire."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह इंटरनेट से तुरंत चलता है। डाउनलोड की ज़रूरत नहीं है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprodukcija počinje odmah putem interneta. Preuzimanje nije potrebno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lejátszás azonnal elindul az interneten keresztül. Nincs szükség letöltésre."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Langsung diputar melalui internet. Tidak perlu mengunduh."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La riproduzione inizia subito via Internet. Non serve scaricare nulla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インターネット経由ですぐに再生されます。ダウンロードは不要です。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "인터넷을 통해 바로 재생됩니다. 다운로드할 필요가 없습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt meteen via internet afgespeeld. Downloaden is niet nodig."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odtwarzanie zaczyna się od razu przez internet. Pobieranie nie jest potrzebne."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A reprodução começa na hora pela internet. Não é preciso baixar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redarea începe imediat prin internet. Nu este nevoie de descărcare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Воспроизведение начинается сразу через интернет. Скачивать не нужно."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prehráva sa hneď cez internet. Sťahovanie nie je potrebné."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posnetek se predvaja takoj prek spleta. Prenos ni potreben."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Репродукција почиње одмах преко интернета. Преузимање није потребно."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spelas upp direkt via internet. Ingen hämtning behövs."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İnternet üzerinden hemen oynatılır. İndirmeye gerek yoktur."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відтворення починається одразу через інтернет. Завантажувати не потрібно."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会通过网络立即播放，无需下载。"
+          }
+        }
+      }
+    },
     "Posnetka ni bilo mogoče shraniti." : {
       "localizations" : {
         "ar" : {
@@ -169925,6 +169925,172 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "录音和处理过的文件"
+          }
+        }
+      }
+    },
+    "Posnetki ne bodo več na voljo brez povezave. Še vedno jih lahko predvajaš prek spleta." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن تكون المقاطع متاحة دون اتصال بعد الآن. لا يزال بإمكانك تشغيلها عبر الإنترنت."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skladby už nebudou dostupné offline. Stále je můžete přehrávat přes internet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Titel sind dann nicht mehr offline verfügbar. Sie können sie weiterhin über das Internet abspielen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τα κομμάτια δεν θα είναι πια διαθέσιμα χωρίς σύνδεση. Θα μπορείτε ακόμη να τα αναπαράγετε μέσω διαδικτύου."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tracks will no longer be available offline. You can still play them over the internet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las pistas ya no estarán disponibles sin conexión. Podrás seguir reproduciéndolas por internet."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kappaleet eivät ole enää käytettävissä ilman yhteyttä. Voit yhä toistaa ne internetin kautta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les titres ne seront plus disponibles hors ligne. Vous pourrez toujours les lire par Internet."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ट्रैक अब ऑफ़लाइन उपलब्ध नहीं रहेंगे। आप उन्हें इंटरनेट से फिर भी चला सकते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisi više neće biti dostupni bez interneta. I dalje ih možete reproducirati putem interneta."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A számok offline már nem lesznek elérhetők. Az interneten keresztül továbbra is lejátszhatja őket."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trek tidak akan tersedia lagi secara offline. Anda tetap dapat memutarnya melalui internet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I brani non saranno più disponibili offline. Potrai comunque riprodurli via Internet."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トラックはオフラインで利用できなくなります。インターネット経由では引き続き再生できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "트랙을 더 이상 오프라인으로 들을 수 없습니다. 인터넷을 통해서는 계속 재생할 수 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De nummers zijn dan niet meer offline beschikbaar. Je kunt ze nog steeds via internet afspelen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utwory nie będą już dostępne offline. Nadal możesz odtwarzać je przez internet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As faixas não estarão mais disponíveis sem conexão. Você ainda poderá reproduzi-las pela internet."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piesele nu vor mai fi disponibile offline. Le poți reda în continuare prin internet."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Треки больше не будут доступны без интернета. Их по-прежнему можно воспроизводить через интернет."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skladby už nebudú dostupné offline. Stále ich môžete prehrávať cez internet."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posnetki ne bodo več na voljo brez povezave. Še vedno jih lahko predvajaš prek spleta."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Записи више неће бити доступни без интернета. И даље можете да их репродукујете преко интернета."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Låtarna blir inte längre tillgängliga offline. Du kan fortfarande spela upp dem via internet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parçalar artık çevrimdışı kullanılamayacak. Bunları yine de internet üzerinden oynatabilirsiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Треки більше не будуть доступні без інтернету. Їх і надалі можна відтворювати через інтернет."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这些曲目将无法再离线收听。您仍可通过网络播放。"
           }
         }
       }
@@ -195991,168 +196157,334 @@
         }
       }
     },
-    "Prenese se celoten paket serije, nato se prikažejo epizode. Prenos je lahko velik." : {
+    "Prenese se celoten paket serije, ki je lahko velik." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُنزَّل حزمة المسلسل كاملة، ثم تظهر حلقاته. قد يكون التنزيل كبيرًا."
+            "value" : "تُنزَّل حزمة المسلسل كاملة، وقد تكون كبيرة."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stáhne se celý balík seriálu a potom se zobrazí jeho díly. Stahování může být velké."
+            "value" : "Stáhne se celý balík seriálu, který může být velký."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das gesamte Paket der Serie wird geladen, danach erscheinen die Folgen. Der Download kann groß sein."
+            "value" : "Das gesamte Paket der Serie wird geladen. Es kann groß sein."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Λαμβάνεται ολόκληρο το πακέτο της σειράς και μετά εμφανίζονται τα επεισόδια. Η λήψη μπορεί να είναι μεγάλη."
+            "value" : "Γίνεται λήψη ολόκληρου του πακέτου της σειράς, που μπορεί να είναι μεγάλο."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The whole package of the show is downloaded, and then its episodes appear. The download can be large."
+            "value" : "The whole package of the show is downloaded. It can be large."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se descarga el paquete completo de la serie y después aparecen sus episodios. La descarga puede ser grande."
+            "value" : "Se descarga el paquete completo de la serie, que puede ser grande."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sarjan koko paketti ladataan, ja sitten sen jaksot tulevat näkyviin. Lataus voi olla suuri."
+            "value" : "Sarjan koko paketti ladataan. Se voi olla suuri."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le pack complet de la série est téléchargé, puis ses épisodes apparaissent. Le téléchargement peut être volumineux."
+            "value" : "Le pack complet de la série est téléchargé. Il peut être volumineux."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "शो का पूरा पैकेज डाउनलोड होता है और फिर उसके एपिसोड दिखाई देते हैं। डाउनलोड बड़ा हो सकता है।"
+            "value" : "शो का पूरा पैकेज डाउनलोड होता है। यह बड़ा हो सकता है।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preuzima se cijeli paket serije, a zatim se prikazuju njezine epizode. Preuzimanje može biti veliko."
+            "value" : "Preuzima se cijeli paket serije, koji može biti velik."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sorozat teljes csomagja letöltődik, utána jelennek meg az epizódok. A letöltés nagy lehet."
+            "value" : "A sorozat teljes csomagja letöltődik, amely nagy lehet."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seluruh paket acara diunduh, lalu episodenya muncul. Unduhannya bisa besar."
+            "value" : "Seluruh paket acara diunduh. Ukurannya bisa besar."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Viene scaricato l’intero pacchetto della serie, poi compaiono i suoi episodi. Il download può essere grande."
+            "value" : "Viene scaricato l’intero pacchetto della serie, che può essere grande."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "シリーズのパッケージ全体をダウンロードしたあと、エピソードが表示されます。ダウンロードのサイズが大きい場合があります。"
+            "value" : "シリーズのパッケージ全体をダウンロードします。サイズが大きい場合があります。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "시리즈의 전체 패키지를 다운로드한 다음 에피소드가 표시됩니다. 다운로드 용량이 클 수 있습니다."
+            "value" : "시리즈의 전체 패키지를 다운로드합니다. 용량이 클 수 있습니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het hele pakket van de serie wordt gedownload en daarna verschijnen de afleveringen. De download kan groot zijn."
+            "value" : "Het hele pakket van de serie wordt gedownload. Het kan groot zijn."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pobierany jest cały pakiet serialu, a potem pojawiają się jego odcinki. Pobieranie może być duże."
+            "value" : "Pobierany jest cały pakiet serialu, który może być duży."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O pacote inteiro da série é baixado e depois aparecem os episódios. O download pode ser grande."
+            "value" : "O pacote inteiro da série é baixado. Ele pode ser grande."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se descarcă tot pachetul serialului, apoi apar episoadele. Descărcarea poate fi mare."
+            "value" : "Se descarcă tot pachetul serialului, care poate fi mare."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скачивается весь пакет сериала, после чего появляются его эпизоды. Загрузка может быть большой."
+            "value" : "Скачивается весь пакет сериала. Он может быть большим."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stiahne sa celý balík seriálu a potom sa zobrazia jeho diely. Sťahovanie môže byť veľké."
+            "value" : "Stiahne sa celý balík seriálu, ktorý môže byť veľký."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prenese se celoten paket serije, nato se prikažejo epizode. Prenos je lahko velik."
+            "value" : "Prenese se celoten paket serije, ki je lahko velik."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Преузима се цео пакет серије, а затим се приказују њене епизоде. Преузимање може бити велико."
+            "value" : "Преузима се цео пакет серије, који може бити велик."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hela seriepaketet hämtas och sedan visas avsnitten. Hämtningen kan vara stor."
+            "value" : "Hela seriepaketet hämtas. Det kan vara stort."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dizinin tüm paketi indirilir, ardından bölümleri görünür. İndirme büyük olabilir."
+            "value" : "Dizinin tüm paketi indirilir. Paket büyük olabilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завантажується весь пакет серіалу, після чого з'являються його епізоди. Завантаження може бути великим."
+            "value" : "Завантажується весь пакет серіалу. Він може бути великим."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会下载整个剧集包，之后显示其分集。下载量可能很大。"
+            "value" : "会下载整个剧集包，下载量可能很大。"
+          }
+        }
+      }
+    },
+    "Prenesen film lahko poslušaš tudi brez povezave." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يمكنك الاستماع إلى الفيلم الذي نزّلته دون اتصال أيضًا."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stažený film můžete poslouchat i offline."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einen geladenen Film können Sie auch offline anhören."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μπορείτε να ακούσετε μια ταινία που έχετε λάβει και χωρίς σύνδεση."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A downloaded movie can also be played offline."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También puedes escuchar sin conexión una película descargada."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ladattua elokuvaa voit kuunnella myös ilman yhteyttä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous pouvez aussi écouter hors ligne un film téléchargé."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डाउनलोड की गई फ़िल्म आप ऑफ़लाइन भी सुन सकते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preuzeti film možete slušati i bez interneta."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A letöltött filmet offline is meghallgathatja."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film yang diunduh juga dapat Anda dengarkan secara offline."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puoi ascoltare anche offline un film scaricato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードした映画はオフラインでも聴けます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드한 영화는 오프라인으로도 들을 수 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naar een gedownloade film kun je ook offline luisteren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobranego filmu możesz słuchać także offline."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você também pode ouvir sem conexão um filme baixado."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un film descărcat poate fi ascultat și offline."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скачанный фильм можно слушать и без интернета."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stiahnutý film môžete počúvať aj offline."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prenesen film lahko poslušaš tudi brez povezave."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Преузети филм можете да слушате и без интернета."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En hämtad film kan du även lyssna på offline."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İndirilen bir filmi çevrimdışı da dinleyebilirsiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажений фільм можна слухати й без інтернету."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载的电影也可离线收听。"
           }
         }
       }
@@ -201469,168 +201801,168 @@
         }
       }
     },
-    "Prenosi na tej napravi v zadnjih 24 urah: %lld od %lld. AudioVault ob preseženi omejitvi začasno blokira račun." : {
+    "Prenosi in predvajanja na tej napravi v zadnjih 24 urah: %lld od %lld. AudioVault ob preseženi omejitvi začasno blokira račun." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التنزيلات على هذا الجهاز خلال آخر 24 ساعة: %lld من %lld. يحظر AudioVault مؤقتًا الحسابات التي تتجاوز الحد."
+            "value" : "التنزيلات وعمليات التشغيل على هذا الجهاز خلال آخر 24 ساعة: %lld من %lld. يحظر AudioVault مؤقتًا الحسابات التي تتجاوز الحد."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stažení v tomto zařízení za posledních 24 hodin: %lld z %lld. AudioVault dočasně blokuje účty, které limit překročí."
+            "value" : "Stažení a přehrání v tomto zařízení za posledních 24 hodin: %lld z %lld. AudioVault dočasně blokuje účty, které limit překročí."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Downloads auf diesem Gerät in den letzten 24 Stunden: %lld von %lld. AudioVault sperrt vorübergehend Accounts, die das Limit überschreiten."
+            "value" : "Downloads und Wiedergaben auf diesem Gerät in den letzten 24 Stunden: %lld von %lld. AudioVault sperrt vorübergehend Accounts, die das Limit überschreiten."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Λήψεις σε αυτή τη συσκευή τις τελευταίες 24 ώρες: %lld από %lld. Το AudioVault μπλοκάρει προσωρινά τους λογαριασμούς που ξεπερνούν το όριο."
+            "value" : "Λήψεις και αναπαραγωγές σε αυτή τη συσκευή τις τελευταίες 24 ώρες: %lld από %lld. Το AudioVault μπλοκάρει προσωρινά τους λογαριασμούς που ξεπερνούν το όριο."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Downloads on this device in the last 24 hours: %lld of %lld. AudioVault temporarily blocks accounts that go over the limit."
+            "value" : "Downloads and playback on this device in the last 24 hours: %lld of %lld. AudioVault temporarily blocks accounts that go over the limit."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descargas en este dispositivo en las últimas 24 horas: %lld de %lld. AudioVault bloquea temporalmente las cuentas que superan el límite."
+            "value" : "Descargas y reproducciones en este dispositivo en las últimas 24 horas: %lld de %lld. AudioVault bloquea temporalmente las cuentas que superan el límite."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lataukset tällä laitteella viimeisten 24 tunnin aikana: %lld/%lld. AudioVault estää rajan ylittävät tilit väliaikaisesti."
+            "value" : "Lataukset ja toistot tällä laitteella viimeisten 24 tunnin aikana: %lld/%lld. AudioVault estää rajan ylittävät tilit väliaikaisesti."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Téléchargements sur cet appareil au cours des dernières 24 heures : %lld sur %lld. AudioVault bloque temporairement les comptes qui dépassent la limite."
+            "value" : "Téléchargements et lectures sur cet appareil au cours des dernières 24 heures : %lld sur %lld. AudioVault bloque temporairement les comptes qui dépassent la limite."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "पिछले 24 घंटों में इस डिवाइस पर डाउनलोड: %2$lld में से %1$lld। सीमा पार करने वाले खातों को AudioVault कुछ समय के लिए ब्लॉक करता है।"
+            "value" : "पिछले 24 घंटों में इस डिवाइस पर डाउनलोड और प्लेबैक: %2$lld में से %1$lld। सीमा पार करने वाले खातों को AudioVault कुछ समय के लिए ब्लॉक करता है।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preuzimanja na ovom uređaju u zadnja 24 sata: %lld od %lld. AudioVault privremeno blokira račune koji prijeđu ograničenje."
+            "value" : "Preuzimanja i reprodukcije na ovom uređaju u zadnja 24 sata: %lld od %lld. AudioVault privremeno blokira račune koji prijeđu ograničenje."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Letöltések ezen az eszközön az elmúlt 24 órában: %lld / %lld. Az AudioVault ideiglenesen letiltja a korlátot túllépő fiókokat."
+            "value" : "Letöltések és lejátszások ezen az eszközön az elmúlt 24 órában: %lld / %lld. Az AudioVault ideiglenesen letiltja a korlátot túllépő fiókokat."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unduhan di perangkat ini dalam 24 jam terakhir: %lld dari %lld. AudioVault memblokir sementara akun yang melampaui batas."
+            "value" : "Unduhan dan pemutaran di perangkat ini dalam 24 jam terakhir: %lld dari %lld. AudioVault memblokir sementara akun yang melampaui batas."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Download su questo dispositivo nelle ultime 24 ore: %lld di %lld. AudioVault blocca temporaneamente gli account che superano il limite."
+            "value" : "Download e riproduzioni su questo dispositivo nelle ultime 24 ore: %lld di %lld. AudioVault blocca temporaneamente gli account che superano il limite."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "過去 24 時間のこのデバイスでのダウンロード: %lld / %lld。上限を超えたアカウントは、AudioVault により一時的にブロックされます。"
+            "value" : "過去 24 時間のこのデバイスでのダウンロードと再生: %lld / %lld。上限を超えたアカウントは、AudioVault により一時的にブロックされます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "지난 24시간 동안 이 기기의 다운로드: %lld / %lld. AudioVault는 한도를 넘는 계정을 일시적으로 차단합니다."
+            "value" : "지난 24시간 동안 이 기기의 다운로드 및 재생: %lld / %lld. AudioVault는 한도를 넘는 계정을 일시적으로 차단합니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Downloads op dit apparaat in de laatste 24 uur: %lld van %lld. AudioVault blokkeert tijdelijk accounts die over de limiet gaan."
+            "value" : "Downloads en afspeelbeurten op dit apparaat in de laatste 24 uur: %lld van %lld. AudioVault blokkeert tijdelijk accounts die over de limiet gaan."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pobrania na tym urządzeniu w ciągu ostatnich 24 godzin: %lld z %lld. AudioVault tymczasowo blokuje konta, które przekraczają limit."
+            "value" : "Pobrania i odtworzenia na tym urządzeniu w ciągu ostatnich 24 godzin: %lld z %lld. AudioVault tymczasowo blokuje konta, które przekraczają limit."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Downloads neste dispositivo nas últimas 24 horas: %lld de %lld. O AudioVault bloqueia temporariamente as contas que ultrapassam o limite."
+            "value" : "Downloads e reproduções neste dispositivo nas últimas 24 horas: %lld de %lld. O AudioVault bloqueia temporariamente as contas que ultrapassam o limite."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descărcări pe acest dispozitiv în ultimele 24 de ore: %lld din %lld. AudioVault blochează temporar conturile care depășesc limita."
+            "value" : "Descărcări și redări pe acest dispozitiv în ultimele 24 de ore: %lld din %lld. AudioVault blochează temporar conturile care depășesc limita."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Загрузок на этом устройстве за последние 24 часа: %lld из %lld. AudioVault временно блокирует аккаунты, превысившие лимит."
+            "value" : "Загрузок и воспроизведений на этом устройстве за последние 24 часа: %lld из %lld. AudioVault временно блокирует аккаунты, превысившие лимит."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stiahnutia v tomto zariadení za posledných 24 hodín: %lld z %lld. AudioVault dočasne blokuje účty, ktoré limit prekročia."
+            "value" : "Stiahnutia a prehrania v tomto zariadení za posledných 24 hodín: %lld z %lld. AudioVault dočasne blokuje účty, ktoré limit prekročia."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prenosi na tej napravi v zadnjih 24 urah: %lld od %lld. AudioVault ob preseženi omejitvi začasno blokira račun."
+            "value" : "Prenosi in predvajanja na tej napravi v zadnjih 24 urah: %lld od %lld. AudioVault ob preseženi omejitvi začasno blokira račun."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Преузимања на овом уређају у последња 24 сата: %lld од %lld. AudioVault привремено блокира налоге који пређу ограничење."
+            "value" : "Преузимања и репродукције на овом уређају у последња 24 сата: %lld од %lld. AudioVault привремено блокира налоге који пређу ограничење."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hämtningar på den här enheten de senaste 24 timmarna: %lld av %lld. AudioVault spärrar tillfälligt konton som överskrider gränsen."
+            "value" : "Hämtningar och uppspelningar på den här enheten de senaste 24 timmarna: %lld av %lld. AudioVault spärrar tillfälligt konton som överskrider gränsen."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son 24 saatte bu cihazdaki indirmeler: %lld / %lld. AudioVault sınırı aşan hesapları geçici olarak engeller."
+            "value" : "Son 24 saatte bu cihazdaki indirmeler ve oynatmalar: %lld / %lld. AudioVault sınırı aşan hesapları geçici olarak engeller."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Завантажень на цьому пристрої за останні 24 години: %lld з %lld. AudioVault тимчасово блокує облікові записи, що перевищили ліміт."
+            "value" : "Завантажень і відтворень на цьому пристрої за останні 24 години: %lld з %lld. AudioVault тимчасово блокує облікові записи, що перевищили ліміт."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设备过去 24 小时内的下载：%lld / %lld。AudioVault 会暂时封锁超过上限的帐户。"
+            "value" : "此设备过去 24 小时内的下载和播放：%lld / %lld。AudioVault 会暂时封锁超过上限的帐户。"
           }
         }
       }
@@ -212259,6 +212591,172 @@
         }
       }
     },
+    "Prijavi se za poslušanje" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سجّل الدخول للاستماع"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlásit se k poslechu"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Anhören anmelden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σύνδεση για ακρόαση"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log in to listen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión para escuchar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kirjaudu kuunnellaksesi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter pour écouter"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "सुनने के लिए लॉग इन करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prijavi se za slušanje"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bejelentkezés a hallgatáshoz"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masuk untuk mendengarkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accedi per ascoltare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログインして聴く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하고 듣기"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log in om te luisteren"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaloguj się, aby słuchać"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fazer login para ouvir"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autentifică-te ca să asculți"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти, чтобы слушать"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prihlásiť sa na počúvanie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prijavi se za poslušanje"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пријави се за слушање"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logga in för att lyssna"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dinlemek için oturum aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Увійти, щоб слухати"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录以收听"
+          }
+        }
+      }
+    },
     "Prijavi se znova" : {
       "localizations" : {
         "ar" : {
@@ -213251,6 +213749,172 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示"
+          }
+        }
+      }
+    },
+    "Prikaži epizode" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إظهار الحلقات"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit díly"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgen anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Εμφάνιση επεισοδίων"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show episodes"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar episodios"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Näytä jaksot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les épisodes"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एपिसोड दिखाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prikaži epizode"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Epizódok megjelenítése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tampilkan episode"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra episodi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에피소드 보기"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon afleveringen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż odcinki"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar episódios"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afișează episoadele"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать эпизоды"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobraziť diely"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prikaži epizode"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прикажи епизоде"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visa avsnitt"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bölümleri göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати епізоди"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示分集"
           }
         }
       }
@@ -245127,6 +245791,172 @@
         }
       }
     },
+    "Sprotno predvajanje tega naslova ni mogoče. Prenesi ga za poslušanje." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن تشغيل هذا العنوان مباشرةً. نزّله للاستماع إليه."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento titul nelze přehrávat přímo. Stáhněte si ho k poslechu."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Titel kann nicht gestreamt werden. Laden Sie ihn zum Anhören."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτός ο τίτλος δεν μπορεί να αναπαραχθεί απευθείας. Κάντε λήψη για να τον ακούσετε."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This title cannot be streamed. Download it to listen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título no se puede reproducir directamente. Descárgalo para escucharlo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tätä nimikettä ei voi toistaa suoraan. Lataa se kuunneltavaksi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce titre ne peut pas être lu directement. Téléchargez-le pour l’écouter."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस शीर्षक को सीधे नहीं चलाया जा सकता। सुनने के लिए इसे डाउनलोड करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj se naslov ne može reproducirati izravno. Preuzmite ga za slušanje."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ez a cím nem játszható le közvetlenül. Töltse le a meghallgatáshoz."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Judul ini tidak dapat diputar langsung. Unduh untuk mendengarkannya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo titolo non può essere riprodotto direttamente. Scaricalo per ascoltarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタイトルは直接再生できません。聴くにはダウンロードしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 제목은 바로 재생할 수 없습니다. 들으려면 다운로드하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze titel kan niet direct worden afgespeeld. Download hem om te luisteren."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tego tytułu nie można odtworzyć bezpośrednio. Pobierz go, aby posłuchać."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título não pode ser reproduzido diretamente. Baixe-o para ouvir."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest titlu nu poate fi redat direct. Descarcă-l ca să îl asculți."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Воспроизвести это напрямую нельзя. Скачайте, чтобы послушать."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento titul sa nedá prehrať priamo. Stiahnite si ho na počúvanie."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprotno predvajanje tega naslova ni mogoče. Prenesi ga za poslušanje."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Овај наслов не може да се репродукује директно. Преузмите га за слушање."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den här titeln kan inte spelas upp direkt. Hämta den för att lyssna."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu içerik doğrudan oynatılamıyor. Dinlemek için indirin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відтворити це напряму не можна. Завантажте, щоб послухати."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此内容无法直接播放。请下载后收听。"
+          }
+        }
+      }
+    },
     "Stanje" : {
       "localizations" : {
         "ar" : {
@@ -271716,7 +272546,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This applies to all episodes published before %@."
+            "value" : "This applies to all episodes published before the episode %@."
           }
         },
         "es" : {
@@ -283805,168 +284635,168 @@
         }
       }
     },
-    "Za ponovno poslušanje bo potreben nov prenos, ki šteje v dnevno omejitev AudioVaulta." : {
+    "Za poslušanje in prenose se prijavi v svoj račun AudioVault." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "للاستماع مرة أخرى، ستحتاج إلى تنزيل جديد، يُحتسب ضمن الحد اليومي لـ AudioVault."
+            "value" : "للاستماع والتنزيل، سجّل الدخول إلى حسابك في AudioVault."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "K novému poslechu bude potřeba nové stažení, které se počítá do denního limitu AudioVault."
+            "value" : "Chcete-li poslouchat a stahovat, přihlaste se ke svému účtu AudioVault."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um sie erneut zu hören, ist ein neuer Download nötig, der auf das tägliche Limit von AudioVault angerechnet wird."
+            "value" : "Melden Sie sich zum Anhören und Herunterladen bei Ihrem AudioVault-Account an."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Για να ακούσετε ξανά, θα χρειαστεί νέα λήψη, η οποία μετράει στο ημερήσιο όριο του AudioVault."
+            "value" : "Για ακρόαση και λήψη, συνδεθείτε στον λογαριασμό σας AudioVault."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To listen again, you will need a new download, which counts toward the daily AudioVault limit."
+            "value" : "To listen and download, log in to your AudioVault account."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para volver a escucharlo necesitarás una nueva descarga, que cuenta para el límite diario de AudioVault."
+            "value" : "Para escuchar y descargar, inicia sesión en tu cuenta de AudioVault."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uutta kuuntelua varten tarvitaan uusi lataus, joka lasketaan AudioVaultin päivittäiseen rajaan."
+            "value" : "Kirjaudu AudioVault-tilillesi, jotta voit kuunnella ja ladata."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour réécouter, un nouveau téléchargement sera nécessaire et comptera dans la limite quotidienne d’AudioVault."
+            "value" : "Pour écouter et télécharger, connectez-vous à votre compte AudioVault."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "दोबारा सुनने के लिए आपको नया डाउनलोड करना होगा, जो AudioVault की दैनिक सीमा में गिना जाता है।"
+            "value" : "सुनने और डाउनलोड करने के लिए अपने AudioVault खाते में लॉग इन करें।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Za ponovno slušanje trebat ćete novo preuzimanje, koje se računa u dnevno ograničenje AudioVaulta."
+            "value" : "Za slušanje i preuzimanje prijavite se na svoj AudioVault račun."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Az újbóli meghallgatáshoz új letöltés szükséges, amely beleszámít az AudioVault napi korlátjába."
+            "value" : "A hallgatáshoz és letöltéshez jelentkezzen be AudioVault-fiókjába."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Untuk mendengarkan lagi, Anda perlu mengunduh ulang, yang dihitung dalam batas harian AudioVault."
+            "value" : "Untuk mendengarkan dan mengunduh, masuk ke akun AudioVault Anda."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per riascoltare servirà un nuovo download, che conta nel limite giornaliero di AudioVault."
+            "value" : "Per ascoltare e scaricare, accedi al tuo account AudioVault."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "もう一度聴くには再ダウンロードが必要になり、AudioVault の 1 日の上限に数えられます。"
+            "value" : "再生やダウンロードをするには、AudioVault アカウントにログインしてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다시 들으려면 새로 다운로드해야 하며, 이는 AudioVault 일일 한도에 포함됩니다."
+            "value" : "듣거나 다운로드하려면 AudioVault 계정으로 로그인하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Om opnieuw te luisteren is een nieuwe download nodig, die meetelt voor de dagelijkse limiet van AudioVault."
+            "value" : "Log in bij je AudioVault-account om te luisteren en te downloaden."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aby słuchać ponownie, trzeba będzie pobrać jeszcze raz, co liczy się do dziennego limitu AudioVault."
+            "value" : "Aby słuchać i pobierać, zaloguj się na swoje konto AudioVault."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para ouvir de novo, será necessário um novo download, que conta para o limite diário do AudioVault."
+            "value" : "Para ouvir e baixar, faça login na sua conta do AudioVault."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ca să asculți din nou, va fi nevoie de o nouă descărcare, care se numără în limita zilnică AudioVault."
+            "value" : "Ca să asculți și să descarci, autentifică-te în contul AudioVault."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы послушать снова, понадобится новая загрузка, которая учитывается в дневном лимите AudioVault."
+            "value" : "Чтобы слушать и скачивать, войдите в свой аккаунт AudioVault."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na ďalšie počúvanie bude potrebné nové stiahnutie, ktoré sa započíta do denného limitu AudioVault."
+            "value" : "Ak chcete počúvať a sťahovať, prihláste sa do svojho účtu AudioVault."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Za ponovno poslušanje bo potreben nov prenos, ki šteje v dnevno omejitev AudioVaulta."
+            "value" : "Za poslušanje in prenose se prijavi v svoj račun AudioVault."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "За поновно слушање биће потребно ново преузимање, које се рачуна у дневно ограничење AudioVault-а."
+            "value" : "Да бисте слушали и преузимали, пријавите се на свој AudioVault налог."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "För att lyssna igen behöver du hämta på nytt, vilket räknas in i AudioVaults dagliga gräns."
+            "value" : "Logga in på ditt AudioVault-konto för att lyssna och hämta."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yeniden dinlemek için, günlük AudioVault sınırına sayılan yeni bir indirme gerekir."
+            "value" : "Dinlemek ve indirmek için AudioVault hesabınızda oturum açın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Щоб послухати знову, знадобиться нове завантаження, яке враховується в денному ліміті AudioVault."
+            "value" : "Щоб слухати й завантажувати, увійдіть у свій обліковий запис AudioVault."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要再次收听，需要重新下载，这会计入 AudioVault 的每日上限。"
+            "value" : "要收听和下载，请登录您的 AudioVault 帐户。"
           }
         }
       }
@@ -284133,172 +284963,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放需要安全的 HTTPS 连接。"
-          }
-        }
-      }
-    },
-    "Za prenos se prijavi v svoj račun AudioVault." : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "للتنزيل، سجّل الدخول إلى حسابك في AudioVault."
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chcete-li stahovat, přihlaste se ke svému účtu AudioVault."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Melden Sie sich zum Herunterladen bei Ihrem AudioVault-Account an."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Για λήψη, συνδεθείτε στον λογαριασμό σας AudioVault."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To download, log in to your AudioVault account."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para descargar, inicia sesión en tu cuenta de AudioVault."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kirjaudu AudioVault-tilillesi, jotta voit ladata."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour télécharger, connectez-vous à votre compte AudioVault."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "डाउनलोड करने के लिए अपने AudioVault खाते में लॉग इन करें।"
-          }
-        },
-        "hr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Za preuzimanje se prijavite na svoj AudioVault račun."
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A letöltéshez jelentkezzen be AudioVault-fiókjába."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untuk mengunduh, masuk ke akun AudioVault Anda."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per scaricare, accedi al tuo account AudioVault."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ダウンロードするには、AudioVault アカウントにログインしてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다운로드하려면 AudioVault 계정으로 로그인하세요."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log in bij je AudioVault-account om te downloaden."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aby pobierać, zaloguj się na swoje konto AudioVault."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Para baixar, faça login na sua conta do AudioVault."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ca să descarci, autentifică-te în contul AudioVault."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чтобы скачивать, войдите в свой аккаунт AudioVault."
-          }
-        },
-        "sk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ak chcete sťahovať, prihláste sa do svojho účtu AudioVault."
-          }
-        },
-        "sl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Za prenos se prijavi v svoj račun AudioVault."
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Да бисте преузимали, пријавите се на свој AudioVault налог."
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logga in på ditt AudioVault-konto för att hämta."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İndirmek için AudioVault hesabınızda oturum açın."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Щоб завантажувати, увійдіть у свій обліковий запис AudioVault."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要下载，请登录您的 AudioVault 帐户。"
           }
         }
       }
@@ -309553,6 +310217,172 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "声道数"
+          }
+        }
+      }
+    },
+    "Število naloženih epizod: %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الحلقات المحمَّلة: %lld"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načtené díly: %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geladene Folgen: %lld"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Επεισόδια που φορτώθηκαν: %lld"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodes loaded: %lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodios cargados: %lld"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ladattuja jaksoja: %lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes chargés : %lld"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "लोड किए गए एपिसोड: %lld"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Učitane epizode: %lld"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betöltött epizódok: %lld"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episode dimuat: %lld"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episodi caricati: %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込んだエピソード: %lld"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "불러온 에피소드: %lld"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geladen afleveringen: %lld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczba wczytanych odcinków: %lld"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episódios carregados: %lld"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Episoade încărcate: %lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загружено эпизодов: %lld"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Načítané diely: %lld"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Število naloženih epizod: %lld"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Учитане епизоде: %lld"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inlästa avsnitt: %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yüklenen bölüm: %lld"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажено епізодів: %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加载的分集数：%lld"
           }
         }
       }

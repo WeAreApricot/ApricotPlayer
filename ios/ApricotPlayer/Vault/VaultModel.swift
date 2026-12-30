@@ -25,12 +25,18 @@ final class VaultModel {
 
     private(set) var email: String?
     var isSigningIn = false
-    /// The title whose download continues after a successful sign-in.
-    private var titleAfterSignIn: VaultTitle?
+    /// What the listener wanted before the sign-in.
+    @ObservationIgnored private var afterSignIn: (@MainActor () -> Void)?
 
     private(set) var saved: [VaultSavedTitle] = []
     private(set) var jobs: [VaultTitle.ID: VaultJob] = [:]
     private(set) var recentDownloads = 0
+    var episodes: [VaultTitle.ID: VaultEpisodes] = [:]
+    @ObservationIgnored private var requestStarts: [UUID: Date] = [:]
+    /// When an old list was last replaced or could not be.
+    @ObservationIgnored var episodeUpdates: [VaultTitle.ID: Date] = [:]
+    @ObservationIgnored var spools: [VaultPart: WeakSpool] = [:]
+    @ObservationIgnored var episodeTasks: [VaultTitle.ID: Task<Void, Never>] = [:]
 
     @ObservationIgnored private var queue: [VaultTitle] = []
     @ObservationIgnored private var running: (title: VaultTitle, task: Task<Void, Never>)?
@@ -40,20 +46,24 @@ final class VaultModel {
     @ObservationIgnored private var ledger: VaultDownloadLedger
     @ObservationIgnored private var loaded: Request?
     @ObservationIgnored private var nextPage: URL?
-    @ObservationIgnored private var isPrepared = false
+    /// The listener signed out, or the password was refused. Only a new sign-in changes that.
+    @ObservationIgnored private var isSignedOut = false
+    @ObservationIgnored private var preparation: Task<Void, Never>?
 
-    private let client: VaultClient
+    let client: VaultClient
     private let store: any VaultCredentialStoring
-    private let files: VaultFiles
+    let files: VaultFiles
+    let cache: VaultCache
     private let resumes: VaultResumeStore
     private let defaults: UserDefaults
-    private let announce: @MainActor (String) -> Void
+    let announce: @MainActor (String) -> Void
 
     init(
         client: VaultClient = VaultClient(),
         store: any VaultCredentialStoring = VaultCredentialStore(),
         files: VaultFiles = VaultFiles(),
         resumes: VaultResumeStore = VaultResumeStore(),
+        cache: VaultCache = VaultCache(),
         defaults: UserDefaults = .standard,
         announce: @escaping @MainActor (String) -> Void = VaultAnnouncement.post
     ) {
@@ -61,6 +71,7 @@ final class VaultModel {
         self.store = store
         self.files = files
         self.resumes = resumes
+        self.cache = cache
         self.defaults = defaults
         self.announce = announce
         ledger = .load(from: defaults)
@@ -69,16 +80,31 @@ final class VaultModel {
     var request: Request { Request(category: category, query: query) }
 
     func prepare() async {
-        guard isPrepared == false else { return }
-        isPrepared = true
+        if let preparation {
+            await preparation.value
+            // The Keychain is closed until the first unlock, for example after a start from the lock screen.
+            if email == nil, isSignedOut == false { await loadLogin() }
+            return
+        }
+        let task = Task { await load() }
+        preparation = task
+        await task.value
+    }
+
+    private func load() async {
         files.removePartial()
+        cache.removePartial()
         saved = files.savedTitles()
         for entry in resumes.entries() where jobs[entry.title.id] == nil && savedTitle(for: entry.title) == nil {
             jobs[entry.title.id] = VaultJob(title: entry.title, phase: .paused(received: entry.received, expected: entry.expected))
         }
         recentDownloads = ledger.count()
-        let credentials = store.load()
-        email = credentials?.email
+        await loadLogin()
+    }
+
+    private func loadLogin() async {
+        guard let credentials = store.load() else { return }
+        email = credentials.email
         await client.use(credentials)
     }
 
@@ -156,7 +182,10 @@ final class VaultModel {
             if VaultError.isCancellation(error) { throw CancellationError() }
             throw VaultError.from(error)
         }
+        // Lists that only waited for the right password open again.
+        for (id, state) in episodes where state == .failed(.loginFailed) || state == .failed(.loginRequired) { episodes[id] = nil }
         self.email = credentials.email
+        isSignedOut = false
         // The session already works, so a Keychain failure only affects the next launch.
         do {
             if remember { try store.save(credentials) } else { try store.delete() }
@@ -164,18 +193,24 @@ final class VaultModel {
             announce(VaultError.from(error).localizedDescription)
         }
         isSigningIn = false
-        if let title = titleAfterSignIn {
-            titleAfterSignIn = nil
-            download(title)
-        }
+        let wanted = afterSignIn
+        afterSignIn = nil
+        wanted?()
     }
 
     func signInDismissed() {
-        titleAfterSignIn = nil
+        afterSignIn = nil
+    }
+
+    /// Asks for the account and then goes on with what the listener wanted.
+    func requestSignIn(then action: @escaping @MainActor () -> Void = {}) {
+        afterSignIn = action
+        isSigningIn = true
     }
 
     func signOut() async throws {
         try store.delete()
+        isSignedOut = true
         queue = []
         jobs = jobs.filter { $0.key == running?.title.id }
         resumes.removeAll()
@@ -199,8 +234,7 @@ final class VaultModel {
         guard savedTitle(for: title) == nil else { return }
         if let job = jobs[title.id], job.isStopped == false { return }
         guard email != nil else {
-            titleAfterSignIn = title
-            isSigningIn = true
+            requestSignIn { [weak self] in self?.download(title) }
             return
         }
         jobs[title.id] = VaultJob(title: title)
@@ -266,8 +300,8 @@ final class VaultModel {
         let resume = resumes.entry(for: title)
         do {
             update(title, .downloading(received: resume?.received ?? 0, expected: resume?.expected ?? 0))
-            let payload = try await client.download(title, resuming: resume?.data) { [weak self] in
-                try await self?.countDownload()
+            let payload = try await client.download(title, resuming: resume?.data) { [weak self] event in
+                try await self?.meter(event)
             } progress: { [weak self] received, expected in
                 Task { @MainActor in self?.update(title, .downloading(received: received, expected: expected)) }
             }
@@ -302,16 +336,31 @@ final class VaultModel {
         let failure = VaultError.from(error)
         jobs[title.id]?.phase = .failed(failure)
         announce(String(localized: "Prenos ni uspel: \(title.name). \(failure.localizedDescription)"))
-        if failure == .loginFailed || failure == .loginRequired {
-            // The remembered password no longer works. The next attempt asks for a new one.
-            try? store.delete()
-            email = nil
-        }
+        forgetLogin(after: failure)
     }
 
-    private func countDownload() throws {
+    /// A remembered password that no longer works is not used again. The next attempt asks for a new one.
+    func forgetLogin(after failure: VaultError) {
+        guard failure == .loginFailed || failure == .loginRequired else { return }
+        email = nil
+        guard failure == .loginFailed else { return }
+        try? store.delete()
+        isSignedOut = true
+        Task { await client.use(nil) }
+    }
+
+    /// Older requests leave the count by themselves.
+    func updateCount() {
+        let count = ledger.count()
+        if recentDownloads != count { recentDownloads = count }
+    }
+
+    func meter(_ event: VaultMeterEvent) throws {
         defer { recentDownloads = ledger.count() }
-        try ledger.record()
+        switch event {
+        case .sending(let id): requestStarts[id] = try ledger.record()
+        case .returned(let id): if let start = requestStarts.removeValue(forKey: id) { ledger.giveBack(start) }
+        }
         ledger.save(to: defaults)
     }
 

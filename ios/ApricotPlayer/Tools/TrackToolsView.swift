@@ -16,7 +16,9 @@ struct TrackToolsView: View {
                     Text("Orodja niso na voljo za vsebino v živo.")
                 } else if !isLocal {
                     Text("Za obdelavo mora biti posnetek v napravi. Prepis lahko dodaš že zdaj.")
-                    Button("Prenesi posnetek", systemImage: "arrow.down.circle", action: download)
+                    if (try? DownloadPolicy.medium(for: track)) != nil {
+                        Button("Prenesi posnetek", systemImage: "arrow.down.circle", action: download)
+                    }
                 }
             }
             if !track.isLive {

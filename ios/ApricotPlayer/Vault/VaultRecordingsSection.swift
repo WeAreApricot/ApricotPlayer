@@ -11,13 +11,7 @@ struct VaultRecordingsSection: View {
     var body: some View {
         let tracks = model.tracks(of: saved)
         Section {
-            if tracks.count > 1 {
-                Button("Predvajaj vse", systemImage: "play.fill") { player.playAll(tracks) }
-            }
-            ForEach(tracks.enumerated(), id: \.element.id) { index, track in
-                // The context lets the next episode follow.
-                TrackRow(track: track, context: tracks, index: index)
-            }
+            VaultTrackRows(tracks: tracks)
         } header: {
             Text(tracks.count > 1 ? "Epizode" : "Posnetek")
         } footer: {
@@ -33,7 +27,7 @@ struct VaultRecordingsSection: View {
             .confirmationDialog("Izbrišem prenesene posnetke?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Izbriši", role: .destructive, action: delete)
             } message: {
-                Text("Za ponovno poslušanje bo potreben nov prenos, ki šteje v dnevno omejitev AudioVaulta.")
+                Text("Posnetki ne bodo več na voljo brez povezave. Še vedno jih lahko predvajaš prek spleta.")
             }
         } footer: {
             if let deleteError {

@@ -17,6 +17,7 @@ final class VaultDownloadObserver: VaultRedirectPolicy, @unchecked Sendable {
     private let state = Mutex(State())
     private let progress: @Sendable (Int64, Int64) -> Void
 
+    var hasAnswer: Bool { state.withLock { $0.task?.response != nil } }
     var failure: VaultError? { state.withLock { $0.failure } }
 
     init(progress: @escaping @Sendable (Int64, Int64) -> Void) {

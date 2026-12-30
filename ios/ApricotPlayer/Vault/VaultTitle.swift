@@ -9,9 +9,7 @@ struct VaultTitle: Identifiable, Hashable, Codable, Sendable {
 
     var id: String { number }
 
-    var downloadURL: URL {
-        VaultAddress.base.appending(path: "download/\(number)")
-    }
+    var downloadURL: URL { VaultAddress.download(number) }
 
     /// The official catalog page that lists this title.
     var sourceURL: URL {

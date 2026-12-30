@@ -39,7 +39,8 @@ final class QuickPreview {
         }
     }
 
-    static func supports(_ track: Track) -> Bool { track.kind != .iptv }
+    /// A preview from AudioVault would count as a whole download there.
+    static func supports(_ track: Track) -> Bool { track.kind != .iptv && (track.kind != .audioVault || track.url.isFileURL) }
 
     func toggle(_ track: Track, player: Player) {
         if trackID == track.id { stop() } else { play(track, player: player) }

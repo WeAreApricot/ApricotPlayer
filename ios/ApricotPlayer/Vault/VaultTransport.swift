@@ -8,6 +8,9 @@ protocol VaultTransport: Sendable {
         resuming: Data?,
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64) -> Void
     ) async throws -> (URL, HTTPURLResponse)
+    /// Returns as soon as the server answers. The content follows piece by piece.
+    /// - Parameter isShort: A small answer that must not wait behind a long one.
+    func stream(for request: URLRequest, isShort: Bool) async throws -> (VaultOpening.Chunks, HTTPURLResponse)
     /// Forgets the cookies of the signed-in session.
     func reset() async
 }

@@ -21,6 +21,8 @@ enum VaultError: LocalizedError, Equatable, Sendable {
     case unsupportedAudio
     case dailyLimit
     case cannotResume
+    case cannotStream
+    case severalRecordings
     case keychain
 
     var errorDescription: String? {
@@ -32,7 +34,7 @@ enum VaultError: LocalizedError, Equatable, Sendable {
         case .loginFailed:
             String(localized: "E-poštni naslov ali geslo za AudioVault ni pravilno.")
         case .loginRequired:
-            String(localized: "Za prenos se prijavi v svoj račun AudioVault.")
+            String(localized: "Za poslušanje in prenose se prijavi v svoj račun AudioVault.")
         case .accessDenied:
             String(localized: "AudioVault je zavrnil dostop. Račun je morda blokiran zaradi dnevne omejitve prenosov. Stanje preveri na strani AudioVault.")
         case .notFound:
@@ -65,14 +67,26 @@ enum VaultError: LocalizedError, Equatable, Sendable {
             String(localized: "Dosežena je omejitev 25 prenosov v 24 urah. AudioVault ob preseženi omejitvi blokira račun. Poskusi pozneje.")
         case .cannotResume:
             String(localized: "Prenosa ni bilo mogoče nadaljevati. Ob novem poskusu se začne od začetka.")
+        case .cannotStream, .severalRecordings:
+            String(localized: "Sprotno predvajanje tega naslova ni mogoče. Prenesi ga za poslušanje.")
         case .keychain:
             String(localized: "Prijave ni bilo mogoče shraniti v Keychain.")
         }
     }
 
+    /// True when nothing was sent, so AudioVault cannot count it.
+    static func neverArrived(_ error: any Error) -> Bool {
+        let codes: Set<URLError.Code> = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+                                         .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost]
+        guard let error = error as? URLError, codes.contains(error.code) else { return false }
+        // A redirect means that AudioVault itself has already answered.
+        return error.failingURL.map(VaultAddress.isTrusted) ?? true
+    }
+
     static func from(_ error: any Error) -> VaultError {
         if let error = error as? VaultError { return error }
         if let error = error as? VaultInterruption { return from(error.reason) }
+        if error is VaultSpool.PackageChanged { return .invalidPage }
         if let error = error as? URLError {
             return switch error.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: .offline

@@ -16,6 +16,10 @@ enum VaultAddress {
         return URL(string: "\(page.absoluteString)?\(form([("search", query)]))") ?? page
     }
 
+    static func download(_ number: String) -> URL {
+        base.appending(path: "download/\(number)")
+    }
+
     static func isTrusted(_ url: URL) -> Bool {
         guard isSecure(url), let host = url.host()?.lowercased() else { return false }
         return trustedHosts.contains(host)
