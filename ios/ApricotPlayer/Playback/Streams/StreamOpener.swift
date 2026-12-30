@@ -53,6 +53,8 @@ struct StreamOpener: Sendable {
         if let ready = try ready(request) { return ready }
         if needsGuard(request) {
             let answer = try await probe.look(at: request, timeout: 12, limit: Self.listLimit)
+            // A podcast with a key in the address may also ask for a login. The player has it.
+            if answer.status == 401, request.rule == .open { return request.moved(to: answer.url) }
             try Self.check(answer)
             try await checkEntries(of: answer, for: request)
             // The player gets the end of the way, so nobody can redirect it again.
@@ -145,11 +147,13 @@ struct StreamOpener: Sendable {
         try Self.checkParts(of: answer)
         let lists = HLSVariant.lists(in: answer.text, at: answer.url).filter(\.isSecure)
         try await withThrowingTaskGroup(of: Void.self) { group in
-            for url in lists.prefix(Self.maximumLists) {
+            for (index, url) in lists.prefix(Self.maximumLists).enumerated() {
+                // Some providers refuse many connections at once.
+                if index >= 3 { try await group.next() }
                 let next = request.moved(to: url)
                 group.addTask {
                     do {
-                        try await Self.checkParts(of: probe.look(at: next, timeout: 12, limit: Self.listLimit))
+                        try await Self.checkParts(of: probe.look(at: next, timeout: 6, limit: Self.listLimit))
                     } catch StreamError.connection {
                         // The player cannot use a list that does not answer either.
                     }

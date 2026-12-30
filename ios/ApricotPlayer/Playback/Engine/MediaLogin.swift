@@ -31,6 +31,12 @@ final class MediaLogin: NSObject, AVAssetResourceLoaderDelegate, Sendable {
 }
 
 extension PodcastLogin {
+    /// Without a proposal nothing else was tried.
+    func matches(_ proposed: URLCredential?) -> Bool {
+        guard let proposed else { return true }
+        return proposed.user == user && proposed.password == password
+    }
+
     /// Nil for another server, a connection without HTTPS, and a login that was already refused.
     func credential(
         for space: URLProtectionSpace, origin: URL, failures: Int, persistence: URLCredential.Persistence = .none

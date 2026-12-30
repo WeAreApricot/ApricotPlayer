@@ -67,8 +67,11 @@ extension Player {
         watch(request)
     }
 
-    /// The system player reads later lists and parts by itself. The first one that takes a login over HTTP ends playback.
+    /// The system player reads later lists and parts by itself and tells about a request only after sending it.
+    /// The first one that takes a login over HTTP ends playback, so no other follows.
     private func watch(_ request: StreamRequest) {
+        // Another address of the same recording opens without a new generation.
+        watchTask?.cancel()
         guard streams.needsGuard(request), let item = engine.currentItem else { return }
         let generation = generation
         watchTask = Task {

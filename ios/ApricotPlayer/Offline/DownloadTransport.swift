@@ -1,6 +1,6 @@
 import Foundation
 
-typealias DownloadLoginSource = @MainActor @Sendable (UUID) -> (login: PodcastLogin, origin: URL)?
+typealias DownloadLoginSource = @MainActor @Sendable (UUID) async -> (login: PodcastLogin, origin: URL)?
 
 @MainActor
 protocol DownloadTransport: AnyObject {

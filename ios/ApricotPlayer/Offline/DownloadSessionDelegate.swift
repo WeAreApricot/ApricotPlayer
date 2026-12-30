@@ -35,8 +35,11 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         guard let token = task.downloadToken, let source = logins.withLock({ $0 }), let known = await source(token),
               let credential = known.login.credential(
-                  for: challenge.protectionSpace, origin: known.origin, failures: challenge.previousFailureCount, persistence: .forSession
-              ) else { return (.performDefaultHandling, nil) }
+                  for: challenge.protectionSpace, origin: known.origin,
+                  // A remembered login of another podcast, or an old password, does not count as a refusal of this one.
+                  failures: known.login.matches(challenge.proposedCredential) ? challenge.previousFailureCount : 0,
+                  persistence: .forSession
+              ), challenge.previousFailureCount < 3 else { return (.performDefaultHandling, nil) }
         return (.useCredential, credential)
     }
 

@@ -25,6 +25,8 @@ final class Downloads {
     @ObservationIgnored private let validate: @Sendable (URL, DownloadMedium) async -> DownloadValidation
     @ObservationIgnored private let announce: @MainActor (String) -> Void
     @ObservationIgnored private let login: @MainActor (Track) -> PodcastLogin?
+    /// Reads the podcasts, which a launch in the background has not done yet.
+    @ObservationIgnored private let preparesLogins: @MainActor () async -> Void
     /// Called once when a transfer ends with a saved copy or a failure.
     @ObservationIgnored private let report: @MainActor (DownloadRecord) -> Void
     @ObservationIgnored private var isLoaded = false
@@ -37,7 +39,8 @@ final class Downloads {
             files: files, transport: URLSessionDownloadTransport(files: files),
             capacity: { files.availableCapacity() }, validate: DownloadValidator.validate,
             announce: { AccessibilityNotification.Announcement($0).post() },
-            login: { PodcastStore.shared.mediaLogin(for: $0) }, report: DownloadNotices.report
+            login: { PodcastStore.shared.mediaLogin(for: $0) },
+            preparesLogins: { await PodcastStore.shared.load() }, report: DownloadNotices.report
         )
     }
 
@@ -47,6 +50,7 @@ final class Downloads {
         validate: @escaping @Sendable (URL, DownloadMedium) async -> DownloadValidation,
         announce: @escaping @MainActor (String) -> Void,
         login: @escaping @MainActor (Track) -> PodcastLogin? = { _ in nil },
+        preparesLogins: @escaping @MainActor () async -> Void = {},
         report: @escaping @MainActor (DownloadRecord) -> Void = { _ in }
     ) {
         self.files = files
@@ -55,10 +59,12 @@ final class Downloads {
         self.validate = validate
         self.announce = announce
         self.login = login
+        self.preparesLogins = preparesLogins
         self.report = report
         load()
         // Asked for each transfer, so it also works after the system continued one without the app.
         transport.answerLogins { [weak self] token in
+            await self?.preparesLogins()
             guard let self, let record = records.first(where: { $0.token == token }),
                   let login = login(record.track) else { return nil }
             return (login, record.track.requestURL)
@@ -342,7 +348,7 @@ final class Downloads {
             return true
         }
         if let available = capacity(), available < Self.reservedCapacity {
-            guard fail(at: index, .insufficientSpace) else {
+            guard fail(at: index, .insufficientSpace, isNew: true) else {
                 records[index] = previous
                 return false
             }
@@ -425,7 +431,7 @@ final class Downloads {
     }
 
     @discardableResult
-    private func fail(at index: Int, _ failure: DownloadFailure) -> Bool {
+    private func fail(at index: Int, _ failure: DownloadFailure, isNew: Bool = false) -> Bool {
         // Only an interrupted attempt can still produce a result worth keeping.
         if failure != .interrupted {
             try? files.removeMedia(of: records[index])
@@ -435,7 +441,8 @@ final class Downloads {
         records[index].state = .failed(failure)
         progress[records[index].id] = nil
         let isSaved = persist()
-        report(records[index])
+        // A start that could not be saved is taken back, so there is nothing to report.
+        if isSaved || !isNew { report(records[index]) }
         return isSaved
     }
 
