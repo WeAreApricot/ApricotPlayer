@@ -10,6 +10,7 @@ struct VaultTitleView: View {
             if let saved = model.savedTitle(for: title) {
                 VaultRecordingsSection(saved: saved, model: model)
             } else {
+                VaultListenSection(title: title, model: model)
                 VaultDownloadSection(title: title, model: model)
             }
             Section("Vir") {

@@ -5,6 +5,11 @@ enum VaultLimits {
     static let download: Int64 = 8 * 1024 * 1024 * 1024
     static let extracted: UInt64 = 16 * 1024 * 1024 * 1024
     static let entries = 10_000
+    /// The list of files in a season package is nearly always inside this last piece.
+    static let packageTail: Int64 = 256 * 1024
+    static let packageList: Int64 = 65 * 1024 * 1024
+    /// Recordings that were played to the end of their transfer, kept for the next time.
+    static let listeningCache: Int64 = 1024 * 1024 * 1024
     /// Stated in the AudioVault FAQ. Accounts that go over it are blocked.
     static let downloadsPerDay = 25
 

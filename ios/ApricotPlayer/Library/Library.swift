@@ -172,6 +172,7 @@ import SwiftUI
     func resolvedURL(for track: Track) -> URL {
         if IPTVResolver.handles(track) { return IPTVResolver.resolve(track) ?? track.url }
         if let offline = Downloads.shared.localURL(for: track) { return offline }
+        if let part = VaultPart(track), let file = VaultFiles().file(of: part) { return file }
         guard track.url.isFileURL else { return track.requestURL }
         return Self.remap(track.url)
     }

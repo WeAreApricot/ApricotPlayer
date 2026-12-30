@@ -104,6 +104,7 @@ final class Player {
     @ObservationIgnored var stream: StreamRequest?
     @ObservationIgnored var isStreamChecked = false
     @ObservationIgnored var streams = StreamOpener.shared
+    @ObservationIgnored var vault = VaultModel.shared
     @ObservationIgnored var retryTask: Task<Void, Never>?
     @ObservationIgnored var prepareTask: Task<Void, Never>?
     @ObservationIgnored var watchTask: Task<Void, Never>?

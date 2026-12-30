@@ -25,12 +25,13 @@ final class VaultModel {
 
     private(set) var email: String?
     var isSigningIn = false
-    /// The title whose download continues after a successful sign-in.
-    private var titleAfterSignIn: VaultTitle?
+    /// What the listener wanted before the sign-in.
+    @ObservationIgnored private var afterSignIn: (@MainActor () -> Void)?
 
     private(set) var saved: [VaultSavedTitle] = []
     private(set) var jobs: [VaultTitle.ID: VaultJob] = [:]
     private(set) var recentDownloads = 0
+    var episodes: [VaultTitle.ID: VaultEpisodes] = [:]
 
     @ObservationIgnored private var queue: [VaultTitle] = []
     @ObservationIgnored private var running: (title: VaultTitle, task: Task<Void, Never>)?
@@ -40,20 +41,22 @@ final class VaultModel {
     @ObservationIgnored private var ledger: VaultDownloadLedger
     @ObservationIgnored private var loaded: Request?
     @ObservationIgnored private var nextPage: URL?
-    @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var preparation: Task<Void, Never>?
 
-    private let client: VaultClient
+    let client: VaultClient
     private let store: any VaultCredentialStoring
-    private let files: VaultFiles
+    let files: VaultFiles
+    let cache: VaultCache
     private let resumes: VaultResumeStore
     private let defaults: UserDefaults
-    private let announce: @MainActor (String) -> Void
+    let announce: @MainActor (String) -> Void
 
     init(
         client: VaultClient = VaultClient(),
         store: any VaultCredentialStoring = VaultCredentialStore(),
         files: VaultFiles = VaultFiles(),
         resumes: VaultResumeStore = VaultResumeStore(),
+        cache: VaultCache = VaultCache(),
         defaults: UserDefaults = .standard,
         announce: @escaping @MainActor (String) -> Void = VaultAnnouncement.post
     ) {
@@ -61,6 +64,7 @@ final class VaultModel {
         self.store = store
         self.files = files
         self.resumes = resumes
+        self.cache = cache
         self.defaults = defaults
         self.announce = announce
         ledger = .load(from: defaults)
@@ -69,9 +73,15 @@ final class VaultModel {
     var request: Request { Request(category: category, query: query) }
 
     func prepare() async {
-        guard isPrepared == false else { return }
-        isPrepared = true
+        if let preparation { return await preparation.value }
+        let task = Task { await load() }
+        preparation = task
+        await task.value
+    }
+
+    private func load() async {
         files.removePartial()
+        cache.removePartial()
         saved = files.savedTitles()
         for entry in resumes.entries() where jobs[entry.title.id] == nil && savedTitle(for: entry.title) == nil {
             jobs[entry.title.id] = VaultJob(title: entry.title, phase: .paused(received: entry.received, expected: entry.expected))
@@ -164,14 +174,19 @@ final class VaultModel {
             announce(VaultError.from(error).localizedDescription)
         }
         isSigningIn = false
-        if let title = titleAfterSignIn {
-            titleAfterSignIn = nil
-            download(title)
-        }
+        let wanted = afterSignIn
+        afterSignIn = nil
+        wanted?()
     }
 
     func signInDismissed() {
-        titleAfterSignIn = nil
+        afterSignIn = nil
+    }
+
+    /// Asks for the account and then goes on with what the listener wanted.
+    func requestSignIn(then action: @escaping @MainActor () -> Void = {}) {
+        afterSignIn = action
+        isSigningIn = true
     }
 
     func signOut() async throws {
@@ -199,8 +214,7 @@ final class VaultModel {
         guard savedTitle(for: title) == nil else { return }
         if let job = jobs[title.id], job.isStopped == false { return }
         guard email != nil else {
-            titleAfterSignIn = title
-            isSigningIn = true
+            requestSignIn { [weak self] in self?.download(title) }
             return
         }
         jobs[title.id] = VaultJob(title: title)
@@ -302,14 +316,17 @@ final class VaultModel {
         let failure = VaultError.from(error)
         jobs[title.id]?.phase = .failed(failure)
         announce(String(localized: "Prenos ni uspel: \(title.name). \(failure.localizedDescription)"))
-        if failure == .loginFailed || failure == .loginRequired {
-            // The remembered password no longer works. The next attempt asks for a new one.
-            try? store.delete()
-            email = nil
-        }
+        forgetLogin(after: failure)
     }
 
-    private func countDownload() throws {
+    /// A remembered password that no longer works is not used again. The next attempt asks for a new one.
+    func forgetLogin(after failure: VaultError) {
+        guard failure == .loginFailed || failure == .loginRequired else { return }
+        try? store.delete()
+        email = nil
+    }
+
+    func countDownload() throws {
         defer { recentDownloads = ledger.count() }
         try ledger.record()
         ledger.save(to: defaults)

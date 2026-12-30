@@ -2,6 +2,9 @@ import Foundation
 
 /// A ZIP reader for AudioVault season packages: stored and deflated files, including ZIP64.
 struct VaultArchive {
+    /// The list begins before the part of a remote package that is already here.
+    struct Missing: Error { let start: Int64 }
+
     let entries: [VaultArchiveEntry]
     private let handle: FileHandle
     private let length: UInt64
@@ -16,15 +19,16 @@ struct VaultArchive {
     init(_ file: URL) throws {
         handle = try FileHandle(forReadingFrom: file)
         length = try handle.seekToEnd()
-        entries = try Self.readEntries(handle, length: length)
+        entries = try Self.readEntries(length: length) { [handle, length] offset, count in
+            try Self.read(handle, at: offset, count: count, length: length)
+        }
         try VaultArchiveEntry.validate(entries)
     }
 
     /// Writes one file and checks its size and CRC-32. `progress` gets the bytes written since the last call.
     func extract(_ entry: VaultArchiveEntry, to target: URL, progress: (UInt64) -> Void) throws {
-        let header = try Self.read(handle, at: entry.headerOffset, count: 30, length: length)
-        guard header.integer(at: 0, as: UInt32.self) == 0x0403_4b50 else { throw VaultError.damagedPackage }
-        let skipped = 30 + UInt64(header.integer(at: 26, as: UInt16.self)) + UInt64(header.integer(at: 28, as: UInt16.self))
+        let header = try Self.read(handle, at: entry.headerOffset, count: Self.headerLength, length: length)
+        let skipped = UInt64(try Self.contentOffset(in: header))
         let start = entry.headerOffset + skipped
         guard start <= length, entry.compressedSize <= length - start else { throw VaultError.damagedPackage }
         try handle.seek(toOffset: start)
@@ -54,6 +58,14 @@ struct VaultArchive {
         guard written == entry.size, decoder.checksum == entry.crc else { throw VaultError.damagedPackage }
     }
 
+    static let headerLength = 30
+
+    /// Where the content of a file begins, counted from its own header.
+    static func contentOffset(in header: Data) throws -> Int {
+        guard header.count >= headerLength, header.integer(at: 0, as: UInt32.self) == 0x0403_4b50 else { throw VaultError.damagedPackage }
+        return headerLength + Int(header.integer(at: 26, as: UInt16.self)) + Int(header.integer(at: 28, as: UInt16.self))
+    }
+
     // MARK: Directory
 
     private static func read(_ handle: FileHandle, at offset: UInt64, count: Int, length: UInt64) throws -> Data {
@@ -63,12 +75,13 @@ struct VaultArchive {
         return data
     }
 
-    private static func readEntries(_ handle: FileHandle, length: UInt64) throws -> [VaultArchiveEntry] {
+    /// Finds the list of files. `read` returns exactly the bytes at an offset.
+    static func readEntries(length: UInt64, read: (_ offset: UInt64, _ count: Int) throws -> Data) throws -> [VaultArchiveEntry] {
         guard length >= 22 else { throw VaultError.damagedPackage }
         // The end record can be followed by a comment of at most 65,535 bytes.
         let tailCount = Int(min(length, 65_535 + 22))
         let tailStart = length - UInt64(tailCount)
-        let tail = try read(handle, at: tailStart, count: tailCount, length: length)
+        let tail = try read(tailStart, tailCount)
         guard let end = stride(from: tailCount - 22, through: 0, by: -1)
             .first(where: { tail.integer(at: $0, as: UInt32.self) == 0x0605_4b50 }) else { throw VaultError.damagedPackage }
 
@@ -76,10 +89,10 @@ struct VaultArchive {
         var directorySize = UInt64(tail.integer(at: end + 12, as: UInt32.self))
         var directoryOffset = UInt64(tail.integer(at: end + 16, as: UInt32.self))
         if directoryEnd >= 76 {
-            let locator = try read(handle, at: directoryEnd - 20, count: 20, length: length)
+            let locator = try read(directoryEnd - 20, 20)
             if locator.integer(at: 0, as: UInt32.self) == 0x0706_4b50 {
                 directoryEnd -= 76
-                let record = try read(handle, at: directoryEnd, count: 56, length: length)
+                let record = try read(directoryEnd, 56)
                 guard record.integer(at: 0, as: UInt32.self) == 0x0606_4b50 else { throw VaultError.damagedPackage }
                 directorySize = record.integer(at: 40, as: UInt64.self)
                 directoryOffset = record.integer(at: 48, as: UInt64.self)
@@ -91,7 +104,7 @@ struct VaultArchive {
               directoryOffset <= directoryEnd - directorySize else { throw VaultError.damagedPackage }
         let start = directoryEnd - directorySize
         let shift = start - directoryOffset
-        let directory = try read(handle, at: start, count: Int(directorySize), length: length)
+        let directory = try read(start, Int(directorySize))
         return try parse(directory, shift: shift)
     }
 

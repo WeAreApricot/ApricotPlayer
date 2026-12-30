@@ -16,6 +16,10 @@ actor VaultClient {
     private let transport: any VaultTransport
     private var credentials: VaultCredentials?
     private var isSignedIn = false
+    /// A sign-in in progress, shared by everybody who needs it.
+    private var login: Task<Void, any Error>?
+    /// Addresses at the storage server where AudioVault sent earlier requests. They hold a signature and stay in memory.
+    private var storage: [VaultTitle.ID: URL] = [:]
 
     init(transport: any VaultTransport = VaultURLSessionTransport()) {
         self.transport = transport
@@ -71,6 +75,7 @@ actor VaultClient {
     func signOut() async {
         credentials = nil
         isSignedIn = false
+        storage = [:]
         await transport.reset()
     }
 
@@ -84,21 +89,36 @@ actor VaultClient {
         willRequest: @Sendable () async throws -> Void = {},
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64) -> Void
     ) async throws -> Payload {
+        try await signedIn {
+            try await requestDownload(title, resuming: resuming, willRequest: willRequest, progress: progress)
+        }
+    }
+
+    private func signedIn<T: Sendable>(_ work: () async throws -> T) async throws -> T {
         if isSignedIn {
             do {
-                return try await requestDownload(title, resuming: resuming, willRequest: willRequest, progress: progress)
+                return try await work()
             } catch VaultError.loginRequired {
                 // The session expired since the last sign-in. One new attempt is enough.
             }
         }
-        guard let credentials else { throw VaultError.loginRequired }
-        try await signIn(credentials)
+        try await signInAgain()
         do {
-            return try await requestDownload(title, resuming: resuming, willRequest: willRequest, progress: progress)
+            return try await work()
         } catch VaultError.loginRequired {
-            // The account is right, but AudioVault still refuses the download.
+            // The account is right, but AudioVault still refuses the title.
             throw VaultError.accessDenied
         }
+    }
+
+    /// A second sign-in at the same time would throw away the cookies of the first one.
+    private func signInAgain() async throws {
+        if let login { return try await login.value }
+        guard let credentials else { throw VaultError.loginRequired }
+        let task = Task { try await signIn(credentials) }
+        login = task
+        defer { login = nil }
+        try await task.value
     }
 
     private func requestDownload(
@@ -118,18 +138,113 @@ actor VaultClient {
             throw VaultInterruption(resumeData: resuming, reason: error)
         }
         do {
-            try Self.check(response)
-            guard let url = response.url, VaultAddress.isSecure(url) else { throw VaultError.untrustedAddress }
-            if VaultAddress.isLogin(url) {
-                isSignedIn = false
-                throw VaultError.loginRequired
-            }
-            guard response.mimeType?.lowercased() != "text/html" else { throw VaultError.notAudio }
+            _ = try checkMedia(response)
         } catch {
             try? FileManager.default.removeItem(at: file)
             throw error
         }
         return Payload(file: file, suggestedName: response.suggestedFilename, contentType: response.mimeType)
+    }
+
+    /// The final address of an answer with media.
+    private func checkMedia(_ response: HTTPURLResponse) throws -> URL {
+        try Self.check(response)
+        guard let url = response.url, VaultAddress.isSecure(url) else { throw VaultError.untrustedAddress }
+        if VaultAddress.isLogin(url) {
+            isSignedIn = false
+            throw VaultError.loginRequired
+        }
+        guard response.mimeType?.lowercased() != "text/html" else { throw VaultError.notAudio }
+        return url
+    }
+
+    // MARK: Listening
+
+    /// Opens a part of a title. `willRequest` runs before each request to AudioVault, but not before one that goes
+    /// straight to its storage server.
+    func open(
+        _ number: VaultTitle.ID,
+        _ range: VaultByteRange,
+        willRequest: @Sendable () async throws -> Void = {}
+    ) async throws -> VaultOpening {
+        if let address = storage[number] {
+            do {
+                return try await requestPart(of: address, range).opening
+            } catch let error as VaultError {
+                // The signature has expired. AudioVault gives a new one.
+                guard error != .tooLarge else { throw error }
+                storage[number] = nil
+            }
+        }
+        return try await signedIn {
+            try await willRequest()
+            let (opening, address) = try await requestPart(of: VaultAddress.download(number), range)
+            if VaultAddress.isTrusted(address) == false { storage[number] = address }
+            return opening
+        }
+    }
+
+    private func requestPart(of url: URL, _ range: VaultByteRange) async throws -> (opening: VaultOpening, address: URL) {
+        var request = URLRequest(url: url)
+        request.setValue(range.header, forHTTPHeaderField: "Range")
+        // Positions in a compressed answer would mean something else.
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let (chunks, response) = try await transport.stream(for: request)
+        let address = try checkMedia(response)
+        var opening = VaultOpening(suggestedName: response.suggestedFilename, contentType: response.mimeType, chunks: chunks)
+        if response.statusCode == 206 {
+            guard let part = VaultByteRange.parse(response.value(forHTTPHeaderField: "Content-Range")) else {
+                throw VaultError.invalidPage
+            }
+            opening.isPartial = true
+            opening.start = part.range.lowerBound
+            opening.total = part.total
+        } else if response.expectedContentLength > 0 {
+            opening.total = response.expectedContentLength
+        }
+        guard opening.total ?? 0 <= VaultLimits.download else { throw VaultError.tooLarge }
+        return (opening, address)
+    }
+
+    /// Reads only the list of files at the end of a season package.
+    func package(_ number: VaultTitle.ID, willRequest: @Sendable () async throws -> Void = {}) async throws -> VaultPackage {
+        let tail = try await part(number, .last(VaultLimits.packageTail), willRequest: willRequest)
+        let length = tail.total
+        var window = tail
+        // The list of a very large package can begin before the first piece.
+        for _ in 0..<3 {
+            do {
+                let entries = try VaultArchive.readEntries(length: UInt64(length)) { offset, count in
+                    let start = Int64(offset) - window.start
+                    guard start >= 0 else { throw VaultArchive.Missing(start: Int64(offset)) }
+                    guard start + Int64(count) <= Int64(window.data.count) else { throw VaultError.damagedPackage }
+                    return window.data.subdata(in: Int(start)..<(Int(start) + count))
+                }
+                return try VaultPackage(number: number, length: length, entries: entries)
+            } catch let missing as VaultArchive.Missing {
+                guard length - missing.start <= VaultLimits.packageList else { throw VaultError.damagedPackage }
+                let before = try await part(number, .from(missing.start, through: window.start - 1), willRequest: willRequest)
+                guard before.start == missing.start, before.total == length,
+                      Int64(before.data.count) == window.start - missing.start else { throw VaultError.invalidPage }
+                window = (before.start, length, before.data + window.data)
+            }
+        }
+        throw VaultError.damagedPackage
+    }
+
+    private func part(
+        _ number: VaultTitle.ID, _ range: VaultByteRange, willRequest: @Sendable () async throws -> Void
+    ) async throws -> (start: Int64, total: Int64, data: Data) {
+        let opening = try await open(number, range, willRequest: willRequest)
+        // Without support for ranges the whole package would arrive.
+        guard opening.isPartial, let total = opening.total else { throw VaultError.cannotStream }
+        var data = Data()
+        for try await chunk in opening.chunks {
+            data += chunk
+            guard data.count <= VaultLimits.packageList else { throw VaultError.invalidPage }
+        }
+        try Task.checkCancellation()
+        return (opening.start, total, data)
     }
 
     // MARK: Pages

@@ -87,6 +87,8 @@ extension Player {
             if root.startAccessingSecurityScopedResource() { standby.scopedURL = root }
             return (try await Self.asset(for: file), true)
         }
+        // Opening it early would mean another request to AudioVault, perhaps in vain.
+        guard streamedVaultPart(of: track) == nil else { throw StandbyItem.Unsuitable() }
         let url = library.resolvedURL(for: track)
         // An address with a login or without HTTPS is first checked by `StreamOpener`.
         let isPublic = url.isSecure && !url.holdsCredentials && !IPTVResolver.handles(track)

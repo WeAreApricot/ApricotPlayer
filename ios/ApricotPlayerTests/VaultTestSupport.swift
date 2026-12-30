@@ -28,6 +28,11 @@ final class VaultFakeTransport: VaultTransport {
         var type = "text/html"
         var name: String?
         var body = Data()
+        /// Bytes after which the connection breaks.
+        var breaksAfter: Int?
+        var ignoresRange = false
+        /// The pause after each piece of a stream.
+        var pause = Duration.zero
     }
 
     private struct State {
@@ -53,6 +58,44 @@ final class VaultFakeTransport: VaultTransport {
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (reply, response) = try answer(request)
+        return (reply.body, response)
+    }
+
+    func stream(for request: URLRequest) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
+        let (reply, whole) = try answer(request)
+        var body = reply.body
+        var response = whole
+        var headers = ["Content-Type": reply.type, "Content-Length": String(body.count)]
+        if let name = reply.name { headers["Content-Disposition"] = "attachment; filename=\"\(name)\"" }
+        var status = reply.status
+        if status == 200, reply.ignoresRange == false, let range = request.value(forHTTPHeaderField: "Range")?.dropFirst(6) {
+            let ends = range.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            let start = ends[0] ?? max(body.count - (ends[1] ?? 0), 0)
+            let end = ends[0] == nil ? body.count - 1 : min(ends[1] ?? .max, body.count - 1)
+            headers["Content-Range"] = "bytes \(start)-\(end)/\(body.count)"
+            body = body.subdata(in: start..<(end + 1))
+            headers["Content-Length"] = String(body.count)
+            status = 206
+        }
+        if let url = whole.url, let part = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) { response = part }
+        let sent = reply.breaksAfter.map { body.prefix($0) } ?? body
+        return (VaultOpening.Chunks { continuation in
+            let task = Task {
+                var offset = 0
+                while offset < sent.count, Task.isCancelled == false {
+                    let end = min(offset + 16 * 1024, sent.count)
+                    continuation.yield(sent.subdata(in: (sent.startIndex + offset)..<(sent.startIndex + end)))
+                    offset = end
+                    if reply.pause > .zero { try? await Task.sleep(for: reply.pause) }
+                }
+                continuation.finish(throwing: reply.breaksAfter == nil ? nil : URLError(.networkConnectionLost))
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }, response)
+    }
+
+    private func answer(_ request: URLRequest) throws -> (Reply, HTTPURLResponse) {
         guard let url = request.url else { throw URLError(.badURL) }
         let key = "\(request.httpMethod ?? "GET") \(url.path())"
         let reply = state.withLock { state -> Reply? in
@@ -71,7 +114,7 @@ final class VaultFakeTransport: VaultTransport {
         guard let response = HTTPURLResponse(url: final, statusCode: reply.status, httpVersion: nil, headerFields: headers) else {
             throw URLError(.badServerResponse)
         }
-        return (reply.body, response)
+        return (reply, response)
     }
 
     func download(

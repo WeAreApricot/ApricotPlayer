@@ -40,6 +40,9 @@ struct VaultSavedView: View {
         } label: {
             VaultTitleLabel(title: title, model: model)
         }
-        .swipeActions { VaultDownloadAction(title: title, model: model) }
+        .swipeActions {
+            VaultPlayAction(title: title, model: model)
+            VaultDownloadAction(title: title, model: model)
+        }
     }
 }
