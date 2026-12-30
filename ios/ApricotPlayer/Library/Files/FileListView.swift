@@ -150,7 +150,7 @@ struct FileListView: View {
                 let chosen = tracks.filter { selection.contains($0.id) }
                 FilesSelectionBar(
                     count: chosen.count, shared: Library.sharedFiles(chosen),
-                    move: { sheet = .move(Set(chosen.map(\.id))) },
+                    move: { askToMove(chosen, in: tracks) },
                     convert: { sheet = .convert(chosen) },
                     delete: { askToDelete(chosen, in: tracks) }
                 )
@@ -179,12 +179,22 @@ struct FileListView: View {
         }
     }
 
+    private func askToMove(_ chosen: [Track], in tracks: [Track]) {
+        remember(chosen, in: tracks)
+        sheet = .move(Set(chosen.map(\.id)))
+    }
+
     private func askToDelete(_ chosen: [Track], in tracks: [Track]) {
+        guard !chosen.isEmpty else { return }
+        remember(chosen, in: tracks)
+        deletion = FileDeletion(chosen, library: library)
+    }
+
+    private func remember(_ chosen: [Track], in tracks: [Track]) {
         guard let first = chosen.first else { return }
         // After several files the next file that stays is the nearest place.
         let ids = Set(chosen.map(\.id))
         memory.leave(from: first.id, rows: tracks.map(\.id).filter { $0 == first.id || !ids.contains($0) })
-        deletion = FileDeletion(chosen, library: library)
     }
 
     private func delete(_ deletion: FileDeletion, proxy: ScrollViewProxy) {
@@ -214,7 +224,9 @@ struct FileListView: View {
         case .move(let ids):
             MoveFilesView(ids: ids) { folder in
                 pendingAnnouncement = folder.map { String(localized: "Premaknjeno v mapo \($0)") } ?? String(localized: "Odstranjeno iz mape")
-                if editMode.isEditing { stopSelecting() }
+                // Focus waits until the sheet has closed.
+                editMode = .inactive
+                selection = []
             }
         case .convert(let tracks):
             NavigationStack {

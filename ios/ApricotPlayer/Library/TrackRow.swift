@@ -79,7 +79,7 @@ struct TrackRow: View {
         }
         .contextMenu { actions }
         .sheet(isPresented: $adding, onDismiss: { focused = true }) { AddToPlaylistView(track: track) }
-        .sheet(isPresented: $showsMore, onDismiss: closeMore) { MoreActionsView(track: track) }
+        .sheet(isPresented: $showsMore, onDismiss: closeMore) { MoreActionsView(track: track, offersLater: manage != nil) }
     }
 
     private func closeMore() {

@@ -15,6 +15,8 @@ final class ShareModel {
     private(set) var skipped = 0
     /// Why the last attempt to save failed. The choices stay available.
     private(set) var failure: String?
+    /// Saved for good. Only the confirmation is left, and then the sheet closes itself.
+    private(set) var isCommitted = false
 
     @ObservationIgnored private let items: [NSExtensionItem]
     @ObservationIgnored private let close: () -> Void
@@ -63,6 +65,7 @@ final class ShareModel {
 
     /// Closing during a copy leaves nothing behind.
     func cancel() {
+        guard !isCommitted else { return }
         saving?.cancel()
         close()
     }
@@ -85,6 +88,7 @@ final class ShareModel {
                 try Task.checkCancellation()
             }
             try inbox.commit(started, action: action, contents: contents)
+            isCommitted = true
         } catch {
             draft?.discard()
             guard !Task.isCancelled else { return }

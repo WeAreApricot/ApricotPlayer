@@ -23,6 +23,7 @@ struct ShareView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(isRefused ? "Zapri" : "Prekliči", action: model.cancel)
+                        .disabled(model.isCommitted)
                 }
             }
         }

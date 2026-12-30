@@ -4,6 +4,7 @@ struct DriveDevicesView: View {
     @Environment(DriveSyncModel.self) private var model
     @State private var name = ""
     @State private var isRenaming = false
+    @AccessibilityFocusState private var focused: String?
 
     private var devices: [(id: String, device: DriveDevice)] {
         (model.status?.state.devices ?? [:]).map { ($0.key, $0.value) }
@@ -16,6 +17,7 @@ struct DriveDevicesView: View {
                 ForEach(devices, id: \.id) { id, device in
                     let isMine = id == model.status?.state.device
                     DriveDeviceRow(device: device, isMine: isMine)
+                        .accessibilityFocused($focused, equals: id)
                         .accessibilityActions {
                             if isMine { Button("Preimenuj", action: startRenaming) }
                             if !device.approved, !isMine { Button("Odobri napravo") { approve(id, device) } }
@@ -53,6 +55,10 @@ struct DriveDevicesView: View {
     }
 
     private func approve(_ id: String, _ device: DriveDevice) {
-        Task { await model.approve(id, name: device.name) }
+        Task {
+            await model.approve(id, name: device.name)
+            // The approval button is gone, so VoiceOver goes back to the device.
+            if model.status?.state.devices[id]?.approved == true { focused = id }
+        }
     }
 }
