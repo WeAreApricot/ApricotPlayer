@@ -17,6 +17,8 @@ struct DriveStore: Sendable {
         var ranAt: Date?
         /// `Data` has changes that are not in Google Drive yet.
         var hasChanges = true
+        /// Set until the first sync after a backup was restored on the phone.
+        var restoredAt: Date?
     }
 
     let directory: URL
@@ -35,6 +37,8 @@ struct DriveStore: Sendable {
     private var replaced: URL { folder("Replaced") }
     var before: URL { folder("Before") }
     private var recordFile: URL { directory.appending(path: "record.json") }
+
+    private var episodesFile: URL { directory.appending(path: "episodes.json") }
 
     private func folder(_ name: String) -> URL { directory.appending(path: name, directoryHint: .isDirectory) }
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) }
@@ -81,6 +85,14 @@ struct DriveStore: Sendable {
         let files = SyncCategory.allCases.map(\.fileName).filter { exists(folder.appending(path: $0)) }
         try write(Base(records: records, files: Set(files)), to: folder.appending(path: Self.baseName))
     }
+
+    /// Not in `Data`, so undo does not forget it.
+    func episodes() throws -> EpisodeMemory? {
+        guard exists(episodesFile) else { return nil }
+        return try local { try JSONDecoder().decode(EpisodeMemory.self, from: Data(contentsOf: episodesFile)) }
+    }
+
+    func save(_ episodes: EpisodeMemory) throws { try write(episodes, to: episodesFile) }
 
     // MARK: Desktop files
 

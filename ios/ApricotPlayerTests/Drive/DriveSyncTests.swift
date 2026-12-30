@@ -310,6 +310,214 @@ struct DriveSyncTests {
         #expect(second.phone.favorites.count == 2)
     }
 
+    @Test func desktopBackupsAreNeitherJoinedNorRemoved() async throws {
+        let copies = (0..<30).map { day in
+            FakeDrive.File(
+                id: "backup-\(day)", name: "automatic-\(day)-2.1.0-PC.apricot", space: "drive",
+                type: "application/octet-stream", isMarked: true, data: Data("full".utf8),
+                created: .now.addingTimeInterval(-86_400 * Double(day))
+            )
+        }
+        drive.state.withLock { $0.files = copies }
+        let (_, second) = try await pair { $0.phone.favorites = [try track("a")] }
+        second.phone.favorites.append(try track("b"))
+        try await second.sync()
+        #expect(drive.state.withLock { $0.files.filter { $0.space == "drive" }.map(\.id) } == copies.map(\.id))
+    }
+
+    private func feed(_ name: String, hasLogin: Bool? = nil) throws -> (feed: PodcastFeed, track: Track) {
+        var feed = PodcastFeed(url: try #require(URL(string: "https://example.org/\(name)")))
+        feed.hasLogin = hasLogin
+        let episode = PodcastEpisode(
+            id: PodcastEpisode.makeID(feedID: feed.id, guid: "1", url: nil, title: name), title: name,
+            mediaURL: URL(string: address(name))
+        )
+        feed.episodes = [episode]
+        return (feed, try #require(feed.track(for: episode)))
+    }
+
+    /// As `PhoneData.init(library:feeds:)` does it.
+    private func subscribe(_ device: DriveTestDevice, to feeds: [PodcastFeed]) {
+        device.phone.feeds = Dictionary(uniqueKeysWithValues: feeds.map { ($0.id, $0.hasLogin == true) })
+        device.phone.tracks = feeds.flatMap { feed in feed.episodes.compactMap { feed.track(for: $0) } }
+    }
+
+    @Test("A podcast that is gone deletes no positions", arguments: [true, false])
+    func unsubscribing(remembers: Bool) async throws {
+        let (first, second) = try await pair()
+        let (feed, episode) = try feed("show")
+        subscribe(second, to: [feed])
+        second.phone.positions = [episode.id: 100, address("book"): 200]
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.positions[address("show")] == 100)
+
+        // Versions before the memory left only the shared state.
+        if !remembers { try FileManager.default.removeItem(at: second.root.appending(path: "episodes.json")) }
+        subscribe(second, to: [])
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.positions[address("show")] == 100)
+        guard remembers else { return }
+
+        // The position still follows the other device, and a real deletion still arrives.
+        first.phone.positions[address("show")] = 300
+        try await first.sync()
+        second.phone.positions[address("book")] = nil
+        try await second.sync()
+        try await first.sync()
+        #expect(second.phone.positions == [episode.id: 300])
+        #expect(first.phone.positions == [address("show"): 300])
+    }
+
+    @Test func positionReceivedForAnEpisodeOutlivesItsPodcast() async throws {
+        let (first, second) = try await pair()
+        let (feed, episode) = try feed("show")
+        subscribe(second, to: [feed])
+        first.phone.positions = [address("show"): 100]
+        try await first.sync()
+        try await second.sync()
+        #expect(second.phone.positions == [episode.id: 100])
+        subscribe(second, to: [])
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.positions == [address("show"): 100])
+    }
+
+    @Test func episodesOfAPodcastWithALoginStayOnThePhone() async throws {
+        let (first, second) = try await pair { $0.phone.favorites = [try track("private"), try track("a")] }
+        let (feed, episode) = try feed("private", hasLogin: true)
+        // Only its podcast tells that this one is private. It has no saved position.
+        let (unheardFeed, unheard) = try self.feed("unheard", hasLogin: true)
+        let (_, other) = try self.feed("other")
+        subscribe(second, to: [feed, unheardFeed])
+        second.phone.favorites = [try track("a")]
+        second.phone.later = [episode, unheard]
+        second.phone.history = [unheard, episode]
+        second.phone.positions = [episode.id: 100]
+        second.phone.playlists = [PhonePlaylist(id: UUID(), name: "Mix", tracks: [episode, unheard, other])]
+        second.phone.bookmarks = [PhoneBookmark(id: UUID(), track: unheard, seconds: 5, name: "B")]
+        for isSubscribed in [true, false] {
+            // The login is remembered after the podcast is gone.
+            if !isSubscribed { subscribe(second, to: []) }
+            try await second.sync()
+            try await first.sync()
+            #expect(first.phone.later.isEmpty && first.phone.history.isEmpty && first.phone.positions.isEmpty)
+            #expect(first.phone.bookmarks.isEmpty)
+            #expect(first.phone.playlists.first?.tracks.map(\.url) == [other.url])
+            // The record another device shared stays there.
+            #expect(Set(first.phone.favorites.map(\.title)) == ["private", "a"])
+        }
+        #expect(second.phone.later == [episode, unheard] && second.phone.positions == [episode.id: 100])
+    }
+
+    @Test("A change after the preview needs a new agreement", arguments: [true, false])
+    func changedFirstMerge(onThePhone: Bool) async throws {
+        let first = try DriveTestDevice(drive), second = try DriveTestDevice(drive)
+        first.phone.favorites = [try track("a")]
+        _ = try await first.connect("Računalnik", secret: Self.password)
+        try await first.merge()
+        let key = try #require(try await first.engine.recoveryKey())
+        _ = try #require(try await second.connect("iPhone", secret: key))
+        let changed = onThePhone ? second : first
+        changed.phone.favorites.append(try track("new"))
+        if !onThePhone { try await first.sync() }
+        let before = drive.stateFile?.data
+
+        await #expect(throws: DriveError.changed) { try await second.merge() }
+        #expect(drive.stateFile?.data == before)
+        // Nothing is left to confirm without another preview.
+        await #expect(throws: DriveError.changed) { try await second.merge() }
+        try await second.engine.capture(second.current)
+        let preview = try #require(try await second.engine.prepareFirst(second.current))
+        #expect(preview.changes.contains { $0.key == address("new") })
+        try await second.merge()
+        #expect(Set(second.phone.favorites.map(\.title)) == ["a", "new"])
+    }
+
+    @Test func aWriteDuringTheFirstUploadAlsoNeedsANewAgreement() async throws {
+        let first = try DriveTestDevice(drive), second = try DriveTestDevice(drive)
+        _ = try await first.connect("Računalnik", secret: Self.password)
+        try await first.merge()
+        let key = try #require(try await first.engine.recoveryKey())
+        _ = try #require(try await second.connect("iPhone", secret: key))
+        let state = try #require(drive.stateFile).data
+        drive.state.withLock { $0.beforeWrite = { $0.replaceState(with: state) } }
+        await #expect(throws: DriveError.changed) { try await second.merge() }
+        #expect(drive.stateFile?.data == state)
+    }
+
+    @Test func theMovingPositionOfTheOpenItemDoesNotAskAgain() async throws {
+        let device = try DriveTestDevice(drive)
+        let book = try track("book")
+        device.phone.positions = [book.id: 10]
+        _ = try await device.connect("iPhone")
+        device.playing = book
+        device.phone.positions = [book.id: 20]
+        try await device.merge()
+        #expect(device.phone.positions == [book.id: 20])
+    }
+
+    @Test func encryptionTurnedOnElsewhereOpensWithItsSecret() async throws {
+        let (_, second) = try await pair { $0.phone.favorites = [try track("a")] }
+        #expect(try await second.status().state.encrypt == false)
+        // Encrypted data of another device in place of the plain one.
+        let other = FakeDrive()
+        let computer = try DriveTestDevice(other)
+        computer.phone.favorites = [try track("b")]
+        _ = try await computer.connect("Računalnik", secret: Self.password)
+        try await computer.merge()
+        let key = try #require(try await computer.engine.recoveryKey())
+        drive.replaceState(with: try #require(other.stateFile).data)
+
+        await #expect(throws: DriveError.locked) { try await second.sync() }
+        try await second.engine.unlock(key)
+        #expect(try await second.status().state.encrypt)
+        try await second.sync()
+        #expect(Set(second.phone.favorites.map(\.title)) == ["a", "b"])
+    }
+
+    @Test func syncAfterARestoreDeletesAndRewindsNothing() async throws {
+        let (first, second) = try await pair { $0.phone.favorites = [try track("old")] }
+        let backup = second.phone
+        second.phone.favorites.append(try track("new"))
+        second.phone.positions = [address("book"): 900, address("played"): 900]
+        try await second.sync()
+        try await first.sync()
+
+        #expect(try await second.engine.pauseForRestore())
+        second.phone = backup
+        second.phone.positions = [address("book"): 100, address("played"): 100]
+        // Played after the restore, so this one is the listener's own.
+        second.played = [address("played"): .now.addingTimeInterval(5)]
+        try await second.sync()
+        try await first.sync()
+        for device in [first, second] {
+            #expect(Set(device.phone.favorites.map(\.title)) == ["old", "new"])
+            #expect(device.phone.positions == [address("book"): 900, address("played"): 100])
+        }
+        // From here on a deletion is a deletion again.
+        second.phone.favorites.removeAll { $0.title == "old" }
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.favorites.map(\.title) == ["new"])
+    }
+
+    @Test func newHistoryRowsKeepTheirRealTimes() async throws {
+        let (_, second) = try await pair()
+        let a = try track("a"), b = try track("b"), c = try track("c")
+        let times = [a.id: Date(timeIntervalSince1970: 2000), c.id: Date(timeIntervalSince1970: 1000)]
+        second.phone.history = [a, b, c]
+        second.played = times
+        try await second.sync()
+        let rows = try second.rows(.history)
+        #expect(rows.map { $0["title"]?.text } == ["a", "b", "c"])
+        #expect(rows[0]["timestamp"]?.seconds == 2000 && rows[2]["timestamp"]?.seconds == 1000)
+        // Without its own time it stays right behind the one it followed.
+        let unknown = try #require(rows[1]["timestamp"]?.seconds)
+        #expect(unknown < 2000 && unknown > 1999)
+    }
+
     @Test func playingAgainOnOneDeviceMovesTheItemUpOnTheOther() async throws {
         let (first, second) = try await pair()
         let a = try track("a"), b = try track("b")

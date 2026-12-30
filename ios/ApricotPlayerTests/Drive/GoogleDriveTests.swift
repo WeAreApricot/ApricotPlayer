@@ -38,17 +38,6 @@ struct GoogleDriveTests {
         #expect(stamp.superseded.count == 4)
     }
 
-    @Test func backupsUseTheMarkedFolderAndOnlyAutomaticOnesAreRemoved() async throws {
-        let drive = client()
-        for name in ["automatic-1.apricot", "manual-1.apricot"] { try await drive.saveCopy(name, Data("x".utf8)) }
-        let backups = try await drive.backups()
-        #expect(Set(backups.map(\.name)) == ["automatic-1.apricot", "manual-1.apricot"])
-        for backup in backups { try await drive.trashCopy(backup) }
-        #expect(try await drive.backups().map(\.name) == ["manual-1.apricot"])
-        // One folder for both.
-        #expect(server.state.withLock { $0.files.count { $0.type.hasSuffix("folder") } } == 1)
-    }
-
     @Test func temporaryErrorsAreRepeatedAndOthersAreNot() async throws {
         let drive = client()
         server.fail("GET", status: 503, times: 3)

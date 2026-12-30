@@ -36,7 +36,7 @@ final class DriveTestDevice {
     }
 
     func merge() async throws {
-        try await engine.confirmFirst()
+        try await engine.confirmFirst(current, current: playing)
         try await adopt()
     }
 

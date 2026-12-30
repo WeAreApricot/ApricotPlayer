@@ -4,6 +4,7 @@ import Foundation
 struct SyncPreview: Identifiable, Sendable {
     let plan: SyncPlan
     let blocked: Set<String>
+    let episodes: EpisodeMemory
     let desktop: DesktopData
     let contents: SyncFolder.Contents
     /// nil for a one-time import of files.
@@ -15,6 +16,7 @@ struct SyncPreview: Identifiable, Sendable {
     init(phone: PhoneData, desktop: DesktopData, contents: SyncFolder.Contents, folder: URL?, base: SyncRecords?) {
         let blocked = phone.privateAddresses.union(desktop.privateAddresses)
         self.blocked = blocked
+        episodes = phone.memory
         self.desktop = desktop
         self.contents = contents
         self.folder = folder

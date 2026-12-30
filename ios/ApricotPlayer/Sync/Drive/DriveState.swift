@@ -10,7 +10,6 @@ struct DriveState: Decodable, Sendable {
     let categories: Set<SyncCategory>
     let devices: [String: DriveDevice]
     let last: Date?
-    let copied: Date?
     let conflicts: [DriveConflict]
 }
 

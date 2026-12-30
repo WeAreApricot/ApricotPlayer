@@ -3,6 +3,14 @@ import Foundation
 /// The desktop orders history by play time and keeps one row for each item,
 /// the phone keeps only the order. This carries a repeated play across.
 enum HistoryTimes {
+    /// - Parameter played: by track ID.
+    static func byAddress(_ history: [Track], played: [String: Date], hiding blocked: Set<String>) -> [String: Date] {
+        history.reduce(into: [:]) { result, track in
+            guard let address = PhoneData.address(of: track, hiding: blocked), let date = played[track.id] else { return }
+            result[address] = max(result[address] ?? date, date)
+        }
+    }
+
     /// Moves items that were played again on the phone to their new time.
     /// - Returns: nil when nothing changed.
     static func refresh(_ history: JSONValue?, played: [String: Date], hiding blocked: Set<String>) -> JSONValue? {
@@ -34,7 +42,7 @@ enum HistoryTimes {
     }
 
     /// An entry without a time stays behind the one it followed.
-    private static func sorted<Row>(_ rows: [Row], time: (Row) -> Double?) -> [Row] {
+    static func sorted<Row>(_ rows: [Row], time: (Row) -> Double?) -> [Row] {
         var last = Double.infinity
         let dated = rows.enumerated().map { offset, row in
             last = time(row) ?? last

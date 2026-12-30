@@ -1,8 +1,8 @@
 import Foundation
 
 /// Google Drive as rust/crates/apricot-sync/src/drive.rs uses it: one private
-/// state file, replaced only while it is still the version that was read, and
-/// the backups the app made.
+/// state file, replaced only while it is still the version that was read. The
+/// backups next to it belong to the computers.
 struct GoogleDrive: Sendable {
     /// One version of the state file.
     struct Stamp: Codable, Equatable, Sendable {
@@ -12,15 +12,13 @@ struct GoogleDrive: Sendable {
         var superseded: [String] = []
     }
 
-    struct Backup: Codable, Equatable, Sendable {
+    private struct Entry: Decodable {
         var id: String
-        var name: String
         var createdTime: String
-        var size: String?
     }
 
     private struct Page: Decodable {
-        var files: [Backup]
+        var files: [Entry]
         var nextPageToken: String?
         var incompleteSearch: Bool?
     }
@@ -34,8 +32,6 @@ struct GoogleDrive: Sendable {
     static let stateName = "apricot-sync-v1.bin"
     static let sizeLimit = 64 * 1024 * 1024
     private static let api = "https://www.googleapis.com"
-    private static let folderType = "application/vnd.google-apps.folder"
-    private static let marker = "appProperties has { key='apricot' and value='backup-v1' }"
     private static let attempts = 4
 
     let http: DriveHTTP
@@ -82,59 +78,30 @@ struct GoogleDrive: Sendable {
         return Stamp(id: id, etag: try await etag(id))
     }
 
-    // MARK: Backups
-
-    func backups() async throws -> [Backup] {
-        try await list("drive", "\(Self.marker) and mimeType = 'application/octet-stream'")
-            .sorted { $0.createdTime > $1.createdTime }
-    }
-
-    func saveCopy(_ name: String, _ data: Data) async throws {
-        var folder = try await list("drive", "mimeType = '\(Self.folderType)' and \(Self.marker)")
-            .sorted(by: Self.oldestFirst).first?.id
-        if folder == nil {
-            let body = try JSONEncoder().encode(Metadata(name: "ApricotPlayer Backups", mimeType: Self.folderType))
-            folder = try Self.info(try await perform(
-                Self.request("/drive/v3/files", method: "POST", body: body, type: "application/json"), repeats: false
-            )).id
-        }
-        if let folder { _ = try await create(name, in: folder, data) }
-    }
-
-    /// Only for the automatic backups listed by `backups()`.
-    func trashCopy(_ backup: Backup) async throws {
-        guard backup.name.hasPrefix("automatic-") else { return }
-        _ = try await perform(Self.request(
-            "/drive/v3/files/\(try Self.valid(backup.id))", method: "PATCH", body: Data(#"{"trashed":true}"#.utf8),
-            type: "application/json"
-        ))
-    }
-
     // MARK: Requests
 
     private struct Metadata: Encodable {
         var name: String
-        var parents: [String]?
+        var parents: [String]
         var mimeType = "application/octet-stream"
-        var appProperties: [String: String]? = ["apricot": "backup-v1"]
     }
 
-    private static func oldestFirst(_ first: Backup, _ second: Backup) -> Bool {
+    private static func oldestFirst(_ first: Entry, _ second: Entry) -> Bool {
         (first.createdTime, first.id) < (second.createdTime, second.id)
     }
 
     /// Every copy of the state file. The oldest one counts.
-    private func states() async throws -> [Backup] {
+    private func states() async throws -> [Entry] {
         try await list("appDataFolder", "name = '\(Self.stateName)'").sorted(by: Self.oldestFirst)
     }
 
-    private func list(_ space: String, _ filter: String) async throws -> [Backup] {
-        var files: [Backup] = []
+    private func list(_ space: String, _ filter: String) async throws -> [Entry] {
+        var files: [Entry] = []
         var page: String?
         for _ in 0..<100 {
             var query = [
                 ("spaces", space), ("q", "trashed = false and \(filter)"),
-                ("fields", "nextPageToken,incompleteSearch,files(id,name,createdTime,size)"), ("pageSize", "100"),
+                ("fields", "nextPageToken,incompleteSearch,files(id,createdTime)"), ("pageSize", "100"),
             ]
             if let page { query.append(("pageToken", page)) }
             let data = try await perform(Self.request("/drive/v3/files", query))
@@ -159,8 +126,7 @@ struct GoogleDrive: Sendable {
 
     private func create(_ name: String, in parent: String, _ data: Data) async throws -> String {
         guard data.count <= Self.sizeLimit else { throw DriveError.damaged }
-        var metadata = Metadata(name: name, parents: [parent])
-        if parent == "appDataFolder" { metadata.appProperties = nil }
+        let metadata = Metadata(name: name, parents: [parent])
         let boundary = "apricot\(UUID().uuidString)"
         var body = Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
         body += try JSONEncoder().encode(metadata)

@@ -167,7 +167,14 @@ final class DriveSyncModel {
 
     func confirmFirstMerge() async {
         await stepCommand { engine in
-            try await engine.confirmFirst()
+            do {
+                try await engine.confirmFirst(try await self.phone(), current: self.player.current)
+            } catch DriveError.changed {
+                // The user has to agree to the new preview, too.
+                try await self.prepareFirst()
+                guard self.step == .merge else { return }
+                throw DriveError.changed
+            }
             let changes = try await self.adopt()
             self.firstMerge = nil
             if let key = try await engine.recoveryKey() {
@@ -222,7 +229,8 @@ final class DriveSyncModel {
     func approve(_ id: String, name: String) async {
         await command { _, _ in
             _ = try await self.pass(.approve(device: id))
-            self.library.announce(String(localized: "Naprava \(name) je odobrena."))
+            // The focus moves to the device at the same time and must not cut this off.
+            Announcer.post(String(localized: "Naprava \(name) je odobrena."), isUrgent: true)
         }
     }
 
@@ -251,11 +259,12 @@ final class DriveSyncModel {
         isWorking = true
         defer { isWorking = false }
         status = try await engine.status()
-        guard status?.isAutomatic == true else { return false }
-        try await engine.setAutomatic(false)
+        guard status != nil else { return false }
+        // Also with automatic sync off: the user can start the next one.
+        let wasAutomatic = try await engine.pauseForRestore()
         status?.isAutomatic = false
         isStale = false
-        return true
+        return wasAutomatic
     }
 
     func recoveryKey() async -> String? { try? await engine?.recoveryKey() }
@@ -302,7 +311,7 @@ final class DriveSyncModel {
     }
 
     private func phone() async throws -> DriveSyncEngine.Phone {
-        await PodcastStore.shared.load()
+        try await PhoneData.requirePodcasts()
         // A library that could not be read looks empty. That is no list of deletions.
         try library.saveNow()
         return current

@@ -17,11 +17,8 @@ enum DriveBridge {
             var encrypt: Bool?
             var secret: Secret?
             var remoteID: String?
-            var copyFailed = false
 
-            enum CodingKeys: String, CodingKey {
-                case name, categories, encrypt, secret, remoteID = "remote_id", copyFailed = "copy_failed"
-            }
+            enum CodingKeys: String, CodingKey { case name, categories, encrypt, secret, remoteID = "remote_id" }
         }
 
         struct Remote: Encodable, Sendable {
@@ -30,19 +27,9 @@ enum DriveBridge {
             var file: String
         }
 
-        struct Backup: Encodable, Sendable {
-            var id: String
-            var name: String
-            var created: String
-            var size: String?
-
-            enum CodingKeys: String, CodingKey { case id, name, size, created = "created_time" }
-        }
-
         struct Run: Encodable, Sendable {
             var job: Job
             var remote: Remote?
-            var backups: [Backup] = []
             var outbox: String
         }
 
@@ -76,17 +63,12 @@ enum DriveBridge {
         }
     }
 
+    /// The engine also offers a daily backup. The phone has only a part of the desktop's data, and
+    /// its copy would push a complete one out of the shared retention, so it is never uploaded.
     struct Answer: Decodable, Sendable {
-        struct Copy: Decodable, Sendable {
-            var name: String
-            var file: String
-        }
-
         var error: String?
         var message: String?
         var published: String?
-        var copies: [Copy]
-        var trash: [String]
         var secrets: [String: String]
         var state: DriveState?
     }

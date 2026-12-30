@@ -14,6 +14,7 @@ actor DriveSyncEngine {
     struct Incoming: Sendable {
         let phone: PhoneData
         let changes: Int
+        fileprivate let episodes: EpisodeMemory
         fileprivate let base: SyncRecords
     }
 
@@ -22,7 +23,6 @@ actor DriveSyncEngine {
         let answer: DriveBridge.Answer
         let state: DriveState
         let stamp: GoogleDrive.Stamp?
-        let backups: [GoogleDrive.Backup]
     }
 
     private struct Keys: Codable, Equatable {
@@ -37,7 +37,8 @@ actor DriveSyncEngine {
     private let store: DriveStore
     private let drive: GoogleDrive
     private let secrets: any SecretStore
-    private var first: Prepared?
+    /// The merge the user is looking at, and the phone it was made for.
+    private var first: (prepared: Prepared, phone: Phone)?
 
     init(store: DriveStore, drive: GoogleDrive, secrets: any SecretStore) {
         self.store = store
@@ -81,6 +82,20 @@ actor DriveSyncEngine {
         try store.save(record)
     }
 
+    /// A backup is about to replace the phone's lists. What it does not have is not deleted, and
+    /// its old values do not replace newer ones, so the next sync only joins both sides.
+    /// - Returns: whether automatic sync was on.
+    func pauseForRestore() throws -> Bool {
+        var record = try store.record()
+        let wasAutomatic = record.isAutomatic
+        record.isAutomatic = false
+        record.restoredAt = .now
+        try store.save(record)
+        // Empty, not gone: it still names the files that must exist.
+        if try store.base(in: store.data) != nil { try store.save([:], in: store.data) }
+        return wasAutomatic
+    }
+
     func recoveryKey() throws -> String? {
         guard let name = try status()?.state.code else { return nil }
         return try keys().all[name]
@@ -98,6 +113,9 @@ actor DriveSyncEngine {
     /// Also useful without a connection: the file dates tell later when the
     /// phone changed, so the newest listen wins even if it is sent late.
     func capture(_ phone: Phone) throws {
+        let known = try store.episodes()
+        var phone = phone
+        phone.data.recall(known)
         let (desktop, files) = try store.contents(of: store.data)
         var record = try store.record()
         let base = try store.base(in: store.data)
@@ -106,21 +124,26 @@ actor DriveSyncEngine {
         let blocked = phone.data.privateAddresses.union(desktop.privateAddresses)
         let plan = SyncPlan(
             phone: try limited(phone.data.snapshot(hiding: blocked)), computer: desktop.snapshot(hiding: blocked),
-            base: base?.records
+            base: phone.data.withoutDoubtfulDeletions(base?.records, after: known)
         )
+        let restoredAt = record.restoredAt
+        let recent: Set<String> = restoredAt.map { restoredAt in
+            Set(phone.played.filter { $0.value > restoredAt }.keys.compactMap {
+                phone.data.memory.addresses[$0] ?? SyncAddress.portable($0)
+            })
+        } ?? []
         // Both changed only if the last sync did not reach the phone's lists.
-        // What the user did on the phone came later.
+        // What the user did on the phone came later, but not what came from a backup.
         let choices = plan.conflicts.reduce(into: [SyncKey: SyncConflict.Choice]()) { choices, conflict in
-            choices[conflict.id] = conflict.joined == nil ? .phone : .both
+            let isRestored = restoredAt != nil
+                && !(conflict.id.category == .positions && recent.contains(conflict.id.key))
+            choices[conflict.id] = conflict.joined != nil ? .both : isRestored ? .computer : .phone
         }
         let changes = plan.changes(choices: choices, deleting: true)
         var result = desktop
-        var written = result.apply(changes, source: plan.phone.tracks, hiding: blocked, now: .now)
+        let played = HistoryTimes.byAddress(phone.data.history, played: phone.played, hiding: blocked)
+        var written = result.apply(changes, source: plan.phone.tracks, hiding: blocked, now: .now, played: played)
         if plan.phone.records[.history] != nil {
-            let played = phone.data.history.reduce(into: [String: Date]()) { played, track in
-                guard let address = PhoneData.address(of: track, hiding: blocked) else { return }
-                played[address] = phone.played[track.id]
-            }
             if let history = HistoryTimes.refresh(result.documents[.history], played: played, hiding: blocked) {
                 try result.insert(history, for: .history)
                 written.insert(.history)
@@ -138,7 +161,13 @@ actor DriveSyncEngine {
         var records = plan.nextBase(choices: choices, deleting: true, holding: [])
         // What the files have and the phone does not is still on its way there.
         for change in changes where change.target == .phone { records[change.category, default: [:]][change.key] = change.old }
+        // First, because the next capture relies on it as soon as there is a base.
+        try store.save(phone.data.memory)
         try store.save(records, in: store.data)
+        if restoredAt != nil {
+            record.restoredAt = nil
+            try store.save(record)
+        }
     }
 
     // MARK: Files and Google Drive
@@ -179,7 +208,7 @@ actor DriveSyncEngine {
                 return nil
             }
             let preview = try compare(phone, with: prepared)
-            first = prepared
+            first = (prepared, phone)
             return preview
         } catch {
             store.dropWork()
@@ -187,18 +216,34 @@ actor DriveSyncEngine {
         }
     }
 
-    /// The user agreed to the first merge.
-    func confirmFirst() async throws {
-        guard let prepared = first else { throw DriveError.changed }
+    /// The user agreed to the first merge, exactly as it was shown. If the phone or Google Drive
+    /// changed since, nothing is written and `DriveError.changed` asks for a new preview.
+    /// - Parameter current: the opened item. Its position moves all the time and waits for the next sync.
+    func confirmFirst(_ phone: Phone, current: Track?) async throws {
+        guard let (prepared, seen) = first else { throw DriveError.changed }
+        guard Self.compared(phone, without: current) == Self.compared(seen, without: current) else {
+            discardFirst()
+            throw DriveError.changed
+        }
         first = nil
         do {
+            guard try await drive.stamp() == prepared.stamp else { throw DriveError.changed }
             try await finish(prepared)
-        } catch DriveError.concurrent {
-            _ = try await pass(.sync)
         } catch {
             store.dropWork()
-            throw error
+            throw error as? DriveError == .concurrent ? DriveError.changed : error
         }
+    }
+
+    /// What the preview depended on. A refresh of the podcasts changes only `tracks`.
+    private static func compared(_ phone: Phone, without current: Track?) -> Phone {
+        var phone = phone
+        phone.data.tracks = []
+        if let current {
+            phone.data.positions[current.id] = nil
+            if let address = SyncAddress.portable(current.url.absoluteString) { phone.data.positions[address] = nil }
+        }
+        return phone
     }
 
     func discardFirst() {
@@ -212,6 +257,9 @@ actor DriveSyncEngine {
     /// - Parameter playing: the item that is playing now. Its position belongs
     ///   to the listener here and is not replaced.
     func incoming(_ phone: Phone, playing: Track?) throws -> Incoming {
+        let original = phone.data.memory
+        var phone = phone
+        phone.data.recall(try store.episodes())
         let desktop = try store.contents(of: store.data).desktop
         let base = try store.base(in: store.data)?.records
         let blocked = phone.data.privateAddresses.union(desktop.privateAddresses)
@@ -233,13 +281,18 @@ actor DriveSyncEngine {
                 next.history, by: desktop.documents[.history], played: phone.played, hiding: blocked
             ).prefix(500))
         }
+        // With the positions that came just now.
+        next.recall(phone.data.memory)
+        let episodes = next.memory
+        next.memory = original
         return Incoming(
-            phone: next, changes: changes.count, base: plan.nextBase(choices: [:], deleting: true, holding: held)
+            phone: next, changes: changes.count, episodes: episodes, base: plan.nextBase(choices: [:], deleting: true, holding: held)
         )
     }
 
     /// Call after the phone saved `incoming`.
     func settle(_ incoming: Incoming, before phone: PhoneData) throws {
+        try store.save(incoming.episodes)
         try store.save(incoming.base, in: store.data)
         try store.settle(undo: incoming.phone == phone ? nil : phone)
         try tidyKeys()
@@ -278,24 +331,15 @@ actor DriveSyncEngine {
             if current.encrypt, try !DriveEnvelope.read(data).isEncrypted { throw DriveError.encryptionOff }
             content = data
         }
-        // The engine makes a backup on the first sync of a day and thins out old ones.
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = .gmt
-        let isCopied = current.copied.map { utc.isDate($0, inSameDayAs: .now) } ?? false
-        let backups = isCopied ? [] : (try? await drive.backups()) ?? []
         try Task.checkCancellation()
 
         let work = try store.makeWork()
         let remote = try content.flatMap { data in try stamp.map { try keep(data, as: $0) } }
         let (answer, state) = try DriveBridge.call(.init(
             root: path(work), secrets: keys().all,
-            run: .init(
-                job: job, remote: remote,
-                backups: backups.map { .init(id: $0.id, name: $0.name, created: $0.createdTime, size: $0.size) },
-                outbox: path(store.outbox)
-            )
+            run: .init(job: job, remote: remote, outbox: path(store.outbox))
         ))
-        return Prepared(answer: answer, state: state, stamp: stamp, backups: backups)
+        return Prepared(answer: answer, state: state, stamp: stamp)
     }
 
     /// The download next to the outbox, for the engine to read.
@@ -314,19 +358,9 @@ actor DriveSyncEngine {
         if let file = answer.published {
             stamp = try await drive.publish(try contents(file), replacing: prepared.stamp)
         }
-        // From here on the sync counts, even if a backup fails or the app is closing.
-        var copyFailed = false
-        for copy in answer.copies {
-            do { try await drive.saveCopy(copy.name, try contents(copy.file)) } catch { copyFailed = true }
-        }
-        if !copyFailed {
-            for id in answer.trash {
-                if let backup = prepared.backups.first(where: { $0.id == id }) { try? await drive.trashCopy(backup) }
-            }
-        }
-        if stamp != prepared.stamp || copyFailed {
+        if stamp != prepared.stamp {
             _ = try DriveBridge.call(.init(
-                root: path(store.work), secrets: answer.secrets, edit: .init(remoteID: stamp?.id, copyFailed: copyFailed)
+                root: path(store.work), secrets: answer.secrets, edit: .init(remoteID: stamp?.id)
             ))
         }
         // Before the state that names them. `tidyKeys` drops the unused ones.
@@ -340,6 +374,8 @@ actor DriveSyncEngine {
     }
 
     private func compare(_ phone: Phone, with prepared: Prepared) throws -> DriveFirstMerge {
+        var phone = phone
+        phone.data.recall(try store.episodes())
         // The engine fills an empty folder with exactly what Google Drive has.
         let peek = try store.makePeek()
         let result = try store.contents(of: store.work).desktop
@@ -392,8 +428,10 @@ actor DriveSyncEngine {
         try store.save(record)
     }
 
+    /// A secret always means encrypted data, also when a computer turned encryption on later.
     private func use(_ secret: String, recovery: Bool) throws {
-        try edit(.init(secret: .init(text: recovery ? secret.trimmingCharacters(in: .whitespacesAndNewlines) : secret, recovery: recovery)))
+        let text = recovery ? secret.trimmingCharacters(in: .whitespacesAndNewlines) : secret
+        try edit(.init(encrypt: true, secret: .init(text: text, recovery: recovery)))
     }
 
     /// A recovery key is 32 random bytes in URL-safe Base64.

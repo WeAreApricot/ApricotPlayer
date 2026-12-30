@@ -122,9 +122,11 @@ struct DesktopData: Sendable {
     }
 
     /// - Parameter source: tracks of the phone, for rows new to the computer.
+    /// - Parameter played: when the phone last played an address.
     /// - Returns: the categories whose files have to be written.
     mutating func apply(
-        _ changes: [SyncChange], source: [String: Track], hiding blocked: Set<String>, now: Date
+        _ changes: [SyncChange], source: [String: Track], hiding blocked: Set<String>, now: Date,
+        played: [String: Date] = [:]
     ) -> Set<SyncCategory> {
         let changes = Dictionary(grouping: changes.filter { $0.target == .computer }, by: \.category)
         // Rows already on the computer know more about the item than the phone does.
@@ -156,6 +158,7 @@ struct DesktopData: Sendable {
             }
             var rows = documents[category]?.items ?? []
             var added: [JSONValue] = []
+            var playedAt = time + 0.001
             for change in list {
                 switch category {
                 case .positions:
@@ -171,17 +174,19 @@ struct DesktopData: Sendable {
                         if category == .later {
                             row = row.setting("apricot_saved_ms", to: .integer(Int64(time * 1000) - Int64(added.count)))
                         } else if category == .history {
-                            // The phone keeps no play times. The time of this sync
-                            // keeps the order, which the desktop sorts by.
+                            // Without a known time it stays behind the one it follows.
+                            playedAt = played[change.key]?.timeIntervalSince1970 ?? playedAt - 0.001
                             row = row.setting("action", to: .string("played"))
-                                .setting("timestamp", to: .number(time - Double(added.count) / 1000))
+                                .setting("timestamp", to: .number(playedAt))
                         }
                         added.append(row)
                     }
                 }
             }
             // The desktop shows the newest last in Listen later, first elsewhere.
-            documents[category] = .array(category == .later ? rows + added.reversed() : added + rows)
+            rows = category == .later ? rows + added.reversed() : added + rows
+            if category == .history, !added.isEmpty { rows = HistoryTimes.sorted(rows) { $0["timestamp"]?.seconds } }
+            documents[category] = .array(rows)
         }
         return Set(changes.keys)
     }
