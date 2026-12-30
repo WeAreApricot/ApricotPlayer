@@ -1,0 +1,44 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1; classes = {}; objectVersion = 77;
+ objects = {
+  000000000000000000000046 = { isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); name = "Build desktop vault"; inputPaths = ("$(SRCROOT)/VaultBridge/build.sh", "$(SRCROOT)/VaultBridge/Cargo.toml", "$(SRCROOT)/VaultBridge/Cargo.lock", "$(SRCROOT)/VaultBridge/src/lib.rs", "$(SRCROOT)/../rust/rust-toolchain.toml", "$(SRCROOT)/../rust/crates/apricot-sync/src/vault.rs", ); outputPaths = ("$(BUILT_PRODUCTS_DIR)/libapricot_vault.a", ); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/VaultBridge/build.sh\""; };
+  000000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; }; buildConfigurationList = 000000000000000000000005; compatibilityVersion = "Xcode 16.0"; developmentRegion = sl; knownRegions = (sl,en,Base,); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (00000000000000000000000A, 00000000000000000000001E, 000000000000000000000032, ); };
+  000000000000000000000002 = { isa = PBXGroup; children = (00000000000000000000000B, 00000000000000000000001F, 000000000000000000000033, 000000000000000000000004, 000000000000000000000003, ); sourceTree = "<group>"; };
+  000000000000000000000003 = { isa = PBXGroup; children = (00000000000000000000000C, 000000000000000000000020, 000000000000000000000034, ); name = Products; sourceTree = "<group>"; };
+  000000000000000000000004 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+  000000000000000000000005 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000006, 000000000000000000000007, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000006 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { CLANG_ENABLE_MODULES = YES; }; name = Debug; };
+  000000000000000000000007 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { CLANG_ENABLE_MODULES = YES; }; name = Release; };
+  00000000000000000000000A = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000010; buildPhases = (000000000000000000000046, 00000000000000000000000D, 00000000000000000000000E, 00000000000000000000000F, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (00000000000000000000000B, ); name = ApricotPlayer; productName = ApricotPlayer; productReference = 00000000000000000000000C; productType = "com.apple.product-type.application"; };
+  00000000000000000000000B = { isa = PBXFileSystemSynchronizedRootGroup; path = ApricotPlayer; sourceTree = "<group>"; };
+  00000000000000000000000C = { isa = PBXFileReference; explicitFileType = wrapper.application; path = ApricotPlayer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  00000000000000000000000D = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  00000000000000000000000E = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  00000000000000000000000F = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000010 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000011, 000000000000000000000012, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000011 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)"; INFOPLIST_FILE = Info.plist; OTHER_LDFLAGS = "$(inherited) -lapricot_vault"; ENABLE_USER_SCRIPT_SANDBOXING = NO; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; }; name = Debug; };
+  000000000000000000000012 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)"; INFOPLIST_FILE = Info.plist; OTHER_LDFLAGS = "$(inherited) -lapricot_vault"; ENABLE_USER_SCRIPT_SANDBOXING = NO; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; }; name = Release; };
+  00000000000000000000001E = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000024; buildPhases = (000000000000000000000021, 000000000000000000000022, 000000000000000000000023, ); buildRules = (); dependencies = (000000000000000000000027, ); fileSystemSynchronizedGroups = (00000000000000000000001F, ); name = ApricotPlayerTests; productName = ApricotPlayerTests; productReference = 000000000000000000000020; productType = "com.apple.product-type.bundle.unit-test"; };
+  00000000000000000000001F = { isa = PBXFileSystemSynchronizedRootGroup; path = ApricotPlayerTests; sourceTree = "<group>"; };
+  000000000000000000000020 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ApricotPlayerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000021 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000022 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000023 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000024 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000025, 000000000000000000000026, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000025 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)Tests"; GENERATE_INFOPLIST_FILE = YES; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ApricotPlayer.app/ApricotPlayer"; }; name = Debug; };
+  000000000000000000000026 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)Tests"; GENERATE_INFOPLIST_FILE = YES; BUNDLE_LOADER = "$(TEST_HOST)"; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ApricotPlayer.app/ApricotPlayer"; }; name = Release; };
+  000000000000000000000027 = { isa = PBXTargetDependency; target = 00000000000000000000000A; };
+  000000000000000000000032 = { isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000038; buildPhases = (000000000000000000000035, 000000000000000000000036, 000000000000000000000037, ); buildRules = (); dependencies = (00000000000000000000003B, ); fileSystemSynchronizedGroups = (000000000000000000000033, ); name = ApricotPlayerUITests; productName = ApricotPlayerUITests; productReference = 000000000000000000000034; productType = "com.apple.product-type.bundle.ui-testing"; };
+  000000000000000000000033 = { isa = PBXFileSystemSynchronizedRootGroup; path = ApricotPlayerUITests; sourceTree = "<group>"; };
+  000000000000000000000034 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = ApricotPlayerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000035 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000036 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000037 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000038 = { isa = XCConfigurationList; buildConfigurations = (000000000000000000000039, 00000000000000000000003A, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000039 = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)UITests"; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = ApricotPlayer; }; name = Debug; };
+  00000000000000000000003A = { isa = XCBuildConfiguration; baseConfigurationReference = 000000000000000000000004; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(APRICOT_ID)UITests"; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = ApricotPlayer; }; name = Release; };
+  00000000000000000000003B = { isa = PBXTargetDependency; target = 00000000000000000000000A; };
+ };
+ rootObject = 000000000000000000000001;
+}

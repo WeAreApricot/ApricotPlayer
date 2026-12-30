@@ -1,0 +1,23 @@
+import SwiftUI
+
+/// One movie or TV season: its download, its recordings and its page at AudioVault.
+struct VaultTitleView: View {
+    let title: VaultTitle
+    let model: VaultModel
+
+    var body: some View {
+        List {
+            if let saved = model.savedTitle(for: title) {
+                VaultRecordingsSection(saved: saved, model: model)
+            } else {
+                VaultDownloadSection(title: title, model: model)
+            }
+            Section("Vir") {
+                Link("Odpri na strani AudioVault", destination: title.sourceURL)
+            }
+        }
+        .navigationTitle(title.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .vaultSignIn(model)
+    }
+}

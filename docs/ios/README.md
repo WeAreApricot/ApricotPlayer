@@ -1,16 +1,16 @@
 # ApricotPlayer za iPhone
 
-Izvedbeni načrt za prvo samostojno aplikacijo v SwiftUI. Izhodišče sta stabilna izdaja 2.2.2 in razvojna veja 2.3.0-beta.13 (`061bfba`). To je predlog razvoja. V repozitoriju še ni aplikacije za iOS.
+Izvedbeni načrt za prvo samostojno aplikacijo v SwiftUI. Izhodišče sta stabilna izdaja 2.2.2 in razvojna veja 2.3.0-beta.13 (`061bfba`). Izvedba je v [projektu za iOS](../../ios/). Spodnji koraki so merila za preverjanje.
 
 **Prvi cilj je poslušanje na telefonu brez računalnika.** V Datotekah izberem zvočno knjigo, jo poslušam z zaklenjenim zaslonom, dodam zaznamek ter naslednji dan nadaljujem. Medtem lahko brskam po knjižnici. Ob zaprtju predvajalnika VoiceOver prebere isti gumb ali vrstico, s katere sem ga odprl. Za to pot ne potrebujem računa pri ponudniku vsebin, strežnika ali povezave v internet.
 
-[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. Spotify je izpuščen. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
+[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. Spotify in YouTube sta izpuščena. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
 
 ## Namestitev brez javne objave
 
-1. **Razvoj.** Simulator in prvi preizkus iz Xcoda z brezplačno ekipo Personal Team. Na telefonu povežemo Mac, potrdimo zaupanje in način za razvijalce ter izberemo ekipo za podpis. [Profil velja 7 dni od izdaje](https://developer.apple.com/help/account/basics/about-your-developer-account/). Po izteku aplikacijo spet zgradimo in namestimo iz Xcoda. Predhodni izbris ni del postopka.
-2. **Vsakodnevna osebna uporaba.** Ko prva pot deluje, je priporočilo [Apple Developer Program](https://developer.apple.com/programs/whats-included/) in razvojna namestitev iz Xcoda na registrirani iPhone. Za razpošiljanje podpisane gradnje registriranim napravam je na voljo tudi [Ad Hoc](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/). Obe možnosti delujeta brez javne objave in brez TestFlighta. Zabeležimo dejanski datum poteka v podpisani gradnji. [Veljavnost profila je običajno največ eno leto](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles), lahko manj. Pred potekom preverimo članstvo, certifikat in profil ter znova podpišemo in namestimo gradnjo. Samo obnova članstva ne spremeni nameščene kopije.
-3. **Beta pred načrtovano javno izdajo.** [TestFlight](https://testflight.apple.com/) omogoča samodejne posodobitve. Vsaka gradnja ima največ 90 dni od nalaganja. Novo številko gradnje naložimo in omogočimo preizkuševalcem na primer vsakih 60 dni. Preverimo namestitev nove različice. Časovnik stare se ne podaljša. Začnemo z [interno skupino](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/). Za zunanje preizkuševalce upoštevamo še [Beta App Review](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/). Apple za TestFlight pričakuje namen javne distribucije in skladnost s [pravili 2.2 in 5.2.3](https://developer.apple.com/app-store/review/guidelines/).
+1. **Razvoj.** Simulator in preizkus iz Xcoda s plačljivo ekipo. Začasna možnost je Personal Team. Na telefonu povežemo Mac, potrdimo zaupanje in način za razvijalce ter izberemo ekipo za podpis. [Profil velja 7 dni od izdaje](https://developer.apple.com/help/account/basics/about-your-developer-account/). Po izteku aplikacijo spet zgradimo in namestimo iz Xcoda. Predhodni izbris ni del postopka.
+2. **Vsakodnevna osebna uporaba.** Za trajnejšo namestitev uporabimo [Apple Developer Program](https://developer.apple.com/programs/whats-included/) in razvojna namestitev iz Xcoda na registrirani iPhone. Za razpošiljanje podpisane gradnje registriranim napravam je na voljo tudi [Ad Hoc](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/). Obe možnosti delujeta brez javne objave in brez TestFlighta. Zabeležimo dejanski datum poteka v podpisani gradnji. [Veljavnost profila je običajno največ eno leto](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles), lahko manj. Pred potekom preverimo članstvo, certifikat in profil ter znova podpišemo in namestimo gradnjo. Samo obnova članstva ne spremeni nameščene kopije.
+3. **Prednostna pot za preizkušanje.** [TestFlight](https://testflight.apple.com/) omogoča samodejne posodobitve. Vsaka gradnja ima največ 90 dni od nalaganja. Novo številko gradnje naložimo in omogočimo preizkuševalcem na primer vsakih 60 dni. Preverimo namestitev nove različice. Časovnik stare se ne podaljša. Začnemo z [interno skupino](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/). Za zunanje preizkuševalce upoštevamo še [Beta App Review](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/). Apple za TestFlight pričakuje namen javne distribucije in skladnost s [pravili 2.2 in 5.2.3](https://developer.apple.com/app-store/review/guidelines/).
 
 Začasni prototip uporablja ločen identifikator in poskusne podatke. Pred prvo trajno knjižnico določimo ekipo in stalni Bundle ID. Pred menjavo ekipe ali načina distribucije omogočimo izvoz in obnovo ter na poskusnih podatkih preverimo datoteke, zaznamke in dostop do Keychaina. Ne predpostavljamo, da iOS ob menjavi podpisa vse prenese.
 
@@ -20,7 +20,7 @@ Vsak korak je samostojno preverljiva sprememba. Ob težavi s ponudnikom lahko na
 
 ### P0 · Projekt in preizkus fokusa
 
-- V obstoječem repozitoriju dodamo `ios/ApricotPlayer.xcodeproj`, aplikacijo, deljeno shemo, teste modelov in teste vmesnika. Swift 6.4, SwiftUI, brez zunanjih ogrodij za prvi korak. Predlagani cilj iOS 27 potrdimo glede na dejanski telefon pred izbiro API-jev. Če potrebuje iOS 26, prilagodimo sistemske medijske kontrole že tu.
+- V obstoječem repozitoriju dodamo `ios/ApricotPlayer.xcodeproj`, aplikacijo, deljeno shemo, teste modelov in teste vmesnika. Swift 6.4, SwiftUI, brez zunanjih ogrodij za prvi korak. Podpiramo iOS 26 in novejše.
 - Prva delujoča pot ima knjižnico, dolg seznam s ponovljenimi naslovi, podrobnosti in modalni predvajalnik. Akcije iz skupnega modela spreminjajo lokalno vrsto. Namensko preizkusimo pozni prihod podatkov, vrnitev na vrstico zunaj zaslona in izbris.
 - **Prehod na P1** zahteva uspešno gradnjo in samodejne teste identitete ter navigacije. Že pri tem koraku preverimo vračanje fokusa na telefonu, če je na voljo. Brez ročne potrditve ostane dostopnost označena kot nepreverjena.
 
@@ -56,8 +56,7 @@ Izvedljivost preverimo že po P0 z majhnimi ločenimi preizkusi. Za vsak vir zap
 
 - **AudioVault** ima prednost med dodatnimi katalogi. Preverimo dovoljeni način prijave, filme z zvočnim opisom, serije, epizode, novosti, prenos in varno odpiranje paketov. Omejimo velikost in ciljne poti. Brez podprtega dostopa ponudimo odprtje pri viru.
 - **IPTV** začnemo z M3U iz datoteke ali naslova in vodnikom EPG. Nato sledijo Xtream, Stalker, živi programi, filmi in serije glede na podporo protokolom in kodekom. Osvežitev ohrani kanal po ID-ju. Ob napaki ostane zadnji uspešen vodnik. Preverimo trenutno in naslednjo oddajo z VoiceOverjem.
-- **YouTube in SoundCloud** najprej prepoznata deljeno povezavo in jo odpreta v uradni aplikaciji ali brskalniku. Za iskalne predloge, priljubljeno vsebino po državah, kanale, naročnine, obvestila, sezname, všečke, komentarje, sorodno vsebino in predvajanje preverimo uradne vmesnike in pogoje vsake storitve. Ločimo lokalne priljubljene od sprememb na računu. Pred prijavo preverimo tudi dostopnost vdelanega predvajalnika.
-- [YouTubova pravila za API](https://developers.google.com/youtube/terms/developer-policies-guide) omejujejo ločevanje zvoka in predvajanje v ozadju. [Watch Later in zgodovina ogleda](https://developers.google.com/youtube/data/revision_history) prek Data API nista dostopna. Apricotova zgodovina in Poslušaj pozneje ostaneta ločena. Brez izrecnega dovoljenja vira ne načrtujemo prenosa ali pretvorbe njegove vsebine. Plačljiv podpis tega ne spremeni.
+- **SoundCloud** omogočimo prek uradnih povezav. Za predvajanje v aplikaciji preverimo dostop do uradnega vmesnika in dovoljenja glede vsebine. Pri posodobitvah knjižnice na računalniku ohranimo nedostopne zapise drugih ponudnikov.
 
 ### P6 · Napredni zvok in orodja
 
@@ -80,7 +79,7 @@ Vsaka vrstica pove, kje funkcijo najdemo na telefonu. Oznaka koraka pomeni zače
 | P3 | `listening`, `search` | Poslušaj in Iskanje, najprej po lokalnih podatkih |
 | P4 | `drive_sync` | Nastavitve, Sinhronizacija in kopije |
 | P5 | `audiovault`, `iptv` | Knjižnica, če je vir omogočen |
-| P5 | `trending`, `my_youtube`, `subscriptions` | Iskanje in Knjižnica glede na možnosti ponudnika |
+| Izpuščeno | `trending`, `my_youtube`, `subscriptions` | YouTube ostaja samo na namizju. |
 | P6 | `recording`, `file_converter`, `folder_converter` | Orodja v Knjižnici in dejanja datotek |
 | Vsi | `diagnostic_report`, `settings` | Nastavitve in pomoč |
 | iOS | `update_available`, `exit` | Distribucija upravlja posodobitve. Predvajalnik ima ukaz Ustavi, iOS upravlja življenjski cikel. |
