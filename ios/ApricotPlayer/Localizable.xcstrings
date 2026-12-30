@@ -271716,7 +271716,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This applies to all episodes published before %@."
+            "value" : "This applies to all episodes published before the episode %@."
           }
         },
         "es" : {
