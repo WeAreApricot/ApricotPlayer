@@ -1,0 +1,4 @@
+module ApricotVault {
+    header "apricot_vault.h"
+    export *
+}

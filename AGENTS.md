@@ -115,8 +115,9 @@ git diff --check
 
 ## PR-ji, verzije in objave
 
-- Končano delo sam commitaj, pushaj na delovno vejo in odpri PR. Združitev, tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo ali novo verzijo.
-- PR-jev ne spremljaj in ne čakaj na komentarje ali preglede, ker projekt izdajajo samo uporabnik in njegovi agenti. Preveri le rezultat CI, kadar ga potrebuje izdaja, nato združi in nadaljuj.
+- Končano delo sam commitaj, pushaj na delovno vejo in odpri PR.
+- Po pregledu Council, odpravi ugotovljenih težav in uspešnih potrebnih preverjanjih sam združi PR, ko je pripravljen za združitev. Ne spremljaj ga v nedogled in ne čakaj na komentarje drugih oseb. Upoštevaj posebne pogoje uporabnika za izdajo ali združitev.
+- Tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo, novo verzijo ali namestitev.
 - Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
 - Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
 - Ko uporabnik naroči izdajo, jo izpelji do konca: združitev, paketa, tag, objava z vsemi datotekami in preverjanje objavljenega. Vmes ne sprašuj znova.
