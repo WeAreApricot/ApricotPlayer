@@ -5,6 +5,7 @@ struct DownloadsView: View {
     @Environment(Downloads.self) private var downloads
     @AccessibilityFocusState private var focus: DownloadFocus?
     @State private var pendingRemoval: DownloadRecord?
+    @State private var route: DownloadRoute?
     @State private var pendingAuthorization: DownloadRecord?
 
     var body: some View {
@@ -38,10 +39,30 @@ struct DownloadsView: View {
                         }
                     }
                 }
-                DownloadStorageSection(removeAll: removeAll)
+            }
+            Section {
+                OpenRow(title: String(localized: "Prostor in samodejni prenosi"), symbol: "internaldrive",
+                        detail: DownloadText.size(downloads.usedCapacity)) { route = .storage }
+                    .frame(minHeight: 44)
+                    .accessibilityFocused($focus, equals: .storage)
             }
         }
         .navigationTitle("Prenosi")
+        .toolbar {
+            if downloads.completed.isEmpty == false {
+                Button("Izberi več", systemImage: "checkmark.circle") { route = .select }
+                    .accessibilityFocused($focus, equals: .select)
+            }
+        }
+        .navigationDestination(item: $route) { route in
+            Group {
+                switch route {
+                case .select: DownloadSelectionView(title: String(localized: "Izberi prenose"), group: nil)
+                case .storage: DownloadStorageView()
+                }
+            }
+            .onDisappear { if self.route == nil { comeBack(from: route) } }
+        }
         .onAppear(perform: downloads.refresh)
         .confirmationDialog("Odstranim prenos?", item: $pendingRemoval, titleVisibility: .visible) { record in
             Button("Odstrani prenos", role: .destructive) { remove(record) }
@@ -74,9 +95,8 @@ struct DownloadsView: View {
         focus = next
     }
 
-    private func removeAll() {
-        let next = DownloadFocus.afterRemoving(Set(downloads.completed.map(\.id)), from: visibleIDs)
-        downloads.removeCompleted()
-        focus = next
+    private func comeBack(from route: DownloadRoute) {
+        guard focus == nil else { return }
+        focus = route == .select && downloads.completed.isEmpty == false ? .select : .storage
     }
 }

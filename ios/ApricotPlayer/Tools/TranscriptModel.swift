@@ -24,6 +24,11 @@ final class TranscriptModel {
         }
     }
 
+    /// Reads the transcript again after it was made or changed elsewhere.
+    func reload(track: Track) async {
+        if let cues = try? await TranscriptStore().load(trackID: track.id, localFile: nil), cues != self.cues { show(cues) }
+    }
+
     func importFile(_ url: URL, track: Track) async {
         do {
             show(try await TranscriptStore().importFile(url, trackID: track.id))

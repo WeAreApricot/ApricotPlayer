@@ -19,7 +19,7 @@ final class SmartListStore {
             lists = try JSONDecoder().decode([SmartList].self, from: Data(contentsOf: file))
         } catch {
             canWrite = false
-            message = "Pametnih seznamov ni mogoče prebrati. Shranjevanje je ustavljeno, da se ne prepišejo."
+            message = String(localized: "Pametnih seznamov ni mogoče prebrati. Shranjevanje je ustavljeno, da se ne prepišejo.")
         }
     }
 
@@ -41,9 +41,26 @@ final class SmartListStore {
         write(lists.filter { $0.id != id })
     }
 
+    /// Throws when the lists could not be read, so a backup is never silently empty.
+    func contents() throws -> [SmartList] {
+        guard canWrite else { throw SyncError.localStorage }
+        return lists
+    }
+
+    func replace(with changed: [SmartList]) throws {
+        guard write(changed) else { throw SyncError.localStorage }
+    }
+
+    /// Also works when the file could not be read, because the user asked to delete it.
+    func erase() throws {
+        canWrite = true
+        message = nil
+        try replace(with: [])
+    }
+
     private func write(_ changed: [SmartList]) -> Bool {
         guard canWrite else {
-            message = "Pametnih seznamov ni mogoče shraniti, ker obstoječih ni bilo mogoče prebrati."
+            message = String(localized: "Pametnih seznamov ni mogoče shraniti, ker obstoječih ni bilo mogoče prebrati.")
             return false
         }
         do {
@@ -52,7 +69,7 @@ final class SmartListStore {
             lists = changed
             return true
         } catch {
-            message = "Pametnega seznama ni mogoče shraniti. Preveri prostor na napravi."
+            message = String(localized: "Pametnega seznama ni mogoče shraniti. Preveri prostor na napravi.")
             return false
         }
     }

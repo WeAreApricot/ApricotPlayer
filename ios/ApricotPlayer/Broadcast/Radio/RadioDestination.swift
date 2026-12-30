@@ -3,5 +3,6 @@ enum RadioDestination: Hashable {
     case directory(RadioDirectory, isSurprise: Bool)
     case surprise
     case myStations
+    case songs
     case filters(RadioList?)
 }

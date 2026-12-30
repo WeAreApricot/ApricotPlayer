@@ -6,6 +6,7 @@ struct PlaybackPreferences: Codable, Equatable, Sendable {
     static let sliderStepChoices = [10, 30, 60, 300, 600]
     static let rewindChoices = [0, 2, 5, 10, 15, 30]
     static let rateRange = 0.5...3.0
+    static let crossfadeRange = 1...30
     static let boostChoices = [0, 3, 6, 9]
 
     var skipBack = 15
@@ -25,6 +26,13 @@ struct PlaybackPreferences: Codable, Equatable, Sendable {
     var readsSubtitles = false
     var advancesAutomatically = true
     var repeatMode = RepeatMode.off
+    /// Percent of the player's own volume.
+    var volume = 100
+    var crossfades = false
+    var crossfadeSeconds = 3
+    var crossfadesManually = false
+    var fadesPause = false
+    var startsPictureInPicture = true
 
     init() {}
 
@@ -51,6 +59,14 @@ struct PlaybackPreferences: Codable, Equatable, Sendable {
         read(.readsSubtitles, &readsSubtitles)
         read(.advancesAutomatically, &advancesAutomatically)
         read(.repeatMode, &repeatMode)
+        read(.volume, &volume)
+        read(.crossfades, &crossfades)
+        read(.crossfadeSeconds, &crossfadeSeconds)
+        read(.crossfadesManually, &crossfadesManually)
+        read(.fadesPause, &fadesPause)
+        read(.startsPictureInPicture, &startsPictureInPicture)
+        volume = min(max(volume, 0), 100)
+        crossfadeSeconds = min(max(crossfadeSeconds, Self.crossfadeRange.lowerBound), Self.crossfadeRange.upperBound)
         rate = min(max(rate, Self.rateRange.lowerBound), Self.rateRange.upperBound)
     }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Saved equalizer and ReplayGain choices. Both are off until the listener turns them on.
+/// Saved sound choices. All are off until the listener turns them on.
 struct PlaybackSound: Codable, Equatable, Sendable {
     static let flatGains = [Double](repeating: 0, count: AudioEffects.frequencies.count)
 
@@ -10,6 +10,17 @@ struct PlaybackSound: Codable, Equatable, Sendable {
     /// The listener's own setting, kept while a preset is chosen.
     var customGains: [Double]?
     var replayGain = ReplayGainMode.off
+    /// Semitones, independent of speed.
+    var pitch = 0
+    /// The pitch to which a reset returns.
+    var defaultPitch = 0
+    /// From -100, only left, to 100, only right.
+    var balance = 0
+    var isMono = false
+    /// Raises quiet passages and lowers loud ones.
+    var evensVolume = false
+
+    static let pitchRange = -12...12
 
     init() {}
 
@@ -20,11 +31,22 @@ struct PlaybackSound: Codable, Equatable, Sendable {
         gains = Self.valid(try? values.decode([Double].self, forKey: .gains)) ?? Self.flatGains
         customGains = Self.valid(try? values.decode([Double].self, forKey: .customGains))
         replayGain = (try? values.decode(ReplayGainMode.self, forKey: .replayGain)) ?? .off
+        func number(_ key: CodingKeys, in range: ClosedRange<Int>) -> Int {
+            min(max((try? values.decode(Int.self, forKey: key)) ?? 0, range.lowerBound), range.upperBound)
+        }
+        pitch = number(.pitch, in: Self.pitchRange)
+        defaultPitch = number(.defaultPitch, in: Self.pitchRange)
+        balance = number(.balance, in: -100...100)
+        isMono = (try? values.decode(Bool.self, forKey: .isMono)) ?? false
+        evensVolume = (try? values.decode(Bool.self, forKey: .evensVolume)) ?? false
     }
 
     var activeGains: [Double] { isEqualizerEnabled ? gains : Self.flatGains }
 
+    /// For local files.
     var needsProcessing: Bool { activeGains != Self.flatGains || replayGain != .off }
+    /// Also for streams.
+    var needsOutputProcessing: Bool { pitch != 0 || balance != 0 || isMono || evensVolume }
 
     /// The preset matching the current bands. Nil means the listener's own setting.
     var preset: EqualizerPreset? {

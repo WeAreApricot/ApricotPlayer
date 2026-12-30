@@ -7,6 +7,7 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
     private let files: DownloadFiles
     private let continuation: AsyncStream<DownloadEvent>.Continuation
     private let lastProgress = Mutex<[UUID: ContinuousClock.Instant]>([:])
+    private let logins = Mutex<DownloadLoginSource?>(nil)
 
     init(files: DownloadFiles, continuation: AsyncStream<DownloadEvent>.Continuation) {
         self.files = files
@@ -22,6 +23,24 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, AVAss
             return true
         }
         if isDue { continuation.yield(.progress(token: token, progress)) }
+    }
+
+    // MARK: Logins
+
+    func answerLogins(with source: @escaping DownloadLoginSource) { logins.withLock { $0 = source } }
+
+    /// Every part of an HLS recording asks. The session remembers the answer for that server, so the app is not woken for each.
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let token = task.downloadToken, let source = logins.withLock({ $0 }), let known = await source(token),
+              let credential = known.login.credential(
+                  for: challenge.protectionSpace, origin: known.origin,
+                  // A remembered login of another podcast, or an old password, does not count as a refusal of this one.
+                  failures: known.login.matches(challenge.proposedCredential) ? challenge.previousFailureCount : 0,
+                  persistence: .forSession
+              ), challenge.previousFailureCount < 3 else { return (.performDefaultHandling, nil) }
+        return (.useCredential, credential)
     }
 
     // MARK: Files

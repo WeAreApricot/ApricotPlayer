@@ -43,7 +43,7 @@ struct PlaylistLibraryPicker: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Dodaj", action: finish)
                         .disabled(chosen.isEmpty)
-                        .accessibilityLabel(chosen.isEmpty ? "Dodaj" : "Dodaj \(PlaylistText.tracksObject(chosen.count))")
+                        .accessibilityLabel(chosen.isEmpty ? "Dodaj" : "Dodaj \(chosen.count) posnetkov")
                 }
             }
         }

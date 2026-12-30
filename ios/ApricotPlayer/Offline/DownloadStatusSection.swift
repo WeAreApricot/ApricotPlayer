@@ -15,6 +15,7 @@ struct DownloadStatusSection: View {
                     DownloadStatusRow(
                         record: record, progress: downloads.progress[record.id],
                         cancel: { cancel(record) }, retry: { retry(record) },
+                        allowCellular: { allowCellular(record) },
                         authorize: { authorize(record) }, remove: { remove(record) }
                     )
                     .accessibilityFocused(focus, equals: .row(record.id))
@@ -29,6 +30,10 @@ struct DownloadStatusSection: View {
             await downloads.cancel(record.id)
             focus.wrappedValue = .row(record.id)
         }
+    }
+
+    private func allowCellular(_ record: DownloadRecord) {
+        Task { await downloads.allowCellular(record.id) }
     }
 
     private func retry(_ record: DownloadRecord) {

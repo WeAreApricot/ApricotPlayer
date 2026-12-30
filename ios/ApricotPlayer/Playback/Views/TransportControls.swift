@@ -31,9 +31,9 @@ struct TransportControls: View {
             // The taller middle button would otherwise be read before the button to its left.
             .accessibilityElement(children: .contain)
             HStack(spacing: 32) {
-                TransportButton(title: "Prejšnja vsebina", symbol: "backward.end.fill", action: player.previous)
+                TransportButton(title: player.isAudiobookMode && !player.chapters.isEmpty ? "Prejšnje poglavje" : "Prejšnja vsebina", symbol: "backward.end.fill", action: player.previous)
                     .disabled(!player.canGoPrevious)
-                TransportButton(title: "Naslednja vsebina", symbol: "forward.end.fill", action: player.next)
+                TransportButton(title: player.hasNextChapter ? "Naslednje poglavje" : "Naslednja vsebina", symbol: "forward.end.fill", action: player.next)
                     .disabled(!player.canGoNext)
             }
         }

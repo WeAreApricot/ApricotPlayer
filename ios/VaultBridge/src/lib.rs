@@ -1,11 +1,32 @@
-//! Opens password-protected `.apricot` backups on iPhone. All cryptography is
-//! the desktop's own vault.rs, compiled from its place in the repository. This
-//! crate only carries bytes over the C interface in `include/apricot_vault.h`.
+//! Opens password-protected `.apricot` backups and runs Google Drive sync on
+//! iPhone. The cryptography, the merge rules and the sync engine are the
+//! desktop's own files, compiled from their place in the repository. This
+//! crate only carries bytes over the C interface in `include/apricot_vault.h`
+//! and stands in for what the desktop files expect from their platform.
 use std::{ptr, slice};
 use zeroize::{Zeroize, Zeroizing};
 
+#[path = "../../../rust/crates/apricot-sync/src/engine.rs"]
+pub mod engine;
+#[path = "../../../rust/crates/apricot-sync/src/merge.rs"]
+pub mod merge;
+#[path = "../../../rust/crates/apricot-sync/src/policy.rs"]
+pub mod policy;
+#[path = "../../../rust/crates/apricot-sync/src/profile.rs"]
+pub mod profile;
 #[path = "../../../rust/crates/apricot-sync/src/vault.rs"]
 pub mod vault;
+
+pub mod drive;
+mod error;
+pub mod oauth;
+pub mod platform;
+mod sync;
+
+pub use error::Error;
+// The desktop files name these through the crate `apricot_platform`.
+extern crate self as apricot_platform;
+pub use platform::{audiovault_credentials, iptv, radio, shell};
 
 /// The object name of backups, as in `engine.rs` of apricot-sync.
 const BACKUP: &str = "backup";
@@ -92,11 +113,34 @@ pub unsafe extern "C" fn apricot_vault_open(
     }
 }
 
-/// Erases and frees the result of `apricot_vault_open`.
+/// Runs one sync request, see `sync.rs`. The answer is JSON that the caller
+/// owns and returns to `apricot_vault_free`, because it can hold secrets.
 ///
 /// # Safety
-/// `plain` must be null or come from `apricot_vault_open` with the same
-/// count, and must not be used afterwards.
+/// `request` must be null or point to `request_count` readable bytes.
+/// `answer` and `answer_count` must be valid for writing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn apricot_sync(
+    request: *const u8,
+    request_count: usize,
+    answer: *mut *mut u8,
+    answer_count: *mut usize,
+) {
+    // SAFETY: promised by the caller.
+    let request = unsafe { view(request, request_count) };
+    let owned = sync::answer(request).into_boxed_slice();
+    // SAFETY: promised by the caller.
+    unsafe {
+        answer_count.write(owned.len());
+        answer.write(Box::into_raw(owned).cast());
+    }
+}
+
+/// Erases and frees the result of `apricot_vault_open` or `apricot_sync`.
+///
+/// # Safety
+/// `plain` must be null or come from one of them with the same count, and
+/// must not be used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn apricot_vault_free(plain: *mut u8, count: usize) {
     if !plain.is_null() {

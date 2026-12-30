@@ -111,6 +111,39 @@ struct SyncTests {
         }
     }
 
+    @Test func folderKeepsPrivateEpisodesAndRemembersPodcasts() async throws {
+        try await withFolder { folder, engine in
+            var open = PodcastFeed(url: try #require(URL(string: "https://example.org/open")))
+            var closed = PodcastFeed(url: try #require(URL(string: "https://example.org/closed")))
+            closed.hasLogin = true
+            open.episodes = [PodcastEpisode(id: "podcast:\(open.id)#1", title: "A", mediaURL: URL(string: address("a")))]
+            closed.episodes = [PodcastEpisode(id: "podcast:\(closed.id)#1", title: "B", mediaURL: URL(string: address("b"))),
+                               PodcastEpisode(id: "podcast:\(closed.id)#2", title: "D", mediaURL: URL(string: address("d")))]
+            let public1 = try #require(open.track(for: open.episodes[0]))
+            let private1 = try #require(closed.track(for: closed.episodes[0]))
+            let unheard = try #require(closed.track(for: closed.episodes[1]))
+            let file = folder.appending(path: SyncCategory.positions.fileName)
+            // Shared by the computer before. It stays as it is.
+            try Data(#"{"\#(address("b"))":7}"#.utf8).write(to: file)
+            var phone = PhoneData()
+            phone.tracks = [public1, private1, unheard]
+            phone.feeds = [open.id: false, closed.id: true]
+            // Only the position of the public episode is left once its podcast is gone.
+            phone.favorites = [private1, unheard, try track("c")]
+            phone.positions = [public1.id: 100, private1.id: 200]
+            phone = try await sync(phone, engine)
+            phone.tracks = []
+            phone.feeds = [:]
+            phone = try await sync(phone, engine, SyncDecision(deleting: true))
+
+            #expect(try rows(folder, .favorites).map { $0["title"]?.text } == ["c"])
+            let saved = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+            #expect(saved[address("a")]?.seconds == 100)
+            #expect(saved[address("b")]?.seconds == 7)
+            #expect(phone.positions == [public1.id: 100, private1.id: 200])
+        }
+    }
+
     @Test func missingPairMarkerNeverPropagatesDeletions() async throws {
         try await withFolder { folder, engine in
             var phone = PhoneData()

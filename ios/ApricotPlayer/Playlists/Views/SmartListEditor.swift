@@ -85,14 +85,16 @@ struct SmartListEditor: View {
     private func save() {
         let list = result
         if list.name.isEmpty {
-            show("Vpiši ime pametnega seznama.")
+            show(String(localized: "Vpiši ime pametnega seznama."))
         } else if let index = list.rules.firstIndex(where: { !$0.isComplete }) {
-            show("Pravilo \(index + 1) še nima vrednosti.")
+            show(list.rules[index].field == .tempo
+                ? String(localized: "Pravilo \(index + 1): tempo mora biti večji od 0, zgornja meja pa ne sme biti nižja od spodnje.")
+                : String(localized: "Pravilo \(index + 1) še nima vrednosti."))
         } else if store.save(list) {
             saved(list)
             dismiss()
         } else {
-            show(store.message ?? "Pametnega seznama ni mogoče shraniti.")
+            show(store.message ?? String(localized: "Pametnega seznama ni mogoče shraniti."))
             store.message = nil
         }
     }

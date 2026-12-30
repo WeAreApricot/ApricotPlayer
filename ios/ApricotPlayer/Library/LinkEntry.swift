@@ -14,7 +14,7 @@ struct LinkEntry: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Naslov HTTPS", text: $address)
+                    TextField("Naslov povezave", text: $address)
                         .keyboardType(.URL).textContentType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($typing).accessibilityIdentifier("link.address")
@@ -23,7 +23,7 @@ struct LinkEntry: View {
                     Text("Vnesi neposredno povezavo do zvočne datoteke, videa ali toka HLS.")
                 }
                 if invalid {
-                    Text("Preveri naslov. Uporabi neposredno povezavo HTTPS brez uporabniškega imena ali gesla.")
+                    Text("Preveri naslov. Uporabi neposredno povezavo brez uporabniškega imena ali gesla. Naslov s prijavo dodaj med Moje postaje ali v IPTV.")
                         .accessibilityFocused($errorFocused)
                         .onAppear { errorFocused = true }
                 }

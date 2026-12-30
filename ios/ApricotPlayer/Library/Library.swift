@@ -1,13 +1,13 @@
 import SwiftUI
 
 @MainActor @Observable final class Library {
-    private struct Snapshot: Codable, Sendable {
-        var tracks, favorites, later, history: [Track]
-        var bookmarks: [Bookmark]
-        var playlists: [Playlist]
-        var positions: [String: Double]
+    struct Snapshot: Codable, Sendable {
+        var tracks: [Track] = [], favorites: [Track] = [], later: [Track] = [], history: [Track] = []
+        var bookmarks: [Bookmark] = []
+        var playlists: [Playlist] = []
+        var positions: [String: Double] = [:]
         var last: Track?
-        var counts: [String: Int]
+        var counts: [String: Int] = [:]
         var listening: ListeningDates?
     }
 
@@ -47,7 +47,7 @@ import SwiftUI
             listening = value.listening ?? ListeningDates()
         } catch {
             canWrite = false
-            message = "Knjižnice ni mogoče prebrati. Shranjevanje je ustavljeno, da se podatki ne prepišejo."
+            message = String(localized: "Knjižnice ni mogoče prebrati. Shranjevanje je ustavljeno, da se podatki ne prepišejo.")
         }
     }
 
@@ -62,7 +62,7 @@ import SwiftUI
     func flush() {
         guard canWrite else { return }
         do { try saveNow() }
-        catch { message = "Knjižnice ni mogoče shraniti. Preveri prostor na napravi." }
+        catch { message = String(localized: "Knjižnice ni mogoče shraniti. Preveri prostor na napravi.") }
     }
 
     /// Sync must stop before updating its baseline if this snapshot cannot be saved.
@@ -72,11 +72,41 @@ import SwiftUI
         pending = nil
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let snapshot = Snapshot(tracks: tracks, favorites: favorites, later: later, history: history,
-                                    bookmarks: bookmarks, playlists: playlists, positions: positions,
-                                    last: last, counts: counts, listening: listening)
             try JSONEncoder().encode(snapshot).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch { throw SyncError.localStorage }
+    }
+
+    private var snapshot: Snapshot {
+        Snapshot(tracks: tracks, favorites: favorites, later: later, history: history, bookmarks: bookmarks,
+                 playlists: playlists, positions: positions, last: last, counts: counts, listening: listening)
+    }
+
+    /// Everything saved here. Throws when the file could not be read, so a backup is never silently empty.
+    func contents() throws -> Snapshot {
+        guard canWrite else { throw SyncError.localStorage }
+        return snapshot
+    }
+
+    func replace(with value: Snapshot) throws {
+        guard canWrite else { throw SyncError.localStorage }
+        tracks = value.tracks
+        favorites = value.favorites
+        later = value.later
+        history = value.history
+        bookmarks = value.bookmarks
+        playlists = value.playlists
+        positions = value.positions
+        last = value.last
+        counts = value.counts
+        listening = value.listening ?? ListeningDates()
+        try saveNow()
+    }
+
+    /// Also works when the file could not be read, because the user asked to delete it.
+    func erase() throws {
+        canWrite = true
+        keepsHistory = true
+        try replace(with: Snapshot())
     }
 
     var allTracks: [Track] {
@@ -111,31 +141,32 @@ import SwiftUI
     func bookmark(_ track: Track, at seconds: Double) {
         guard seconds.isFinite, seconds >= 0, !track.isLive else { return }
         bookmarks.insert(Bookmark(track: track, seconds: seconds, name: track.title), at: 0)
-        announce("Zaznamek dodan")
+        announce(String(localized: "Zaznamek dodan"), short: String(localized: "Zaznamek"))
     }
 
     func toggleFavorite(_ track: Track) {
         if favorites.contains(where: { $0.id == track.id }) {
             favorites.removeAll { $0.id == track.id }
-            announce("Odstranjeno iz priljubljenih")
+            announce(String(localized: "Odstranjeno iz priljubljenih"), short: String(localized: "Odstranjeno"))
         } else {
             favorites.insert(track, at: 0)
-            announce("Dodano med priljubljene")
+            announce(String(localized: "Dodano med priljubljene"), short: String(localized: "Dodano"))
         }
     }
 
     func toggleLater(_ track: Track) {
         if later.contains(where: { $0.id == track.id }) {
             later.removeAll { $0.id == track.id }
-            announce("Odstranjeno s seznama za pozneje")
+            announce(String(localized: "Odstranjeno s seznama za pozneje"), short: String(localized: "Odstranjeno"))
         } else {
             later.insert(track, at: 0)
-            announce("Shranjeno za pozneje")
+            announce(String(localized: "Shranjeno za pozneje"), short: String(localized: "Shranjeno"))
         }
     }
 
-    func announce(_ text: String) {
-        AccessibilityNotification.Announcement(text).post()
+    /// `short` is said instead when the listener chose short announcements.
+    func announce(_ text: String, short: String? = nil) {
+        Announcer.post(text, short: short)
     }
 
     func resolvedURL(for track: Track) -> URL {

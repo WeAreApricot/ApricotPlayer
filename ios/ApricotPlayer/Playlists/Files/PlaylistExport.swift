@@ -45,6 +45,6 @@ struct PlaylistExport: Sendable {
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
         let clean = name.components(separatedBy: forbidden).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
-        return clean.isEmpty ? "Seznam" : String(clean.prefix(80))
+        return clean.isEmpty ? String(localized: "Seznam") : String(clean.prefix(80))
     }
 }

@@ -4,26 +4,35 @@ import Observation
 /// The only owner of podcast subscriptions. Views and the app's background task share it.
 @MainActor @Observable
 final class PodcastStore {
-    static let shared = PodcastStore()
+    static let shared = PodcastStore(report: { feed, episodes in
+        NoticeCenter.shared.add(episodes.map { AppNotice(episode: $0, feedTitle: feed.title) })
+    })
 
     private(set) var library = PodcastLibrary()
     private(set) var isLoaded = false
     private(set) var refreshing: Set<String> = []
     private(set) var storageMessage: String?
+    /// New episodes of all podcasts, newest first. Kept ready, because the start screen shows them.
+    private(set) var newEpisodes: [PodcastEpisodeContext] = []
 
     @ObservationIgnored let service: any PodcastService
     @ObservationIgnored private let file: PodcastLibraryFile
     @ObservationIgnored private let notifier: any PodcastNotifying
+    @ObservationIgnored private let secrets: any SecretStore
+    @ObservationIgnored private let report: @MainActor (PodcastFeed, [PodcastEpisode]) -> Void
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var canSave = false
 
     init(service: any PodcastService = PodcastClient(), file: PodcastLibraryFile = PodcastLibraryFile(),
-         notifier: any PodcastNotifying = PodcastNotifier()) {
+         notifier: any PodcastNotifying = PodcastNotifier(), secrets: any SecretStore = KeychainSecretStore(),
+         report: @escaping @MainActor (PodcastFeed, [PodcastEpisode]) -> Void = { _, _ in }) {
         self.service = service
         self.file = file
         self.notifier = notifier
+        self.secrets = secrets
+        self.report = report
     }
 
     var feeds: [PodcastFeed] { library.feeds }
@@ -32,6 +41,27 @@ final class PodcastStore {
     }
 
     func feed(_ id: String) -> PodcastFeed? { library.feeds.first { $0.id == id } }
+
+    /// Finds an episode with its podcast. The identifier usually names the podcast itself.
+    func context(of episodeID: String) -> PodcastEpisodeContext? {
+        func find(in feed: PodcastFeed) -> PodcastEpisodeContext? {
+            feed.episodes.first { $0.id == episodeID }.map { PodcastEpisodeContext($0, feed: feed) }
+        }
+        if let id = PodcastEpisode.feedID(of: episodeID), let feed = feed(id), let found = find(in: feed) { return found }
+        return library.feeds.lazy.compactMap(find).first
+    }
+
+    func context(of track: Track) -> PodcastEpisodeContext? { track.kind == .episode ? context(of: track.id) : nil }
+
+    /// The present state of the given episodes, newest first.
+    func contexts(of ids: Set<String>) -> [PodcastEpisodeContext] {
+        guard !ids.isEmpty else { return [] }
+        var found: [PodcastEpisodeContext] = []
+        for feed in library.feeds {
+            for episode in feed.episodes where ids.contains(episode.id) { found.append(PodcastEpisodeContext(episode, feed: feed)) }
+        }
+        return found.sorted { ($0.episode.published ?? .distantPast) > ($1.episode.published ?? .distantPast) }
+    }
 
     // MARK: Storage
 
@@ -43,6 +73,7 @@ final class PodcastStore {
                 library = try await file.load()
                 canSave = true
                 storageMessage = nil
+                updateNewEpisodes()
             } catch {
                 storageMessage = error.localizedDescription
                 if case .damaged = error as? PodcastStorageError { canSave = true }
@@ -69,6 +100,7 @@ final class PodcastStore {
     func flush() async { await saving?.value }
 
     private func save() {
+        updateNewEpisodes()
         guard canSave else { return }
         revision += 1
         let snapshot = library
@@ -87,6 +119,17 @@ final class PodcastStore {
         }
     }
 
+    private func updateNewEpisodes() {
+        var found: [PodcastEpisodeContext] = []
+        for feed in library.feeds {
+            for episode in feed.episodes where episode.isNew && !episode.isPlayed {
+                found.append(PodcastEpisodeContext(episode, feed: feed))
+            }
+        }
+        found.sort { ($0.episode.published ?? .distantPast) > ($1.episode.published ?? .distantPast) }
+        if found != newEpisodes { newEpisodes = found }
+    }
+
     private func requireWritable() throws {
         if !canSave { throw PodcastStorageError.unreadable }
     }
@@ -95,18 +138,20 @@ final class PodcastStore {
 
     /// Adds a typed feed address or an Apple Podcasts link. Nothing is saved when the feed cannot be read.
     @discardableResult
-    func subscribe(to input: String, category: String = "") async throws -> PodcastFeed {
+    func subscribe(to input: String, category: String = "", login typedLogin: PodcastLogin? = nil) async throws -> PodcastFeed {
         await load()
         try requireWritable()
+        let (input, addressLogin) = PodcastLogin.split(input)
+        let login = typedLogin ?? addressLogin
         guard var url = PodcastURL.userInput(input) else { throw PodcastError.invalidAddress }
         do {
             if let appleID = PodcastURL.appleID(url) { url = try await service.feedURL(appleID: appleID) }
             if let existing = feed(PodcastURL.key(url)) { throw PodcastError.alreadySubscribed(existing.title) }
-            guard case .document(let document) = try await service.fetchFeed(url, etag: nil, lastModified: nil) else {
+            guard case .document(let document) = try await service.fetchFeed(url, etag: nil, lastModified: nil, login: login) else {
                 throw PodcastError.invalidResponse
             }
             try Task.checkCancellation()
-            return try subscribe(to: document, at: url, category: category)
+            return try subscribe(to: document, at: url, category: category, login: login)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -116,10 +161,11 @@ final class PodcastStore {
 
     /// Adds an already downloaded preview.
     @discardableResult
-    func subscribe(to document: PodcastFeedDocument, at url: URL, category: String = "") throws -> PodcastFeed {
+    func subscribe(to document: PodcastFeedDocument, at url: URL, category: String = "", login: PodcastLogin? = nil) throws -> PodcastFeed {
         try requireWritable()
         var feed = PodcastFeed(url: url, category: category, createdAt: .now)
         if let existing = self.feed(feed.id) { throw PodcastError.alreadySubscribed(existing.title) }
+        if let login { try saveLogin(login, for: &feed) }
         _ = feed.apply(document, now: .now)
         library.feeds.append(feed)
         sortAndSave()
@@ -127,17 +173,76 @@ final class PodcastStore {
     }
 
     func unsubscribe(_ id: String) {
+        if feed(id)?.hasLogin == true {
+            try? secrets.remove(PodcastLogin.secretKey(id))
+            rememberLogin(of: id)
+        }
         library.feeds.removeAll { $0.id == id }
         save()
     }
 
-    func updateFeed(_ id: String, category: String, notifies: Bool, downloadsAutomatically: Bool) {
+    /// Changes the user's own choices of one podcast.
+    func configure(_ id: String, _ edit: (inout PodcastFeed) -> Void) {
         change(id) {
-            $0.category = category.trimmingCharacters(in: .whitespacesAndNewlines)
-            $0.notifies = notifies
-            $0.downloadsAutomatically = downloadsAutomatically
+            edit(&$0)
+            $0.category = $0.category.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         sortAndSave()
+    }
+
+    // MARK: Logins
+
+    func setLogin(_ login: PodcastLogin, feedID: String) throws {
+        guard var feed = feed(feedID) else { return }
+        try saveLogin(login, for: &feed)
+        change(feedID) { $0.hasLogin = true }
+        save()
+    }
+
+    func removeLogin(feedID: String) throws {
+        do { try secrets.remove(PodcastLogin.secretKey(feedID)) } catch { throw PodcastError.loginNotSaved }
+        if feed(feedID)?.hasLogin == true { rememberLogin(of: feedID) }
+        change(feedID) {
+            $0.hasLogin = nil
+            // The next refresh asks for the whole feed, which shows whether it opens without the login.
+            $0.etag = nil
+            $0.lastModified = nil
+        }
+        save()
+    }
+
+    private func rememberLogin(of id: String) {
+        library.formerLoginFeeds = (library.formerLoginFeeds ?? []).union([id])
+    }
+
+    /// The header for audio on the same server as a private feed. It must never be saved or logged.
+    func authorization(for track: Track) -> String? { mediaLogin(for: track)?.authorization }
+
+    /// The answer to the audio server when the system player asks who is listening.
+    func mediaLogin(for track: Track, at url: URL) -> MediaLogin? {
+        guard url.isSecure, url.hasSameOrigin(as: track.requestURL) else { return nil }
+        return mediaLogin(for: track).map { MediaLogin($0, for: url) }
+    }
+
+    func mediaLogin(for track: Track) -> PodcastLogin? {
+        guard track.kind == .episode, let id = PodcastEpisode.feedID(of: track.id), let feed = feed(id),
+              track.requestURL.scheme?.lowercased() == "https",
+              track.requestURL.hasSameOrigin(as: PodcastClient.secureVariant(of: feed.url) ?? feed.url) else { return nil }
+        return login(of: feed)
+    }
+
+    private func saveLogin(_ login: PodcastLogin, for feed: inout PodcastFeed) throws {
+        do {
+            try secrets.write(JSONEncoder().encode(login), for: PodcastLogin.secretKey(feed.id))
+        } catch {
+            throw PodcastError.loginNotSaved
+        }
+        feed.hasLogin = true
+    }
+
+    private func login(of feed: PodcastFeed) -> PodcastLogin? {
+        guard feed.hasLogin == true, let data = try? secrets.read(PodcastLogin.secretKey(feed.id)) else { return nil }
+        return try? JSONDecoder().decode(PodcastLogin.self, from: data)
     }
 
     // MARK: Listening state
@@ -150,13 +255,28 @@ final class PodcastStore {
         save()
     }
 
-    func markAllPlayed(_ feedID: String) {
+    func setAllPlayed(_ played: Bool, feedID: String, positions: [String: Double] = [:]) {
         change(feedID) { feed in
-            for index in feed.episodes.indices where !feed.episodes[index].isPlayed {
-                feed.episodes[index].setPlayed(true, position: nil)
+            for index in feed.episodes.indices where feed.episodes[index].isPlayed != played {
+                feed.episodes[index].setPlayed(played, position: positions[feed.episodes[index].id])
             }
         }
         save()
+    }
+
+    /// Marks everything published before the episode and returns how many episodes changed.
+    func markOlderPlayed(than episodeID: String, feedID: String) -> Int {
+        var count = 0
+        change(feedID) { feed in
+            // Episodes are stored newest first.
+            guard let position = feed.episodes.firstIndex(where: { $0.id == episodeID }) else { return }
+            for index in feed.episodes.indices where index > position && !feed.episodes[index].isPlayed {
+                feed.episodes[index].setPlayed(true, position: nil)
+                count += 1
+            }
+        }
+        if count > 0 { save() }
+        return count
     }
 
     func clearNew(_ episodeID: String? = nil) {
@@ -226,22 +346,28 @@ final class PodcastStore {
         var summary = PodcastRefreshSummary()
         let service = service
 
-        await withTaskGroup(of: (String, Result<PodcastFetchResult, PodcastError>?).self) { group in
+        await withTaskGroup(of: (String, Bool, Result<PodcastFetchResult, PodcastError>?).self) { group in
             var waiting = targets.makeIterator()
-            func startNext() {
+            @MainActor func startNext() {
                 guard let feed = waiting.next() else { return }
-                let (id, url, etag, lastModified) = (feed.id, feed.url, feed.etag, feed.lastModified)
+                // An unchanged feed is read in full once after the parser learns something new.
+                let isCurrent = feed.parserRevision == PodcastFeed.currentParserRevision
+                let (id, url, etag, lastModified) = (feed.id, feed.url, isCurrent ? feed.etag : nil, isCurrent ? feed.lastModified : nil)
+                let login = login(of: feed)
+                let isOpen = feed.hasLogin != true
                 group.addTask {
                     do {
-                        return (id, .success(try await service.fetchFeed(url, etag: etag, lastModified: lastModified)))
+                        return (id, isOpen, .success(try await service.fetchFeed(url, etag: etag, lastModified: lastModified, login: login)))
                     } catch {
                         // A cancelled refresh says nothing about the feed.
-                        return Task.isCancelled ? (id, nil) : (id, .failure(PodcastError(error)))
+                        return Task.isCancelled ? (id, isOpen, nil) : (id, isOpen, .failure(PodcastError(error)))
                     }
                 }
             }
-            for _ in 0..<4 { startNext() }
-            while let (id, result) = await group.next() {
+            for _ in 0..<6 { startNext() }
+            while let (id, isOpen, result) = await group.next() {
+                // Only a feed that answers without a login is public again.
+                if isOpen, case .success? = result { library.formerLoginFeeds?.remove(id) }
                 if let result { await finish(id, result, summary: &summary) }
                 if !Task.isCancelled { startNext() }
             }
@@ -270,22 +396,25 @@ final class PodcastStore {
             if feed.downloadsAutomatically {
                 library.pendingDownloads += new.map(\.id).filter { !library.pendingDownloads.contains($0) }
             }
+            if feed.notifies { report(feed, PodcastFeed.newestFirst(new)) }
             if library.notificationsEnabled, feed.notifies {
                 await notifier.notify(feedID: id, feedTitle: feed.title, episodes: PodcastFeed.newestFirst(new))
             }
         }
     }
 
-    /// Hands automatic downloads to the shared download manager exactly once.
-    func takePendingDownloads() -> [Track] {
+    /// Episodes that wait for the download manager, newest first within each podcast.
+    var pendingDownloads: [(feed: PodcastFeed, episode: PodcastEpisode)] {
         let ids = Set(library.pendingDownloads)
         guard !ids.isEmpty else { return [] }
-        let tracks = library.feeds.flatMap { feed in
-            feed.episodes.filter { ids.contains($0.id) }.compactMap(feed.track)
-        }
-        library.pendingDownloads = []
+        return library.feeds.flatMap { feed in feed.episodes.filter { ids.contains($0.id) }.map { (feed, $0) } }
+    }
+
+    /// Forgets episodes only after the download manager has saved them, so none is lost when the app is closed.
+    func settleDownloads(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        library.pendingDownloads.removeAll(where: ids.contains)
         save()
-        return tracks
     }
 
     // MARK: Notifications
@@ -293,6 +422,11 @@ final class PodcastStore {
     func setNotificationsEnabled(_ enabled: Bool) async throws {
         if enabled, !(await notifier.requestPermission()) { throw PodcastError.notificationsDenied }
         library.notificationsEnabled = enabled
+        save()
+    }
+
+    func setRefreshesOnLaunch(_ enabled: Bool) {
+        library.refreshesOnLaunch = enabled
         save()
     }
 
@@ -321,7 +455,46 @@ final class PodcastStore {
 
     func exportSubscriptions(_ format: PodcastExchangeFormat) async throws -> Data {
         await load()
-        return try await PodcastExchange.encode(library.feeds, as: format)
+        // The addresses of episodes stay private after the login is removed.
+        let former = library.formerLoginFeeds ?? []
+        let feeds = library.feeds.map { feed in
+            var feed = feed
+            if former.contains(feed.id) { feed.episodes = [] }
+            return feed
+        }
+        return try await PodcastExchange.encode(feeds, as: format)
+    }
+
+    // MARK: Backup
+
+    /// Throws when the subscriptions could not be read, so a backup is never silently empty.
+    func contents() async throws -> PodcastLibrary {
+        await load()
+        try requireWritable()
+        return library
+    }
+
+    func replace(with value: PodcastLibrary) async throws {
+        await load()
+        try requireWritable()
+        // A restore, or its undo, never makes private episodes public.
+        var value = value
+        let former = library.loginFeeds.subtracting(value.feeds.filter { $0.hasLogin == true }.map(\.id))
+        if !former.isEmpty { value.formerLoginFeeds = former.union(value.formerLoginFeeds ?? []) }
+        library = value
+        sortAndSave()
+        await flush()
+        if storageMessage != nil { throw SyncError.localStorage }
+    }
+
+    /// Also works when the file could not be read, because the user asked to delete it.
+    func erase() async throws {
+        await load()
+        for feed in library.feeds { unsubscribe(feed.id) }
+        // Everything goes, also what tells which podcasts had a login.
+        library.formerLoginFeeds = nil
+        canSave = true
+        try await replace(with: PodcastLibrary())
     }
 
     // MARK: Helpers

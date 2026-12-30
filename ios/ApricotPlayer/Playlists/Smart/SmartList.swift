@@ -10,6 +10,9 @@ struct SmartList: Identifiable, Codable, Hashable, Sendable {
     /// `nil` for no limit.
     var limit: Int? = 50
 
+    var usesTempo: Bool { rules.contains { $0.field == .tempo } || order == .slowest || order == .fastest }
+    var usesEpisodes: Bool { rules.contains { $0.field == .episodePlayed } }
+
     /// Without rules every track fits.
     func select(from facts: SmartFacts, using generator: inout some RandomNumberGenerator) -> [Track] {
         let chosen = facts.tracks.filter { track in

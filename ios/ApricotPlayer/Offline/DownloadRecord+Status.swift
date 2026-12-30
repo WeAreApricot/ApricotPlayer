@@ -8,6 +8,7 @@ extension DownloadRecord {
         case .cancelled: String(localized: "Prenos je prekinjen.")
         case .failed(let failure): String(localized: failure.explanation)
         case .completed: String(localized: "Na napravi")
+        case .downloading where progress == nil && wifiOnly == true: String(localized: "Čaka na Wi-Fi")
         case .downloading: Self.transferStatus(progress)
         }
     }

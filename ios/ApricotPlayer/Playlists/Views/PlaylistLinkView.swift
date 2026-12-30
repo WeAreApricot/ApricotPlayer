@@ -14,7 +14,7 @@ struct PlaylistLinkView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Povezava HTTPS do posnetka", text: $address)
+                    TextField("Povezava do posnetka", text: $address)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -23,7 +23,7 @@ struct PlaylistLinkView: View {
                     TextField("Naslov, ni obvezen", text: $name)
                 } footer: {
                     if isInvalid {
-                        Label("Vpiši neposredno povezavo HTTPS do zvoka ali videa.", systemImage: "exclamationmark.triangle")
+                        Label("Vpiši neposredno povezavo do zvoka ali videa, brez uporabniškega imena ali gesla.", systemImage: "exclamationmark.triangle")
                             .accessibilityFocused($isProblemFocused)
                     }
                 }

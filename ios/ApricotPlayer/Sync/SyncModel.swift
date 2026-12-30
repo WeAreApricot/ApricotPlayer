@@ -30,19 +30,19 @@ final class SyncModel {
     func choose(_ result: Result<URL, any Error>, library: Library) async {
         await work {
             state = try await engine.remember(folder: result.get())
-            show(try await engine.preview(phone: PhoneData(library: library)))
+            show(try await engine.preview(phone: read(library)))
         }
     }
 
     func review(library: Library) async {
-        await work { show(try await engine.preview(phone: PhoneData(library: library))) }
+        await work { show(try await engine.preview(phone: read(library))) }
     }
 
     func importFiles(_ result: Result<[URL], any Error>, library: Library) async {
         await work {
             let files = try await engine.read(result.get())
             if files.lockedNames.isEmpty {
-                show(try await engine.preview(phone: PhoneData(library: library), importing: files))
+                show(try await engine.preview(phone: read(library), importing: files))
             } else {
                 unlockError = nil
                 locked = files
@@ -57,7 +57,7 @@ final class SyncModel {
             do {
                 let files = try await engine.unlock(files, secret: secret)
                 if files.lockedNames.isEmpty {
-                    pendingPreview = try await engine.preview(phone: PhoneData(library: library), importing: files)
+                    pendingPreview = try await engine.preview(phone: read(library), importing: files)
                     locked = nil
                 } else {
                     locked = files
@@ -84,19 +84,23 @@ final class SyncModel {
         let decision = decision
         await work {
             try library.saveNow()
-            let written = try await engine.write(preview, decision: decision, phone: PhoneData(library: library))
+            let written = try await engine.write(
+                preview, decision: decision, phone: read(library), played: library.listening.last
+            )
 
             // Playback may have saved something meanwhile. That stays.
             var phone = PhoneData(library: library)
+            phone.memory = preview.episodes
             let drift = preview.plan.drift(in: phone.snapshot(hiding: preview.blocked))
             let mine = written.changes.filter { $0.target == .phone }
             let late = drift.intersection(mine.map(\.record))
             let changes = mine.filter { !late.contains($0.record) }
             phone.apply(changes, source: preview.plan.computer.tracks, hiding: preview.blocked)
+            phone.recall(preview.episodes)
             hasBackup = true
             try phone.write(to: library)
 
-            state = try await engine.finish(preview, decision: decision, written: written, late: late)
+            state = try await engine.finish(preview, decision: decision, written: written, late: late, episodes: phone.memory)
             let sent = written.changes.count - mine.count
             pendingNotice = SyncNotice(
                 title: preview.folder == nil
@@ -135,6 +139,11 @@ final class SyncModel {
     func previewClosed() {
         notice = pendingNotice
         pendingNotice = nil
+    }
+
+    private func read(_ library: Library) async throws -> PhoneData {
+        try await PhoneData.requirePodcasts()
+        return PhoneData(library: library)
     }
 
     private func show(_ preview: SyncPreview) {

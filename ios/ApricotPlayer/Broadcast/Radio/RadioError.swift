@@ -25,7 +25,7 @@ enum RadioError: LocalizedError, Equatable {
                 ? String(localized: "Imenik radijskih postaj glasu ni sprejel.")
                 : String(localized: "Imenik radijskih postaj glasu ni sprejel: \(reason)")
         case .incompleteStation: String(localized: "Vnesi ime postaje in naslov toka.")
-        case .badAddress: String(localized: "Naslov toka se mora začeti s https://.")
+        case .badAddress: String(localized: "Naslov toka se mora začeti s http:// ali https://.")
         case .unreadableStation: String(localized: "Seznama predvajanja postaje ni bilo mogoče prebrati ali pa ne navaja nobenega toka.")
         case .cannotSave: String(localized: "Podatkov radia ni bilo mogoče shraniti na tem iPhonu.")
         case .noSong: String(localized: "Za to postajo ni podatkov o skladbi.")
@@ -34,7 +34,7 @@ enum RadioError: LocalizedError, Equatable {
 
     init(_ failure: HTTPFailure) {
         self = switch failure {
-        case .connection: .connection
+        case .connection, .insecure, .insecureRedirect: .connection
         case .status(429): .busy
         case .status(let code): .http(code)
         case .tooLarge: .invalidData

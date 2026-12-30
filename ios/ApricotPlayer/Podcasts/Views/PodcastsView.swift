@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 /// Podcast subscriptions. Push it inside the app's navigation stack.
 struct PodcastsView: View {
     @Environment(Library.self) private var library
-    @Environment(Downloads.self) private var downloads
     private let store: PodcastStore
     @State private var route: PodcastRoute?
     @State private var origin: String?
@@ -73,7 +72,7 @@ struct PodcastsView: View {
             }
             ToolbarItem {
                 PodcastsMenu(store: store, category: $category, refresh: refreshFromButton,
-                             importFile: { isImporting = true }, exportFile: prepareExport, failure: $failure)
+                             importFile: { isImporting = true }, exportFile: prepareExport)
             }
         }
         .modifier(PodcastNavigation(route: $route, focus: $focus, origin: origin, order: focusOrder(groups), store: store))
@@ -91,7 +90,6 @@ struct PodcastsView: View {
         }
         .alert("Dejanje ni uspelo", isPresented: $failure.hasPodcastValue) { } message: { Text(failure ?? "") }
         .task { await prepare() }
-        .onChange(of: store.library.pendingDownloads, initial: true, startDownloads)
     }
 
     private static let search = "podcasts-search"
@@ -103,7 +101,7 @@ struct PodcastsView: View {
     }
 
     private var newEpisodes: String {
-        let count = store.feeds.reduce(0) { $0 + $1.episodes.count(where: \.isNew) }
+        let count = store.newEpisodes.count
         return count == 0 ? "" : PodcastText.newEpisodes(count)
     }
 
@@ -121,10 +119,6 @@ struct PodcastsView: View {
         store.markFinished(positions: library.positions)
         // Leaving the screen does not interrupt the quiet refresh.
         await Task { await store.refreshIfStale() }.value
-    }
-
-    private func startDownloads() {
-        for track in store.takePendingDownloads() { downloads.start(track) }
     }
 
     private func refresh() async {

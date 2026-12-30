@@ -9,6 +9,7 @@ struct RadioDestinationView: View {
         case .directory(let directory, let isSurprise): RadioDirectoryView(directory: directory, isSurprise: isSurprise)
         case .surprise: RadioSurpriseView()
         case .myStations: MyStationsView()
+        case .songs: SongHistoryView()
         case .filters(let list): RadioFiltersView(list: list)
         }
     }

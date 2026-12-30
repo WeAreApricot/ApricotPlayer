@@ -10,7 +10,7 @@ final class EffectsPreview {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var runID = UUID()
 
-    func start(_ request: ExportRequest, at position: Double) {
+    func start(_ unresolved: ExportRequest, at position: Double, library: Library) {
         stop()
         let id = UUID()
         runID = id
@@ -20,7 +20,10 @@ final class EffectsPreview {
             let folder = URL.temporaryDirectory.appending(path: "ApricotPreview-\(id.uuidString)", directoryHint: .isDirectory)
             defer { try? FileManager.default.removeItem(at: folder) }
             do {
-                let duration = try await AudioExporter.duration(of: request.source)
+                let request = try await unresolved.resolved(in: library)
+                let duration = try await AudioExporter.duration(
+                    of: LocalFile(url: request.source, scope: request.scope, segment: request.segment)
+                )
                 var sample = request
                 sample.directory = folder
                 sample.title = "preview"

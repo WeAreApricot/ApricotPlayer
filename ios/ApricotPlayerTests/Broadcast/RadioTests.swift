@@ -99,23 +99,76 @@ struct RadioTests {
         #expect(BroadcastReference(track.url) == .station(station.id))
         // Library opens references and leaves history out by this kind.
         #expect(track.kind == .iptv)
-        #expect(store.privateStream(id: station.id)?.query() == "token=FAKE_SECRET")
+        #expect(try store.privateStream(id: station.id).url.query() == "token=FAKE_SECRET")
         for saved in [try JSONEncoder().encode(track), try folder.contents()] {
             #expect(saved.range(of: Data("FAKE_SECRET".utf8)) == nil)
         }
         // Without a login the address is public again and nothing stays behind.
         try await store.saveStation(name: "Javna", address: "https://radio.test/stream", replacing: station)
         #expect(store.library.favorites.first?.name == "Javna")
-        #expect(store.privateStream(id: station.id) == nil)
+        #expect(throws: RadioError.unreadableStation) { try store.privateStream(id: station.id) }
     }
 
     @Test func aStationPlaylistIsReadWhenSaved() async throws {
         let store = store(FakeServer { _ in "[playlist]\nFile1=https://radio.test/live\nTitle1=Moja\n" })
         try await store.saveStation(name: "Moja", address: "https://radio.test/a.pls", replacing: nil)
         let station = try #require(store.library.myStations.first)
-        #expect(store.address(of: station)?.absoluteString == "https://radio.test/live")
+        #expect(station.streamURL?.absoluteString == "https://radio.test/live")
         #expect(store.typedAddress(of: station) == "https://radio.test/a.pls")
         await #expect(throws: RadioError.badAddress) { try await store.saveStation(name: "x", address: "radio.test", replacing: nil) }
+    }
+
+    @Test func aStationWithALoginNeedsAConfirmationForHTTP() async throws {
+        let server = FakeServer { _ in "[playlist]\nFile1=http://radio.test/live?token=FAKE_SECRET\n" }
+        let store = store(server)
+        let address = "http://radio.test/a.pls?token=FAKE_SECRET"
+        await #expect(throws: StreamError.insecure) { try await store.saveStation(name: "Moja", address: address, replacing: nil) }
+        #expect(server.sent.isEmpty)
+        try await store.saveStation(name: "Moja", address: address, replacing: nil, allowsHTTP: true)
+        let station = try #require(store.library.myStations.first)
+        #expect(try store.privateStream(id: station.id).rule == .login(allowsHTTP: true))
+        // A new name keeps the answer; another server asks again.
+        try await store.saveStation(name: "Druga", address: address, replacing: station)
+        await #expect(throws: StreamError.insecure) {
+            try await store.saveStation(name: "Druga", address: "http://other.test/live?token=FAKE_SECRET", replacing: station)
+        }
+        // A station saved by an older version has no answer.
+        let old = Data(#"{"typed":"https://radio.test/a","stream":"https://radio.test/a"}"#.utf8)
+        #expect(try JSONDecoder().decode(PrivateStationAddress.self, from: old).allowsHTTP == nil)
+    }
+
+    @Test func stationsWithoutHTTPSAreShownUnlessTheFilterHidesThem() async throws {
+        let list = Self.json(1) + "," + Self.json(2).replacing("https://radio", with: "http://radio")
+        let server = FakeServer { _ in "[\(list)]" }
+        let client = RadioClient(http: server.http)
+        let all = try await client.stations(.all, global: .initialForAllLists)
+        #expect(all.stations.count == 2)
+        #expect(all.stations.last?.track()?.url.scheme == "http")
+        let secure = try await client.stations(.all, global: RadioFilters(httpsOnly: true))
+        #expect(secure.stations.count == 1)
+        #expect(server.sent.map { $0.value(of: "is_https") } == [nil, "true"])
+        #expect(server.sent.allSatisfy { $0.url?.scheme == "https" })
+    }
+
+    @Test func dataOfAnOlderVersionStillLoads() throws {
+        let old = #"{"favorites":[],"myStations":[],"recent":[],"globalFilters":{"country":"SI","region":"","language":"","tags":"","codec":"","minimumBitrate":0,"maximumBitrate":0,"onlyWorking":true},"localFilters":{}}"#
+        try Data(old.utf8).write(to: folder.url.appending(path: "radio.json"))
+        let store = store(FakeServer { _ in "" })
+        #expect(store.message == nil)
+        #expect(store.library.globalFilters == RadioFilters(country: "SI", onlyWorking: true))
+        #expect(!store.library.announcesSongs)
+    }
+
+    @Test func songHistorySkipsRepeatsAndAddresses() throws {
+        let history = SongHistory(directory: folder.url)
+        let station = Track(title: "Postaja", url: try #require(URL(string: "http://radio.test/1")), kind: .radio, id: "radio:1")
+        let now = Date.now
+        history.heard("Prva", on: station, at: now, keepsHistory: true)
+        history.heard("Prva", on: station, at: now.addingTimeInterval(60), keepsHistory: true)
+        history.heard("https://radio.test/?token=FAKE_SECRET", on: station, at: now, keepsHistory: true)
+        history.heard("Skrita", on: station, at: now, keepsHistory: false)
+        history.heard("Druga", on: station, at: now.addingTimeInterval(200), keepsHistory: true)
+        #expect(SongHistory(directory: folder.url).songs.map(\.title) == ["Druga", "Prva"])
     }
 
     @Test func countriesAreFoundInTheUsersLanguage() async {

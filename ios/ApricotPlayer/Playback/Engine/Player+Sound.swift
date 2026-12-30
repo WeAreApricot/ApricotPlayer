@@ -1,8 +1,15 @@
 import AVFoundation
 
-/// The equalizer and ReplayGain. Both work only on local files, where the system hands over the decoded sound.
+/// The equalizer and ReplayGain work only on local files. Pitch, balance, mono and even volume also work on streams
+/// for which the system hands over the decoded sound.
 extension Player {
+    func needsProcessor(isLocal: Bool) -> Bool {
+        preferences.voiceBoost > 0 || sound.value.needsOutputProcessing || (isLocal && sound.value.needsProcessing)
+    }
+
     func soundChanged() {
+        // It was prepared with the previous choice and is prepared again when it is needed.
+        discardStandby()
         installProcessorIfNeeded()
         applySound()
         if sound.value.replayGain != .off, sound.tags == nil {
@@ -15,6 +22,8 @@ extension Player {
         guard phase == .ready, sound.generation != generation else { return }
         sound.generation = generation
         sound.tags = nil
+        sound.canProcess = nil
+        sound.isStereo = false
         sound.status = isLocalFile ? .ready : .unavailable
     }
 
@@ -22,10 +31,15 @@ extension Player {
     func applySound() {
         guard let processor else { return }
         let isKnown = isLocalFile && sound.generation == generation
+        apply(sound.value, tags: sound.tags, isLocal: isKnown, to: processor)
+    }
+
+    func apply(_ value: PlaybackSound, tags: ReplayGain?, isLocal: Bool, to processor: AudioProcessor) {
         processor.setSound(
-            gains: isKnown ? sound.value.activeGains : PlaybackSound.flatGains,
-            replayGain: isKnown ? sound.replayGain ?? 0 : 0
+            gains: isLocal ? value.activeGains : PlaybackSound.flatGains,
+            replayGain: isLocal ? tags?.decibels(for: value.replayGain) ?? 0 : 0
         )
+        processor.setOutput(value)
     }
 
     func loadReplayGain() async {

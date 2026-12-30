@@ -29,6 +29,7 @@ Prioritete po vrstnem redu:
 
 - Vsaka funkcija in vsak popravek mora delovati na Windows in macOS. Izjema je le nekaj, česar drugi sistem ne pozna. To uporabniku izrecno povej.
 - Windows še nima celotne logike v skupni lupini: `apricot-ui-windows` vsebuje svojo kopijo dela `apricot-shell`. Pri spremembi vedenja preveri in popravi oba.
+- Vmesnik za iPhone ni kopija namiznega. Ponuditi mora iste funkcije, razporeditev in potek pa naj sledita Applovim smernicam in [DESIGN.md](docs/ios/DESIGN.md). Izvozno skladnost in TestFlight opisuje [DISTRIBUTION.md](docs/ios/DISTRIBUTION.md).
 - Kode za Mac na Windowsu ni mogoče prevesti. Kadar jo spremeniš, jo pred združitvijo preveri v CI.
 - Bližnjice, ki na Windowsu uporabljajo Control, na Macu uporabljajo Command. Bližnjica ne sme prekriti sistemske.
 - Novo dejanje ne prevzame bližnjice, ki jo uporabnik že uporablja drugje; raje ostane brez nje.
@@ -116,7 +117,7 @@ git diff --check
 ## PR-ji, verzije in objave
 
 - Končano delo sam commitaj, pushaj na delovno vejo in odpri PR.
-- Po pregledu Council, odpravi ugotovljenih težav in uspešnih potrebnih preverjanjih sam združi PR, ko je pripravljen za združitev. Ne spremljaj ga v nedogled in ne čakaj na komentarje drugih oseb. Upoštevaj posebne pogoje uporabnika za izdajo ali združitev.
+- Po pregledu Council, odpravi ugotovljenih težav in uspešnih potrebnih preverjanjih sam združi PR, ko je pripravljen za združitev. Ne spremljaj ga v nedogled in ne čakaj na komentarje drugih oseb. Upoštevaj posebne pogoje uporabnika za izdajo ali združitev. Za Council uporabi modele, ki so v tistem trenutku na voljo. Na model, ki je dosegel limit, ne čakaj; v PR-ju napiši, kateri je manjkal.
 - Tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo, novo verzijo ali namestitev.
 - Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
 - Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.

@@ -27,7 +27,7 @@ struct QueueView: View {
                 )
             }
         }
-        .navigationTitle("Vrsta")
+        .navigationTitle("Čakalna vrsta")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 EditButton()

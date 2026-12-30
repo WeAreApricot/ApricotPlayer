@@ -8,7 +8,7 @@ struct TrackToolDestination: View {
         case .clip: ClipView(track: route.track)
         case .effects: EffectsView(track: route.track)
         case .transcript: TranscriptView(track: route.track)
-        case .convert: ConverterView(track: route.track)
+        case .convert: ConverterView(tracks: [route.track])
         }
     }
 }

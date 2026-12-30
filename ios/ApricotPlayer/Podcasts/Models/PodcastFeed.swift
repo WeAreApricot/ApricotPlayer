@@ -2,6 +2,8 @@ import Foundation
 
 struct PodcastFeed: Identifiable, Hashable, Codable, Sendable {
     static let maximumEpisodes = 5000
+    /// Raise it when the parser starts to read more, so an unchanged feed is read once again.
+    static let currentParserRevision = 2
 
     var id: String
     var url: URL
@@ -19,6 +21,13 @@ struct PodcastFeed: Identifiable, Hashable, Codable, Sendable {
     var downloadsAutomatically = false
     var etag: String?
     var lastModified: String?
+    // Added after the first release; optional, so an older file still opens.
+    var downloadRule: PodcastDownloadRule?
+    var episodeOrder: PodcastEpisodeOrder?
+    /// The login itself is in the Keychain.
+    var hasLogin: Bool?
+    /// Which version of the parser read the feed.
+    var parserRevision: Int?
     var extra: [String: PodcastJSONValue] = [:]
 
     init(url: URL, title: String = "", category: String = "", createdAt: Date? = nil) {
@@ -48,6 +57,7 @@ struct PodcastFeed: Identifiable, Hashable, Codable, Sendable {
         lastModified = document.lastModified
         lastChecked = now
         lastError = ""
+        parserRevision = Self.currentParserRevision
 
         var index = PodcastEpisodeIndex(episodes)
         let newestKnown = episodes.compactMap(\.published).max()
@@ -67,7 +77,7 @@ struct PodcastFeed: Identifiable, Hashable, Codable, Sendable {
                 episode.isNew = old.isNew
                 episode.dismissedPosition = old.dismissedPosition
                 episode.duration = fresh.duration ?? old.duration
-                episode.extra = old.extra
+                episode.extra = old.extra.merging(fresh.extra) { _, new in new }
             } else {
                 guard usedIDs.insert(episode.id).inserted else { continue }
                 // An extended back catalogue is not news.

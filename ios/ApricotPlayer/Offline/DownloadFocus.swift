@@ -3,6 +3,8 @@ import Foundation
 enum DownloadFocus: Hashable {
     case row(UUID)
     case empty
+    case select
+    case storage
 
     /// Where VoiceOver continues after a row disappears: next row, previous row, then the empty state.
     static func afterRemoving(_ removed: Set<UUID>, from ids: [UUID]) -> DownloadFocus {

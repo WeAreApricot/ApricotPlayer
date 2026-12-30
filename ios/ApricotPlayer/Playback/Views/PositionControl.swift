@@ -7,43 +7,38 @@ struct PositionControl: View {
     @State private var isDragging = false
 
     var body: some View {
-        let length = max(player.duration ?? 0, 1)
-        let position = isDragging ? draggedPosition : min(player.elapsed, length)
+        let length = max(player.shownDuration ?? 0, 1)
+        let position = isDragging ? draggedPosition : min(player.shownElapsed, length)
 
         VStack(spacing: 4) {
             Slider(value: $draggedPosition, in: 0...length, onEditingChanged: dragChanged)
             HStack {
                 Text(PlaybackTime.clock(position))
                 Spacer()
-                Text("-\(PlaybackTime.clock(remaining(from: position)))")
+                Text("-\(PlaybackTime.clock(player.remaining(from: position)))")
             }
             .font(.footnote)
             .monospacedDigit()
             .foregroundStyle(.secondary)
         }
         .disabled(!player.canSeek)
-        .onChange(of: player.elapsed, initial: true, followPlayback)
+        .onChange(of: player.shownElapsed, initial: true, followPlayback)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Položaj")
+        .accessibilityLabel(player.shownChapter == nil ? "Položaj" : "Položaj v poglavju")
         .accessibilityValue(
-            Text("\(PlaybackTime.spoken(position)) od \(PlaybackTime.spoken(player.duration ?? 0)), preostane \(PlaybackTime.spoken(remaining(from: position)))")
+            Text("\(PlaybackTime.spoken(position)) od \(PlaybackTime.spoken(player.shownDuration ?? 0)), preostane \(PlaybackTime.spoken(player.remaining(from: position)))")
         )
         .accessibilityAdjustableAction(adjust)
         .accessibilityAction(named: "Razveljavi skok", player.undoJump)
     }
 
-    private func remaining(from position: Double) -> Double {
-        let seconds = max((player.duration ?? 0) - position, 0)
-        return player.preferences.remainingAtRate ? seconds / player.effectiveRate : seconds
-    }
-
     private func followPlayback() {
-        if !isDragging { draggedPosition = player.elapsed }
+        if !isDragging { draggedPosition = player.shownElapsed }
     }
 
     private func dragChanged(_ isEditing: Bool) {
         isDragging = isEditing
-        if !isEditing { player.seek(to: draggedPosition) }
+        if !isEditing { player.seekShown(to: draggedPosition) }
     }
 
     private func adjust(_ direction: AccessibilityAdjustmentDirection) {

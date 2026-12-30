@@ -14,7 +14,14 @@ struct IPTVParsingTests {
         #expect(channel.name == "News One, HD")
         #expect(channel.number == "7")
         #expect(channel.guideID == "channel")
-        #expect(channel.link == "https://example.test/streams/live.m3u8")
+        #expect(PlaylistLink(channel.link) == PlaylistLink(url: try #require(URL(string: "https://example.test/streams/live.m3u8")), userAgent: "x"))
+    }
+
+    @Test func playerOptionsBelongToOneChannel() throws {
+        let text = "#EXTM3U\n#EXTINF:-1,Ena\n#EXTVLCOPT:http-user-agent=Ena/1.0 (TV|x)\nhttp://a.test/1.m3u8\n#EXTINF:-1 user-agent=\"Dva\",Dva\nhttp://a.test/2.m3u8\n#EXTINF:-1,Tri\nhttp://a.test/3.m3u8\n"
+        let links = try list(text).map { try #require(PlaylistLink($0.link)) }
+        #expect(links.map(\.userAgent) == ["Ena/1.0 (TV|x)", "Dva", nil])
+        #expect(links.map { $0.url.lastPathComponent } == ["1.m3u8", "2.m3u8", "3.m3u8"])
     }
 
     @Test func idsDoNotDependOnRows() throws {

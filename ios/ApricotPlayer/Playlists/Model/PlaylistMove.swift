@@ -7,10 +7,10 @@ enum PlaylistMove: CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .up: "Premakni višje"
-        case .down: "Premakni nižje"
-        case .top: "Premakni na začetek"
-        case .bottom: "Premakni na konec"
+        case .up: String(localized: "Premakni višje")
+        case .down: String(localized: "Premakni nižje")
+        case .top: String(localized: "Premakni na začetek")
+        case .bottom: String(localized: "Premakni na konec")
         }
     }
 

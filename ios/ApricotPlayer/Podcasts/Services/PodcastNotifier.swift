@@ -3,6 +3,7 @@ import UserNotifications
 struct PodcastNotifier: PodcastNotifying {
     static let feedKey = "podcastFeedID"
     static let episodeKey = "podcastEpisodeID"
+    private static let maximumSeparate = 5
 
     func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
@@ -14,16 +15,26 @@ struct PodcastNotifier: PodcastNotifying {
     }
 
     func notify(feedID: String, feedTitle: String, episodes: [PodcastEpisode]) async {
-        guard let newest = episodes.first, await isAllowed() else { return }
+        guard await isAllowed() else { return }
+        // One notification for each episode, so a tap opens exactly that one. A long list opens the podcast.
+        guard episodes.count <= Self.maximumSeparate else {
+            await post(id: "feed:\(feedID)", title: feedTitle, body: PodcastText.newEpisodes(episodes.count),
+                       feedID: feedID, info: [Self.feedKey: feedID])
+            return
+        }
+        for (index, episode) in episodes.enumerated() {
+            await post(id: AppNotice.episodeID(episode.id), title: feedTitle, body: episode.title, feedID: feedID,
+                       info: [Self.feedKey: feedID, Self.episodeKey: episode.id], hasSound: index == 0)
+        }
+    }
+
+    private func post(id: String, title: String, body: String, feedID: String, info: [String: String], hasSound: Bool = true) async {
         let content = UNMutableNotificationContent()
-        content.title = feedTitle
-        content.body = episodes.count == 1
-            ? newest.title
-            : String(localized: "\(PodcastText.newEpisodes(episodes.count)). Najnovejša: \(newest.title)")
-        content.sound = .default
-        content.threadIdentifier = "podcasts"
-        content.userInfo = [Self.feedKey: feedID, Self.episodeKey: newest.id]
-        let request = UNNotificationRequest(identifier: newest.id, content: content, trigger: nil)
-        try? await UNUserNotificationCenter.current().add(request)
+        content.title = title
+        content.body = body
+        if hasSound { content.sound = .default }
+        content.threadIdentifier = feedID
+        content.userInfo = info
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 }

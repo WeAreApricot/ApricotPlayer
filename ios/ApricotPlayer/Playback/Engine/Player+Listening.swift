@@ -14,17 +14,14 @@ extension Player {
 
     // MARK: Speed
 
-    func setRate(_ rate: Double) {
-        guard rate.isFinite else { return }
-        let range = PlaybackPreferences.rateRange
-        preferences.rate = min(max((rate * 100).rounded() / 100, range.lowerBound), range.upperBound)
-    }
-
     func applyPreferences(replacing old: PlaybackPreferences) {
-        if preferences.rate != old.rate {
-            engine.defaultRate = Float(effectiveRate)
-            if isPlaying, phase == .ready { engine.rate = Float(effectiveRate) }
+        if preferences.volume != old.volume {
+            applyVolume()
+        } else {
+            // Any other choice can change what follows or how it starts.
+            discardStandby()
         }
+        applyRate()
         if preferences.pitch != old.pitch { engine.currentItem?.audioTimePitchAlgorithm = preferences.pitch.algorithm }
         if preferences.voiceBoost != old.voiceBoost || preferences.skipsSilence != old.skipsSilence {
             processor?.gain = gain
@@ -47,7 +44,9 @@ extension Player {
 
     func updateCurrentChapter() {
         let id = chapters.last { $0.start <= elapsed + 0.05 }?.id
-        if id != currentChapterID { currentChapterID = id }
+        guard id != currentChapterID else { return }
+        currentChapterID = id
+        if isAudiobookMode { updateNowPlaying() }
     }
 
     func openChapter(_ chapter: Chapter) {
@@ -85,7 +84,10 @@ extension Player {
                 end: group.timeRange.end.seconds
             ))
         }
+        let channels = await Self.channelCount(in: asset)
         guard !Task.isCancelled, generation == self.generation else { return }
+        sound.canProcess = channels != nil
+        sound.isStereo = channels == 2
         chapters = found
         updateCurrentChapter()
 
@@ -98,6 +100,13 @@ extension Player {
         subtitleOptions = Self.options(in: legible)
         selectedAudio = selection(in: audible)
         selectedSubtitle = selection(in: legible)
+    }
+
+    /// Nil when the system gives no access to the sound, as with HLS streams.
+    private static func channelCount(in asset: AVAsset) async -> Int? {
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        let format = try? await track.load(.formatDescriptions).first
+        return format?.audioStreamBasicDescription.map { Int($0.mChannelsPerFrame) } ?? 0
     }
 
     private static func title(of group: AVTimedMetadataGroup) async -> String? {
@@ -139,7 +148,7 @@ extension Player {
         loop.start = elapsed
         if let end = loop.end, end <= elapsed { loop.end = nil }
         updateLoopObserver()
-        announce(String(localized: "Začetek odlomka, \(PlaybackTime.spoken(elapsed))"))
+        announce(String(localized: "Začetek odlomka, \(PlaybackTime.spoken(elapsed))"), short: String(localized: "Začetek"))
     }
 
     func setLoopEnd() {
@@ -147,7 +156,7 @@ extension Player {
         let end = elapsed
         loop.end = end
         updateLoopObserver()
-        announce(String(localized: "Odlomek se ponavlja do \(PlaybackTime.spoken(end))"))
+        announce(String(localized: "Odlomek se ponavlja do \(PlaybackTime.spoken(end))"), short: String(localized: "Ponavljanje"))
         jump(to: start, remembersOrigin: false)
     }
 
@@ -175,13 +184,13 @@ extension Player {
     func sleep(afterMinutes minutes: Int) {
         setSleepTimer(.until(.now.addingTimeInterval(Double(minutes) * 60)))
         let length = Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide))
-        announce(String(localized: "Časovnik nastavljen, \(length)"))
+        announce(String(localized: "Časovnik nastavljen, \(length)"), short: length)
     }
 
     func extendSleep(byMinutes minutes: Int) {
         guard case .until(let date) = sleepTimer else { return }
         setSleepTimer(.until(date.addingTimeInterval(Double(minutes) * 60)))
-        announce(String(localized: "Časovnik podaljšan"))
+        announce(String(localized: "Časovnik podaljšan"), short: String(localized: "Podaljšano"))
     }
 
     func sleepAtChapterEnd() {
@@ -198,7 +207,8 @@ extension Player {
     func setSleepTimer(_ timer: SleepTimer) {
         sleepTask?.cancel()
         sleepTask = nil
-        engine.volume = 1
+        sleepGain = 1
+        applyVolume()
         sleepTimer = timer
         guard case .until(let deadline) = timer else { return }
         sleepTask = Task { await runSleepTimer(until: deadline) }
@@ -209,27 +219,28 @@ extension Player {
         do {
             try await Task.sleep(for: .seconds(max(deadline.timeIntervalSinceNow - fade, 0)))
             while fade > 0, deadline.timeIntervalSinceNow > 0 {
-                engine.volume = Float(min(max(deadline.timeIntervalSinceNow / fade, 0), 1))
+                sleepGain = Float(min(max(deadline.timeIntervalSinceNow / fade, 0), 1))
+                applyVolume()
                 try await Task.sleep(for: .milliseconds(200))
             }
         } catch {
             return
         }
         pause()
-        engine.volume = 1
+        sleepGain = 1
+        applyVolume()
         sleepTimer = .off
         sleepTask = nil
     }
 
     // MARK: Sound processing
 
-    private var gain: Float { Float(pow(10, Double(preferences.voiceBoost) / 20)) }
+    var gain: Float { Float(pow(10, Double(preferences.voiceBoost) / 20)) }
 
     /// Adds processing only when a setting needs it, so ordinary playback stays untouched.
     func installProcessorIfNeeded() {
         refreshSoundStatus()
-        guard preferences.voiceBoost > 0 || (isLocalFile && sound.value.needsProcessing),
-              processor == nil, phase == .ready, let item = engine.currentItem else { return }
+        guard needsProcessor(isLocal: isLocalFile), processor == nil, phase == .ready, let item = engine.currentItem else { return }
         let generation = generation
         let processor = AudioProcessor(gain: gain)
         self.processor = processor
@@ -242,6 +253,7 @@ extension Player {
             let mix = processor.makeMix(for: tracks)
             guard !mix.inputParameters.isEmpty else {
                 sound.status = .unavailable
+                sound.canProcess = false
                 return
             }
             item.audioMix = mix
@@ -275,7 +287,7 @@ extension Player {
                 continue
             }
             let target = pauses.first { $0.contains(now - kept) }.map { $0.upperBound - kept }
-            if let target, target - now > 0.2, !isSeeking, loop.active.map({ $0.contains(target) }) ?? true {
+            if let target, target - now > 0.2, !isSeeking, outgoing == nil, loop.active.map({ $0.contains(target) }) ?? true {
                 elapsed = target
                 performSeek(to: target)
             }

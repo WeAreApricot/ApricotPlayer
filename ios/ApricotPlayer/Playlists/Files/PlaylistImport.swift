@@ -32,12 +32,15 @@ struct PlaylistImport: Equatable, Sendable {
         return result
     }
 
-    /// One sentence for the user; names a few missing entries.
+    /// What the user hears; names a few missing entries.
     var report: String {
-        var text = "Dodano: \(PlaylistText.tracks(tracks.count))."
-        guard !skipped.isEmpty else { return text }
-        let more = skipped.count > 3 ? " in še \(skipped.count - 3)" : ""
-        text += " Izpuščeno: \(PlaylistText.tracks(skipped.count)): \(skipped.prefix(3).joined(separator: ", "))\(more)."
-        return text + " Manjkajoče datoteke najprej uvozi v knjižnico, nato seznam uvozi znova."
+        let added = PlaylistText.tracks(tracks.count)
+        guard !skipped.isEmpty else { return String(localized: "Dodano: \(added).") }
+        let left = PlaylistText.tracks(skipped.count)
+        let names = skipped.prefix(3).joined(separator: ", ")
+        if skipped.count > 3 {
+            return String(localized: "Dodano: \(added). Izpuščeno: \(left): \(names) in še \(skipped.count - 3). Manjkajoče datoteke najprej uvozi v knjižnico, nato seznam uvozi znova.")
+        }
+        return String(localized: "Dodano: \(added). Izpuščeno: \(left): \(names). Manjkajoče datoteke najprej uvozi v knjižnico, nato seznam uvozi znova.")
     }
 }

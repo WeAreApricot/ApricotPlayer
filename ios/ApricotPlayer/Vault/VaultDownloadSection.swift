@@ -17,7 +17,7 @@ struct VaultDownloadSection: View {
                 Text(title.category == .movies
                      ? "Film se najprej prenese na iPhone, nato ga lahko poslušaš tudi brez povezave."
                      : "Prenese se celoten paket serije, nato se prikažejo epizode. Prenos je lahko velik.")
-                Text("Med prenosom pusti ApricotPlayer odprt.")
+                Text("Prenos se nadaljuje tudi, ko zapustiš ApricotPlayer, če iOS to dovoli. Ustavljen prenos lahko nadaljuješ, vsako nadaljevanje pa šteje kot nov prenos.")
                 Text("Prenosi na tej napravi v zadnjih 24 urah: \(model.recentDownloads) od \(VaultLimits.downloadsPerDay). AudioVault ob preseženi omejitvi začasno blokira račun.")
             }
         }

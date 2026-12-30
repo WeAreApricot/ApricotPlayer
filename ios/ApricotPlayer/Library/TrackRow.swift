@@ -5,12 +5,17 @@ struct TrackRow: View {
     var context: [Track] = []
     var index: Int = 0
     var voiceOverFocusChanged: ((Bool) -> Void)?
+    /// Replaces the subtitle in lists that already say it.
+    var note: String?
+    /// Set by lists of imported files, which can also move and delete them.
+    var manage: ((FileCommand) -> Void)?
+    /// Set by lists sorted by tempo.
+    var tempo: TrackRowTempo?
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
     @State private var adding = false
-    @State private var tools = false
-    @State private var details = false
+    @State private var showsMore = false
     @AccessibilityFocusState(for: .voiceOver) private var focused: Bool
     private var favorite: Bool { library.favorites.contains { $0.id == track.id } }
     private var later: Bool { library.later.contains { $0.id == track.id } }
@@ -28,7 +33,8 @@ struct TrackRow: View {
     }
 
     private var detail: String {
-        var parts = [track.subtitle]
+        var parts = [note ?? track.subtitle]
+        if let tempo { parts.insert(tempo.text ?? String(localized: "tempo ni znan"), at: 0) }
         if let position = library.positions[track.id], position > 0 {
             parts.append(PlaybackTime.clock(position))
         } else if let duration = track.duration {
@@ -59,7 +65,7 @@ struct TrackRow: View {
             .accessibilityFocused($focused)
             .onChange(of: focused) { _, value in
                 // The row owns its sheets and must stay mounted until dismissal.
-                if value || !(adding || tools || details) { voiceOverFocusChanged?(value) }
+                if value || !(adding || showsMore) { voiceOverFocusChanged?(value) }
             }
             .accessibilityActions { actions }
             .accessibilityHint("Predvaja posnetek")
@@ -73,29 +79,43 @@ struct TrackRow: View {
         }
         .contextMenu { actions }
         .sheet(isPresented: $adding, onDismiss: { focused = true }) { AddToPlaylistView(track: track) }
-        .sheet(isPresented: $details, onDismiss: { focused = true }) { LocalFileView(track: track) }
-        .sheet(isPresented: $tools, onDismiss: { focused = true }) {
-            NavigationStack {
-                TrackToolsView(track: track)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zapri") { tools = false } } }
-            }
-        }
+        .sheet(isPresented: $showsMore, onDismiss: closeMore) { MoreActionsView(track: track, offersLater: manage != nil) }
+    }
+
+    private func closeMore() {
+        focused = true
+        // The tempo could have been corrected there.
+        tempo?.reload()
     }
 
     @ViewBuilder private var actions: some View {
         Button("Predvajaj naslednje", systemImage: "text.insert") { player.enqueue(track, next: true) }
         Button("Dodaj v vrsto", systemImage: "text.append") { player.enqueue(track, next: false) }
         Button(favorite ? "Odstrani iz priljubljenih" : "Dodaj med priljubljene", systemImage: favorite ? "heart.slash" : "heart") { library.toggleFavorite(track) }
-        Button(later ? "Odstrani s seznama za pozneje" : "Poslušaj pozneje", systemImage: "clock") { library.toggleLater(track) }
+        // Lists of files have more commands of their own, so this one is under "Več dejanj" there.
+        if manage == nil {
+            Button(later ? "Odstrani s seznama za pozneje" : "Poslušaj pozneje", systemImage: "clock") { library.toggleLater(track) }
+        }
         Button("Dodaj na seznam", systemImage: "text.badge.plus") { adding = true }
         if (try? DownloadPolicy.medium(for: track)) != nil, downloads.localURL(for: track) == nil {
             Button("Prenesi", systemImage: "arrow.down.circle") { downloads.start(track) }
         }
-        if track.kind == .file {
-            Button("Preimenuj ali deli datoteko", systemImage: "doc") { details = true }
+        if QuickPreview.supports(track) {
+            let isPreviewed = QuickPreview.shared.trackID == track.id
+            Button(isPreviewed ? "Ustavi predogled" : "Hiter predogled", systemImage: isPreviewed ? "stop.circle" : "waveform.badge.magnifyingglass") {
+                QuickPreview.shared.toggle(track, player: player)
+            }
+        }
+        if let tempo, tempo.text != nil {
+            Button("Napačen tempo", systemImage: "metronome", action: tempo.correct)
         }
         if !track.isLive {
-            Button("Orodja in prepis", systemImage: "waveform") { tools = true }
+            Button("Več dejanj", systemImage: "ellipsis") { showsMore = true }
+        }
+        if let manage {
+            Button("Premakni v mapo", systemImage: "folder") { manage(.move) }
+            Button("Izberi več datotek", systemImage: "checkmark.circle") { manage(.select) }
+            Button("Izbriši datoteko", systemImage: "trash", role: .destructive) { manage(.delete) }
         }
     }
 }

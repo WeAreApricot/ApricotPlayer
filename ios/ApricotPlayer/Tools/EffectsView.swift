@@ -3,7 +3,6 @@ import SwiftUI
 struct EffectsView: View {
     let track: Track
     @Environment(Library.self) private var library
-    @Environment(Downloads.self) private var downloads
     @Environment(Player.self) private var player
     @State private var center = ExportCenter.shared
     @State private var preview = EffectsPreview()
@@ -11,7 +10,6 @@ struct EffectsView: View {
     @State private var preset = EqualizerPreset.flat
     @State private var format = AudioExportFormat.aac
     @State private var quality = AudioExportQuality.standard
-    @State private var errorMessage: String?
 
     var body: some View {
         Form {
@@ -51,7 +49,7 @@ struct EffectsView: View {
                     )
                 }
                 .disabled(RecorderModel.shared.isActive)
-                if let errorMessage = errorMessage ?? preview.errorMessage {
+                if let errorMessage = preview.errorMessage {
                     Text(errorMessage)
                 }
                 Button("Ponastavi učinke", systemImage: "arrow.counterclockwise", action: reset)
@@ -86,32 +84,23 @@ struct EffectsView: View {
     private func togglePreview() {
         if preview.isActive {
             preview.stop()
-        } else if let request = makeRequest() {
+        } else {
             let position = player.current?.id == track.id ? player.elapsed : 0
             player.stop()
-            preview.start(request, at: position)
+            preview.start(request, at: position, library: library)
         }
     }
 
     private func export() {
-        guard let request = makeRequest() else { return }
+        let request = request
         center.start(library: library) { [request] }
     }
 
-    private func makeRequest() -> ExportRequest? {
-        guard let source = LocalAudio.url(for: track, library: library, downloads: downloads) else {
-            errorMessage = AudioToolError.unreadable.localizedDescription
-            return nil
-        }
-        errorMessage = nil
-        return ExportRequest(
-            source: source,
-            directory: ToolStorage.processed,
-            title: String(localized: "\(track.title), obdelano"),
-            subtitle: track.subtitle,
-            effects: effects,
-            format: format,
-            quality: quality
-        )
+    private var request: ExportRequest {
+        var request = ExportRequest(track: track, directory: ToolStorage.processed, title: String(localized: "\(track.title), obdelano"))
+        request.effects = effects
+        request.format = format
+        request.quality = quality
+        return request
     }
 }

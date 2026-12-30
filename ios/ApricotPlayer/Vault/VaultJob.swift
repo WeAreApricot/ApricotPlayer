@@ -1,11 +1,13 @@
 import Foundation
 
-/// A download that is waiting, running or failed.
+/// A download that is waiting, running, paused or failed.
 struct VaultJob: Identifiable, Equatable, Sendable {
     enum Phase: Equatable, Sendable {
         case waiting
         case downloading(received: Int64, expected: Int64)
         case unpacking(Double)
+        /// Zero received bytes mean that the next start begins again.
+        case paused(received: Int64, expected: Int64)
         case failed(VaultError)
     }
 
@@ -14,7 +16,11 @@ struct VaultJob: Identifiable, Equatable, Sendable {
 
     var id: VaultTitle.ID { title.id }
 
-    var isFailed: Bool {
-        if case .failed = phase { true } else { false }
+    /// Failed or paused, so the listener can start it again.
+    var isStopped: Bool {
+        switch phase {
+        case .failed, .paused: true
+        case .waiting, .downloading, .unpacking: false
+        }
     }
 }

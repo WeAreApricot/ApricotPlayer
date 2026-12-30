@@ -9,6 +9,7 @@ struct RadioFilters: Codable, Equatable, Sendable {
     var minimumBitrate = 0
     var maximumBitrate = 0
     var onlyWorking = false
+    var httpsOnly = false
 
     static let initialForAllLists = RadioFilters(onlyWorking: true)
 
@@ -23,7 +24,7 @@ struct RadioFilters: Codable, Equatable, Sendable {
             && station.bitrate >= minimumBitrate
             && (maximumBitrate == 0 || station.bitrate <= maximumBitrate)
             && (!onlyWorking || station.lastcheckok == 1)
-            && station.streamURL?.scheme?.lowercased() == "https"
+            && (!httpsOnly || station.streamURL?.isSecure == true)
     }
 
     /// Both filters at once in the query. Where they ask for different values
@@ -42,7 +43,7 @@ struct RadioFilters: Codable, Equatable, Sendable {
             items.append(URLQueryItem(name: "bitrateMax", value: String(maximum)))
         }
         if filters.contains(where: \.onlyWorking) { items.append(URLQueryItem(name: "hidebroken", value: "true")) }
-        items.append(URLQueryItem(name: "is_https", value: "true"))
+        if filters.contains(where: \.httpsOnly) { items.append(URLQueryItem(name: "is_https", value: "true")) }
         return items
     }
 
@@ -56,5 +57,23 @@ struct RadioFilters: Codable, Equatable, Sendable {
 
     private static func listed(_ wanted: String, in actual: String) -> Bool {
         wanted.trimmed.isEmpty || parts(actual).contains { same(wanted, $0) }
+    }
+}
+
+extension RadioFilters {
+    /// Filters saved by an older version lack newer fields.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            country: try values.decodeIfPresent(String.self, forKey: .country) ?? "",
+            region: try values.decodeIfPresent(String.self, forKey: .region) ?? "",
+            language: try values.decodeIfPresent(String.self, forKey: .language) ?? "",
+            tags: try values.decodeIfPresent(String.self, forKey: .tags) ?? "",
+            codec: try values.decodeIfPresent(String.self, forKey: .codec) ?? "",
+            minimumBitrate: try values.decodeIfPresent(Int.self, forKey: .minimumBitrate) ?? 0,
+            maximumBitrate: try values.decodeIfPresent(Int.self, forKey: .maximumBitrate) ?? 0,
+            onlyWorking: try values.decodeIfPresent(Bool.self, forKey: .onlyWorking) ?? false,
+            httpsOnly: try values.decodeIfPresent(Bool.self, forKey: .httpsOnly) ?? false
+        )
     }
 }

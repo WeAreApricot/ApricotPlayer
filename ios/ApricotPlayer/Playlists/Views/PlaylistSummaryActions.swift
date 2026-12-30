@@ -33,14 +33,14 @@ struct PlaylistSummaryActions: View {
 
     private func duplicate() {
         guard let copy = library.playlists.duplicate(playlist.id) else { return }
-        library.announce("Ustvarjen seznam \(copy.name)")
+        library.announce(String(localized: "Ustvarjen seznam \(copy.name)"))
     }
 
     private func write(_ format: PlaylistFormat) {
         do {
             export = try PlaylistExport(playlist, as: format)
         } catch {
-            library.message = "Seznama ni mogoče izvoziti. \(error.localizedDescription)"
+            library.message = String(localized: "Seznama ni mogoče izvoziti. \(error.localizedDescription)")
         }
     }
 }

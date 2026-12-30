@@ -2,10 +2,15 @@ import Foundation
 
 @MainActor
 extension PhoneData {
-    init(library: Library, feeds: [PodcastFeed] = PodcastStore.shared.feeds) {
+    init(
+        library: Library, feeds: [PodcastFeed] = PodcastStore.shared.feeds,
+        formerLoginFeeds: Set<String> = PodcastStore.shared.library.formerLoginFeeds ?? []
+    ) {
         tracks = library.tracks
         // Subscription-only episodes are absent from Library, even after playback
         // when history is disabled. Only the mapping is needed, never the audio.
+        self.feeds = Dictionary(feeds.map { ($0.id, $0.hasLogin == true) }, uniquingKeysWith: { $0 || $1 })
+        for id in formerLoginFeeds { self.feeds[id] = true }
         for feed in feeds {
             tracks.append(contentsOf: feed.episodes.compactMap { feed.track(for: $0) })
         }
@@ -18,6 +23,13 @@ extension PhoneData {
         }
         positions = library.positions
         keepsHistory = library.keepsHistory
+    }
+
+    /// Throws when the podcasts could not be read. Without them nothing tells which episodes are
+    /// private, and their positions would look deleted.
+    static func requirePodcasts(in store: PodcastStore = .shared) async throws {
+        await store.load()
+        if store.feeds.isEmpty, store.storageMessage != nil { throw PodcastStorageError.unreadable }
     }
 
     /// Saves at once: the sync state written next relies on it.

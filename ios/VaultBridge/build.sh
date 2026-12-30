@@ -6,8 +6,8 @@
 #
 #   Output file:   $(BUILT_PRODUCTS_DIR)/libapricot_vault.a
 #   Input files:   $(SRCROOT)/VaultBridge/build.sh, Cargo.toml, Cargo.lock,
-#                  src/lib.rs, $(SRCROOT)/../rust/rust-toolchain.toml and
-#                  $(SRCROOT)/../rust/crates/apricot-sync/src/vault.rs
+#                  src/*.rs, $(SRCROOT)/../rust/rust-toolchain.toml and the
+#                  files src/lib.rs takes from rust/crates/apricot-sync/src
 #   App target:    SWIFT_INCLUDE_PATHS = $(inherited) $(SRCROOT)/VaultBridge/include
 #                  LIBRARY_SEARCH_PATHS = $(inherited) $(BUILT_PRODUCTS_DIR)
 #                  OTHER_LDFLAGS = $(inherited) -lapricot_vault

@@ -1,6 +1,6 @@
 # ApricotPlayer za iPhone
 
-Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.0-beta.13. Vmesnik je trenutno v slovenščini. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
+Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.0-beta.13. Vmesnik je preveden v istih 27 jezikov kot na računalniku. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
 
 ## Prvi zagon
 
@@ -15,17 +15,33 @@ V Xcodu izberi shemo ApricotPlayer in simulator iPhona. Za preizkus na telefonu 
 
 ## Poslušanje
 
-- Na zavihku Poslušaj odpri datoteko ali neposredno povezavo HTTPS. V Knjižnici lahko uvoziš mapo brez začetka predvajanja. Zunanji posnetki se kopirajo v aplikacijo.
+- Na zavihku Poslušaj odpri datoteko ali neposredno povezavo. V Knjižnici lahko uvoziš mapo brez začetka predvajanja. Zunanji posnetki se kopirajo v aplikacijo.
 - Na posnetku z VoiceOverjem podrsaj gor ali dol za dejanja. Izbira vrstice začne predvajanje. Nad zavihki odpreš predvajalnik z vrsto, poglavji, hitrostjo, časovnikom in zaznamki. Izenačevalnik in ReplayGain delujeta na lokalnih datotekah.
-- V Knjižnici so še podkasti, radio, IPTV, AudioVault in orodja za snemanje, izrezovanje, pretvorbo in branje uvoženih prepisov. Podpora za kodeke je odvisna od AVFoundation. Za spletno predvajanje uporabi HTTPS. Pri prenosu iz AudioVaulta pusti aplikacijo odprto do konca prenosa. Spotify in YouTube sta izpuščena.
+- V Knjižnici so še podkasti, radio, IPTV, AudioVault in orodja za snemanje, izrezovanje, pretvorbo in branje uvoženih prepisov. Podpora za kodeke je odvisna od AVFoundation. Javne radijske postaje in podkasti se odprejo prek HTTPS, prek HTTP pa samo, če strežnik HTTPS ne ponuja. Vir s prijavo prek HTTP moraš enkrat izrecno dovoliti, ker je prijavo mogoče prebrati v omrežju. Pri prenosu iz AudioVaulta pusti aplikacijo odprto do konca prenosa. Spotify in YouTube sta izpuščena.
 - V Iskanju vpiši del besedila in izberi Išči po uvoženih prepisih. Dotik zadetka začne predvajanje pri izbrani vrstici. Na lokalnem posnetku izberi Preimenuj ali deli datoteko za spremembo naslova ali izvoz kopije.
 - V Nastavitvah pripni najpogosteje uporabljene možnosti in spremeni njihov vrstni red.
 
-## Prenos med računalnikom in iPhonom
+## Sinhronizacija prek Google Drive
+
+V Nastavitvah odpri Sinhronizacija z računalnikom in nato Google Drive. Prijavi se, vnesi geslo za sinhronizacijo ali obnovitveni ključ in preglej prvo združitev. Pred potrditvijo se ne zapiše nič. iPhone, ki se poveže z geslom, odobriš na računalniku pod Naprave. Z obnovitvenim ključem odobritev ni potrebna.
+
+Usklajujejo se priljubljene, Poslušaj pozneje, seznami, zaznamki, položaji in zgodovina. Velja zadnja sprememba, tudi če se namenoma vrneš nazaj. Samodejna sinhronizacija se sproži ob odprtju aplikacije, ob odhodu iz nje in po koncu poslušanja. Zapise, ki jih iPhone ne prikaže, na primer podkaste, postaje, YouTube in Spotify, pusti v Google Drive nespremenjene.
+
+Pravila združevanja, šifriranje in oblika podatkov so ista koda Rust kot na računalniku. [VaultBridge](VaultBridge/src/lib.rs) jo prevede iz `rust/crates/apricot-sync/src`. Po spremembi teh datotek poženi `cargo test` v mapi VaultBridge, kjer se na nadomestkih za iOS izvedejo tudi namizni testi.
+
+Prijava potrebuje odjemalca OAuth za iOS iz istega projekta Google kot namizna aplikacija, sicer iPhone ne vidi podatkov z računalnika. Njegov ID vpiši v Signing.xcconfig kot `APRICOT_GOOGLE_IOS_CLIENT_ID`. Brez njega aplikacija sinhronizira samo prek mape.
+
+## Prenos prek mape
 
 Zapri namizno aplikacijo in za prvi preizkus uporabi kopijo podatkov. V Datotekah omogoči dostop do mape prek omrežja ali ponudnika datotek. V Knjižnici odpri Sinhronizacijo in izberi mapo. Preglej razlike in reši konflikte pred potrditvijo. Razveljavitev ohrani datoteke, ki jih je računalnik medtem spremenil.
 
-Izmenjujejo se priljubljene, seznam za pozneje, seznami predvajanja, zaznamki, položaji in zgodovina. Izmenjava ne kopira medijskih datotek. Pri kopiji mape se izvirna mapa na računalniku ne spremeni. Datoteke JSON v deljeni mapi so berljive, zato uporabi zasebno mapo. Možen je tudi enosmerni uvoz namizne kopije .apricot. Naročnine uvozi ali izvozi posebej v [Podkastih](../docs/ios/PODCASTS.md). Neposredna prijava za Google Drive in samodejna sinhronizacija še nista vključeni.
+Izmenjujejo se priljubljene, seznam za pozneje, seznami predvajanja, zaznamki, položaji in zgodovina. Izmenjava ne kopira medijskih datotek. Pri kopiji mape se izvirna mapa na računalniku ne spremeni. Datoteke JSON v deljeni mapi so berljive, zato uporabi zasebno mapo. Možen je tudi enosmerni uvoz namizne kopije .apricot. Naročnine uvozi ali izvozi posebej v [Podkastih](../docs/ios/PODCASTS.md).
+
+## Prevodi
+
+Izvirna besedila v kodi so slovenska. Prevodi so v katalogih `Localizable.xcstrings` aplikacije, pripomočkov in razširitve za deljenje, izgovorjeni ukazi Siri v `AppShortcuts.xcstrings`, razlogi za dovoljenja pa v `InfoPlist.xcstrings`. V drugih jezikih aplikacija uporabi angleščino.
+
+Novo besedilo dodaj v vseh 27 jezikih. Število in samostalnik zapiši kot en ključ, na primer `"\(count) posnetkov"`, in vse oblike vpiši v katalog, ne v kodo. Kadar ima slovenska beseda dva pomena, uporabi različna ključa. Test `LocalizationTests` najde manjkajoče prevode in napačne spremenljivke. Testi tečejo v slovenščini, kot določa shema.
 
 ## Preverjanje
 

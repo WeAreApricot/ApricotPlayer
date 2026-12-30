@@ -33,7 +33,9 @@ struct PodcastSubscriptionRow: View {
     }
 
     @ViewBuilder private var otherButtons: some View {
-        Button("Označi vse kot poslušano", systemImage: "checkmark.circle", action: markAllPlayed)
+        if feed.unplayedCount > 0 {
+            Button("Označi vse kot poslušano", systemImage: "checkmark.circle", action: markAllPlayed)
+        }
         Button("Uredi naročnino", systemImage: "slider.horizontal.3", action: edit)
     }
 
@@ -45,7 +47,7 @@ struct PodcastSubscriptionRow: View {
     }
 
     private func markAllPlayed() {
-        store.markAllPlayed(feed.id)
+        store.setAllPlayed(true, feedID: feed.id)
         PodcastSpeech.announce(String(localized: "Vse epizode so označene kot poslušane"))
     }
 }

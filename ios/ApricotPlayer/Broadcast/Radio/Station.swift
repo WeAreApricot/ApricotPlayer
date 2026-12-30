@@ -31,8 +31,10 @@ struct Station: Codable, Equatable, Identifiable, Sendable {
     var id: String { stationuuid }
     var isCustom: Bool { stationuuid.hasPrefix(Self.customPrefix) }
 
+    /// The catalog gives the listed address and the one it leads to; a secure one is better.
     var streamURL: URL? {
-        [urlResolved, url].lazy.compactMap(URL.web).first { $0.scheme?.lowercased() == "https" && $0.user() == nil && $0.password() == nil }
+        let addresses = [urlResolved, url].compactMap(URL.web).filter { $0.user() == nil && $0.password() == nil }
+        return addresses.first(where: \.isSecure) ?? addresses.first
     }
 
     var quality: String {

@@ -21,6 +21,9 @@ struct PlayPauseButton: View {
         .accessibilityLabel(player.isPlaying ? "Premor" : "Predvajaj")
         .accessibilityValue(isWaiting ? Text("Nalaganje") : Text(verbatim: ""))
         .accessibilityAddTraits(.startsMediaSession)
+        .accessibilityActions { AnnouncementActions() }
+        // Only on this screen, where nothing else needs the space bar.
+        .keyboardShortcut(.space, modifiers: [])
     }
 
     private var isWaiting: Bool { player.phase == .loading || player.isBuffering }

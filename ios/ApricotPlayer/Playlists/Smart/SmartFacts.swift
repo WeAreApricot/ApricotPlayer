@@ -9,8 +9,14 @@ struct SmartFacts: Sendable {
     var later: Set<String> = []
     var downloaded: Set<String> = []
     var started: Set<String> = []
-    /// The place in the history; 0 played last.
     var monthCounts: [String: Int] = [:]
     var daysSince: [String: Int] = [:]
+    /// The place in the history; 0 played last.
     var recency: [String: Int] = [:]
+    /// In beats per minute, only where known.
+    var tempos: [String: Double] = [:]
+    /// Seconds since the download.
+    var downloadAges: [String: Double] = [:]
+    /// Episodes of subscribed podcasts, `true` for played ones.
+    var episodes: [String: Bool] = [:]
 }

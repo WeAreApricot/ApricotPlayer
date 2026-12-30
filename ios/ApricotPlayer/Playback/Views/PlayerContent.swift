@@ -30,6 +30,7 @@ struct PlayerContent: View {
                 .listRowSeparator(.hidden)
                 .listRowInsets(.horizontal, 0)
 
+                BroadcastPlayerSection(track: track)
                 PlayerActions()
             }
             .accessibilityDefaultFocus($isTitleFocused, true)

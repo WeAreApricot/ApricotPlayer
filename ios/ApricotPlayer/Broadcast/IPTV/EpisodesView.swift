@@ -30,7 +30,7 @@ struct EpisodesView: View {
         } catch is CancellationError {
             phase = seasons.isEmpty ? .idle : .loaded
         } catch {
-            phase = .failed((error as? IPTVError ?? .connection).localizedDescription)
+            phase = .failed(IPTVError.text(error))
         }
     }
 }

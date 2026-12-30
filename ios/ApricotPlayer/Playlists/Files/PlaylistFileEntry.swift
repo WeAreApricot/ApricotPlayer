@@ -17,7 +17,7 @@ struct PlaylistFileEntry: Equatable, Sendable {
     /// because it may hold a login.
     var label: String {
         if !title.isEmpty { return title }
-        if location.contains("://") { return URL(string: location)?.host() ?? "Povezava brez imena" }
-        return location.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "Vnos brez imena"
+        if location.contains("://") { return URL(string: location)?.host() ?? String(localized: "Povezava brez imena") }
+        return location.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? String(localized: "Vnos brez imena")
     }
 }

@@ -14,18 +14,23 @@ struct PlaylistView: View {
     @State private var pendingAnnouncement: String?
     @State private var isImporting = false
     @State private var isReading = false
+    @State private var sorting: ListSorting
+    @Environment(Downloads.self) private var downloads
     @AccessibilityFocusState private var focus: PlaylistFocus?
 
     init(playlist: Playlist) {
         id = playlist.id
         _editor = State(initialValue: PlaylistEditor(tracks: playlist.tracks))
+        _sorting = State(initialValue: ListSorting(list: playlist.id.uuidString))
     }
 
     var body: some View {
         let playlist = library.playlists[playlist: id]
-        let rows = editor.rows(matching: query)
-        let tracks = editor.tracks
-        List(selection: $selection) {
+        let shown = shownRows
+        let rows = query.isEmpty ? shown : shown.filter { $0.entry.track.matches(query) }
+        let tracks = shown.map(\.entry.track)
+        let canMove = query.isEmpty && sorting.isOriginal
+        ScrollViewReader { proxy in List(selection: $selection) {
             if tracks.isEmpty {
                 PlaylistEmptySection(isDeleted: playlist == nil, focus: $focus) { sheet = .library }
             } else if rows.isEmpty {
@@ -33,22 +38,28 @@ struct PlaylistView: View {
             } else {
                 if !editMode.isEditing {
                     PlaylistPlaySection(tracks: tracks)
+                    TempoStatusSection(sorting: sorting, finished: sorting.announceOrder)
                 }
                 Section {
                     ForEach(rows) { row in
                         PlaylistEntryRow(
-                            row: row, tracks: tracks, isEditing: editMode.isEditing, canMove: query.isEmpty,
-                            focus: $focus, move: { move(row.id, $0) }, remove: { remove([row.id]) }
+                            row: row, tracks: tracks, isEditing: editMode.isEditing, canMove: canMove,
+                            tempo: sorting.rowTempo(row.entry.track, row: row.id), focus: $focus, move: { move(row.id, $0) }, remove: { remove([row.id]) }
                         )
                     }
-                    .onMove(perform: query.isEmpty ? { source, target in edit { $0.move(from: source, to: target) } } : nil)
+                    .onMove(perform: canMove ? { source, target in edit { $0.move(from: source, to: target) } } : nil)
                 } header: {
                     Text(PlaylistText.summary(tracks))
                 }
             }
         }
+        .onChange(of: sorting.moved) { _, moved in
+            guard let id = moved?.id.base as? UUID else { return }
+            proxy.scrollTo(id)
+            focus = .entry(id)
+        } }
         .environment(\.editMode, $editMode)
-        .navigationTitle(playlist?.name ?? "Izbrisan seznam")
+        .navigationTitle(playlist?.name ?? String(localized: "Izbrisan seznam"))
         .searchable(text: $query, prompt: "Naslov ali avtor")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -61,13 +72,15 @@ struct PlaylistView: View {
                         Button("Iz datoteke seznama", systemImage: "square.and.arrow.down") { isImporting = true }
                     }
                     .disabled(isReading)
+                    SortMenu(sorting: sorting)
+                        .disabled(tracks.count < 2)
                     PlaylistMenu(editor: editor, sort: sort, undo: undo, select: { editMode = .active },
                                  rename: { sheet = .name }, export: write)
                 }
             }
             if editMode.isEditing {
                 ToolbarItemGroup(placement: .bottomBar) {
-                    PlaylistSelectionBar(count: selection.count, canMove: query.isEmpty, move: moveSelection) {
+                    PlaylistSelectionBar(count: selection.count, canMove: canMove, move: moveSelection) {
                         remove(selection)
                     }
                 }
@@ -76,6 +89,9 @@ struct PlaylistView: View {
         .onChange(of: playlist?.tracks) { _, tracks in
             editor.reconcile(with: tracks ?? [])
             selection.formIntersection(editor.entries.map(\.id))
+        }
+        .onChange(of: editor.tracks, initial: true) { _, tracks in
+            sorting.refresh(tracks, library: library, downloads: downloads)
         }
         .sheet(item: $sheet, onDismiss: announcePending) { sheet in
             switch sheet {
@@ -91,6 +107,12 @@ struct PlaylistView: View {
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: PlaylistFormat.importTypes, onCompletion: receive)
         .playlistExporter($export)
+    }
+
+    /// Every entry in the order the listener sees and hears.
+    private var shownRows: [PlaylistRow] {
+        let rows = sorting.sorted(editor.rows(matching: ""), track: \.entry.track)
+        return rows.enumerated().map { PlaylistRow(index: $0.offset, entry: $0.element.entry) }
     }
 
     /// Changes the entries, saves them and moves VoiceOver where the edit sends it.
@@ -109,20 +131,24 @@ struct PlaylistView: View {
 
     private func moveSelection(_ move: PlaylistMove) {
         edit { $0.move(selection, move) }
-        library.announce("Premaknjeno: \(PlaylistText.tracks(selection.count))")
+        library.announce(String(localized: "Premaknjeno: \(PlaylistText.tracks(selection.count))"))
     }
 
     private func remove(_ ids: Set<UUID>) {
+        let order = shownRows.map(\.id)
+        let target = order.first(where: ids.contains).map { first in
+            ReturnTarget(source: first, order: order.filter { $0 == first || !ids.contains($0) })
+        }
         edit { $0.remove(ids) }
         selection.subtract(ids)
         if editor.entries.isEmpty { editMode = .inactive }
-        focus = editor.focus
-        library.announce("Odstranjeno s seznama: \(PlaylistText.tracks(ids.count))")
+        focus = target?.resolve(in: shownRows.map(\.id)).map { .entry($0) } ?? .empty
+        library.announce(String(localized: "Odstranjeno s seznama: \(PlaylistText.tracks(ids.count))"))
     }
 
     private func add(_ tracks: [Track]) {
         edit { $0.append(tracks) }
-        pendingAnnouncement = "Dodano na seznam: \(PlaylistText.tracks(tracks.count))"
+        pendingAnnouncement = String(localized: "Dodano na seznam: \(PlaylistText.tracks(tracks.count))")
     }
 
     private func announcePending() {
@@ -140,12 +166,14 @@ struct PlaylistView: View {
                 editor.shuffle(using: &generator)
             }
         }
-        library.announce("Razvrščeno: \(arrangement.title)")
+        // A temporary order would hide the change.
+        sorting.select(.original)
+        library.announce(String(localized: "Trajno preurejeno: \(arrangement.title)"))
     }
 
     private func undo() {
         edit { $0.undo() }
-        library.announce("Zadnja sprememba je razveljavljena")
+        library.announce(String(localized: "Zadnja sprememba je razveljavljena"))
     }
 
     private func stopEditing() {
@@ -158,7 +186,7 @@ struct PlaylistView: View {
         do {
             export = try PlaylistExport(playlist, as: format)
         } catch {
-            library.message = "Seznama ni mogoče izvoziti. \(error.localizedDescription)"
+            library.message = String(localized: "Seznama ni mogoče izvoziti. \(error.localizedDescription)")
         }
     }
 

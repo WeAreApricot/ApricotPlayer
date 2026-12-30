@@ -1,7 +1,7 @@
 import Foundation
 
 /// An episode with the feed facts it needs, also usable before subscribing.
-struct PodcastEpisodeContext: Identifiable, Hashable {
+struct PodcastEpisodeContext: Identifiable, Hashable, Sendable {
     var episode: PodcastEpisode
     var feedID: String
     var feedTitle: String

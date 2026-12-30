@@ -9,18 +9,23 @@ struct PlayerActions: View {
 
         Section {
             if !player.isLive {
-                RateControl(rate: $player.preferences.rate)
+                RateControl(rate: $player.rate)
                 Button("Dodaj zaznamek", systemImage: "bookmark", action: addBookmark)
                     .disabled(!player.canSeek)
                     .sensoryFeedback(.success, trigger: bookmarkCount)
             }
+            VolumeControl(percent: $player.preferences.volume)
             NavigationLink(value: PlayerRoute.queue) {
-                Label("Vrsta", systemImage: "list.bullet")
+                Label("Čakalna vrsta", systemImage: "list.bullet")
             }
             if !player.chapters.isEmpty {
                 NavigationLink(value: PlayerRoute.chapters) {
                     Label("Poglavja", systemImage: "book")
                 }
+            }
+            if !player.isLive {
+                NavigationLink(value: PlayerRoute.lyrics) { Label("Besedilo pesmi", systemImage: "music.microphone") }
+                NavigationLink(value: PlayerRoute.tempo) { Label("Tempo", systemImage: "metronome") }
             }
             NavigationLink(value: PlayerRoute.sleepTimer) {
                 Label {

@@ -44,6 +44,8 @@ struct ToolsView: View {
             }
         }
         .navigationTitle("Orodja")
+        // An unfinished recording is mentioned here, before the recorder is opened.
+        .onAppear(perform: recorder.refreshDrafts)
         .searchable(text: $query, prompt: "Poišči posnetek")
         .navigationDestination(item: $route) { TrackToolDestination(route: $0) }
     }

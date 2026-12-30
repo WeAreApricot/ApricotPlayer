@@ -2,7 +2,7 @@ import AVFoundation
 import MediaToolbox
 import Synchronization
 
-/// Raises quiet speech, applies the equalizer and ReplayGain, and detects silence. All state crossing to the audio thread is lock-free.
+/// Raises quiet speech, shifts pitch, applies the equalizer, ReplayGain and output choices, and detects silence. All state crossing to the audio thread is lock-free.
 final class AudioProcessor: Sendable {
     let parameters: SoundParameters
     private let quietFrames = Atomic<Int>(0)
@@ -21,6 +21,14 @@ final class AudioProcessor: Sendable {
     func setSound(gains: [Double], replayGain: Double) {
         let decibels = replayGain - EqualizerFilter.peakBoost(of: gains)
         parameters.set(gains: gains, level: pow(10, decibels / 20))
+    }
+
+    /// Choices that also work on streams.
+    func setOutput(_ sound: PlaybackSound) {
+        parameters.setOutput(
+            balance: Float(sound.balance) / 100, isMono: sound.isMono, isLeveling: sound.evensVolume,
+            semitones: Float(sound.pitch)
+        )
     }
 
     /// True after about 0.4 seconds without audible sound.
@@ -49,10 +57,10 @@ final class AudioProcessor: Sendable {
             finalize: { tap in
                 Unmanaged<SoundRenderer>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
             },
-            prepare: { tap, _, format in
+            prepare: { tap, maximumFrames, format in
                 let renderer = AudioProcessor.renderer(of: tap)
                 renderer.processor.prepare(format.pointee)
-                renderer.prepare(format.pointee)
+                renderer.prepare(format.pointee, maximumFrames: maximumFrames)
             },
             unprepare: nil,
             process: { tap, frames, _, buffers, framesOut, flagsOut in

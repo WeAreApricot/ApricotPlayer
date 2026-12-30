@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PodcastNewEpisodesView: View {
     let store: PodcastStore
+    @State private var kept = KeptRows<Bool>()
     @State private var route: PodcastRoute?
     @State private var origin: String?
     @AccessibilityFocusState private var focus: String?
@@ -23,13 +24,13 @@ struct PodcastNewEpisodesView: View {
             Button("Počisti seznam novih", systemImage: "checkmark.circle", action: clear)
                 .disabled(contexts.isEmpty)
         }
+        .onChange(of: contexts.map(\.id), initial: true) { _, ids in kept.show(ids, for: true) }
         .modifier(PodcastNavigation(route: $route, focus: $focus, origin: origin, order: contexts.map(\.id), store: store))
     }
 
     private var contexts: [PodcastEpisodeContext] {
-        store.feeds.flatMap { feed in
-            feed.episodes.filter(\.isNew).map { PodcastEpisodeContext($0, feed: feed) }
-        }.sorted { ($0.episode.published ?? .distantPast) > ($1.episode.published ?? .distantPast) }
+        // An opened episode is no longer new, but its row waits for the listener to come back.
+        store.contexts(of: kept.ids(for: true).union(store.newEpisodes.map(\.id)))
     }
 
     private func open(_ context: PodcastEpisodeContext) {
@@ -44,6 +45,7 @@ struct PodcastNewEpisodesView: View {
 
     private func clear() {
         store.clearNew()
+        kept.forget()
         PodcastSpeech.announce(String(localized: "Seznam novih epizod je počiščen"))
     }
 }

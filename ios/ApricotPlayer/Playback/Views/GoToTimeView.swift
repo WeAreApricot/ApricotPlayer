@@ -22,7 +22,11 @@ struct GoToTimeView: View {
                     ForEach(0..<60, id: \.self) { Text($0, format: .number) }
                 }
             } footer: {
-                Text("Celotna dolžina je \(PlaybackTime.spoken(length)).")
+                if player.shownChapter == nil {
+                    Text("Celotna dolžina je \(PlaybackTime.spoken(length)).")
+                } else {
+                    Text("Dolžina poglavja je \(PlaybackTime.spoken(length)).")
+                }
             }
             Button("Skoči na \(PlaybackTime.spoken(target))", action: jump)
                 .disabled(!player.canSeek || target > length)
@@ -31,18 +35,18 @@ struct GoToTimeView: View {
         .onAppear(perform: showPosition)
     }
 
-    private var length: Double { player.duration ?? 0 }
+    private var length: Double { player.shownDuration ?? 0 }
     private var target: Double { Double(hours * 3600 + minutes * 60 + seconds) }
 
     private func showPosition() {
-        let position = Int(player.elapsed)
+        let position = Int(player.shownElapsed)
         hours = position / 3600
         minutes = position / 60 % 60
         seconds = position % 60
     }
 
     private func jump() {
-        player.seek(to: target)
+        player.seekShown(to: target)
         dismiss()
     }
 }

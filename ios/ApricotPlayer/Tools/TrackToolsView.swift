@@ -6,7 +6,7 @@ struct TrackToolsView: View {
     @Environment(Downloads.self) private var downloads
 
     var body: some View {
-        let isLocal = LocalAudio.url(for: track, library: library, downloads: downloads) != nil
+        let isLocal = LocalAudio.isLocal(track, library: library, downloads: downloads)
         List {
             Section {
                 Text(track.title)

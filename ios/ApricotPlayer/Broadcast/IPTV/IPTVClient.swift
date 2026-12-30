@@ -15,7 +15,7 @@ struct IPTVClient: Sendable {
                 return try M3UParser.parse(data, base: nil)
             }
             guard let url = URL.web(secret.address) else { throw IPTVError.needsWebAddress }
-            return try M3UParser.parse(try await data(url), base: url)
+            return try M3UParser.parse(try await data(url, rule: secret.rule(for: url)), base: url)
         case .xtream: return try await xtream(secret)
         case .stalker: return try await StalkerPortal(secret: secret, client: self).channels()
         }
@@ -30,9 +30,9 @@ struct IPTVClient: Sendable {
             packed = try Self.file(bookmark, limit: XMLTVParser.maximumSize, unreadable: .guideUnreadable, tooLarge: .guideTooLarge).data
         } else if let url = secret.guideURL(kind: kind) {
             do {
-                packed = try await http.fetch(BroadcastHTTP.request(url, timeout: 60), XMLTVParser.maximumSize)
+                packed = try await http.fetch(BroadcastHTTP.request(url, timeout: 60), XMLTVParser.maximumSize, secret.guideRule(for: url))
             } catch let failure as HTTPFailure {
-                throw failure == .tooLarge ? IPTVError.guideTooLarge : IPTVError(failure)
+                throw failure == .tooLarge ? IPTVError.guideTooLarge : IPTVError.reason(failure)
             }
         } else if !secret.guideAddress.trimmed.isEmpty {
             throw IPTVError.needsWebAddress
@@ -46,7 +46,7 @@ struct IPTVClient: Sendable {
     @concurrent
     func episodes(of series: IPTVChannel, _ secret: IPTVSecret) async throws -> [IPTVChannel] {
         guard let address = XtreamAddress(secret) else { throw IPTVError.needsWebAddress }
-        let answer = try await json(address.request("get_series_info", [URLQueryItem(name: "series_id", value: series.providerID)])) as? [String: Any]
+        let answer = try await json(address.request("get_series_info", [URLQueryItem(name: "series_id", value: series.providerID)]), secret) as? [String: Any]
         let seasons: [(String, [[String: Any]])]
         if let named = answer?["episodes"] as? [String: Any] {
             seasons = named.compactMap { key, value in (value as? [[String: Any]]).map { (key, $0) } }
@@ -79,11 +79,11 @@ struct IPTVClient: Sendable {
             (.series, "get_series_categories", "get_series"),
         ] {
             var groups: [String: String] = [:]
-            for item in try await list(address.request(categories)) {
+            for item in try await list(address.request(categories), secret) {
                 groups[Self.text(item["category_id"])] = Self.text(item["category_name"])
             }
             var seen = Set<String>()
-            for item in try await list(address.request(streams)) {
+            for item in try await list(address.request(streams), secret) {
                 let id = Self.text(item[kind == .series ? "series_id" : "stream_id"])
                 guard id.isProviderToken, seen.insert(id).inserted else { continue }
                 let type = Self.text(item["container_extension"])
@@ -102,8 +102,8 @@ struct IPTVClient: Sendable {
         return channels
     }
 
-    private func list(_ url: URL?) async throws -> [[String: Any]] {
-        let value = try await json(url)
+    private func list(_ url: URL?, _ secret: IPTVSecret) async throws -> [[String: Any]] {
+        let value = try await json(url, secret)
         if let items = value as? [Any] { return items.compactMap { $0 as? [String: Any] } }
         if let object = value as? [String: Any] {
             // A refused login answers every question with the account.
@@ -113,19 +113,20 @@ struct IPTVClient: Sendable {
         throw IPTVError.invalidData
     }
 
-    func json(_ url: URL?, headers: [String: String] = [:]) async throws -> Any {
+    func json(_ url: URL?, _ secret: IPTVSecret, headers: [String: String] = [:]) async throws -> Any {
         guard let url else { throw IPTVError.needsWebAddress }
-        guard let value = try? JSONSerialization.jsonObject(with: try await data(url, headers: headers), options: .fragmentsAllowed) else {
+        let response = try await data(url, headers: headers, rule: secret.rule(for: url))
+        guard let value = try? JSONSerialization.jsonObject(with: response, options: .fragmentsAllowed) else {
             throw IPTVError.invalidData
         }
         return value
     }
 
-    private func data(_ url: URL, headers: [String: String] = [:]) async throws -> Data {
+    private func data(_ url: URL, headers: [String: String] = [:], rule: TransportRule) async throws -> Data {
         do {
-            return try await http.fetch(BroadcastHTTP.request(url, headers: headers), Self.limit)
+            return try await http.fetch(BroadcastHTTP.request(url, headers: headers), Self.limit, rule)
         } catch let failure as HTTPFailure {
-            throw IPTVError(failure)
+            throw IPTVError.reason(failure)
         }
     }
 

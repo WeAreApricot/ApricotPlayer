@@ -12,7 +12,7 @@ enum PlaylistFormat: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .m3u8: "M3U8"
         case .m3u: "M3U"
-        case .json: "JSON za ApricotPlayer"
+        case .json: String(localized: "JSON za ApricotPlayer")
         }
     }
 

@@ -5,8 +5,8 @@ enum PlaylistNameError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .empty: "Vpiši ime seznama."
-        case .taken: "Seznam s tem imenom že obstaja. Izberi drugo ime."
+        case .empty: String(localized: "Vpiši ime seznama.")
+        case .taken: String(localized: "Seznam s tem imenom že obstaja. Izberi drugo ime.")
         }
     }
 }

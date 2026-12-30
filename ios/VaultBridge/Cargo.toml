@@ -1,6 +1,7 @@
 [package]
 name = "apricot-vault"
-version = "0.1.0"
+# Other devices show this as the version of the iPhone app.
+version = "2.3.0"
 edition = "2024"
 rust-version = "1.98"
 publish = false
@@ -8,16 +9,22 @@ publish = false
 [lib]
 crate-type = ["staticlib"]
 
-# What vault.rs uses, with the versions and features of apricot-sync.
+# What the shared files use, with the versions and features of apricot-sync.
 [dependencies]
+apricot-storage = { path = "../../rust/crates/apricot-storage" }
 argon2 = { version = "0.5", features = ["zeroize"] }
 base64 = "0.22"
 chacha20poly1305 = "0.10"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# Exact numbers: a record the phone only passes on must stay the same.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
 thiserror = "2"
-zeroize = "1"
+url = { version = "2", features = ["serde"] }
+zeroize = { version = "1", features = ["serde"] }
 
 # Not part of the desktop workspace.
 [workspace]

@@ -20,6 +20,7 @@ enum VaultError: LocalizedError, Equatable, Sendable {
     case noEpisodes
     case unsupportedAudio
     case dailyLimit
+    case cannotResume
     case keychain
 
     var errorDescription: String? {
@@ -62,6 +63,8 @@ enum VaultError: LocalizedError, Equatable, Sendable {
             String(localized: "iPhone ne podpira zapisa zvoka v tem prenosu.")
         case .dailyLimit:
             String(localized: "Dosežena je omejitev 25 prenosov v 24 urah. AudioVault ob preseženi omejitvi blokira račun. Poskusi pozneje.")
+        case .cannotResume:
+            String(localized: "Prenosa ni bilo mogoče nadaljevati. Ob novem poskusu se začne od začetka.")
         case .keychain:
             String(localized: "Prijave ni bilo mogoče shraniti v Keychain.")
         }
@@ -69,6 +72,7 @@ enum VaultError: LocalizedError, Equatable, Sendable {
 
     static func from(_ error: any Error) -> VaultError {
         if let error = error as? VaultError { return error }
+        if let error = error as? VaultInterruption { return from(error.reason) }
         if let error = error as? URLError {
             return switch error.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: .offline
@@ -82,6 +86,7 @@ enum VaultError: LocalizedError, Equatable, Sendable {
     }
 
     static func isCancellation(_ error: any Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
+        if let error = error as? VaultInterruption { return isCancellation(error.reason) }
+        return error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 }

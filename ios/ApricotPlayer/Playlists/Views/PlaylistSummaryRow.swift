@@ -20,7 +20,7 @@ struct PlaylistSummaryRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.footnote.bold())
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)

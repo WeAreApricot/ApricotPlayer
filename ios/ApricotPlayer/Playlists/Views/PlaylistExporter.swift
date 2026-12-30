@@ -23,9 +23,9 @@ struct PlaylistExporter: ViewModifier {
         export = nil
         switch result {
         case .success where skipped > 0:
-            library.message = "Seznam je izvožen. Izpuščeno: \(PlaylistText.tracks(skipped)) z zasebnim naslovom ali prijavo."
-        case .success: library.announce("Seznam je izvožen")
-        case .failure(let error): library.message = "Seznama ni mogoče izvoziti. \(error.localizedDescription)"
+            library.message = String(localized: "Seznam je izvožen. Izpuščeno: \(PlaylistText.tracks(skipped)) z zasebnim naslovom ali prijavo.")
+        case .success: library.announce(String(localized: "Seznam je izvožen"))
+        case .failure(let error): library.message = String(localized: "Seznama ni mogoče izvoziti. \(error.localizedDescription)")
         }
     }
 }

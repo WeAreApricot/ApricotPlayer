@@ -10,13 +10,18 @@ extension Player {
                 Task { @MainActor in self?.bufferingChanged() }
             }
         ]
-        timeObserver = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.tick(time.seconds) }
+        timeObserver = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self, weak engine] time in
+            MainActor.assumeIsolated {
+                // One last position of the previous item can arrive after the change to the next one.
+                guard let self, self.engine === engine else { return }
+                self.tick(time.seconds)
+            }
         }
         outputs.onStreamTitle = { [weak self] title in
             guard let self, streamTitle != title else { return }
             streamTitle = title
             updateNowPlaying()
+            songChanged(to: title)
         }
         outputs.onSubtitle = { [weak self] text in
             guard let self, isPlaying, preferences.readsSubtitles else { return }
@@ -48,6 +53,7 @@ extension Player {
 
     private func bufferingChanged() {
         isBuffering = phase == .ready && engine.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        if isBuffering { cancelScheduledStart() }
     }
 
     /// Follows changes made outside this class, such as the video controls or a system pause.
@@ -55,13 +61,16 @@ extension Player {
         guard phase == .ready else { return }
         if engine.rate == 0, isPlaying {
             // Reaching the end also sets the rate to zero. That event is handled separately.
+            if restartsAfterSeek { return }
             if let duration, engine.currentTime().seconds >= duration - 0.5 { return }
             isPlaying = false
             externallyPausedAt = .now
+            outgoing?.engine.pause()
             didPause()
-        } else if engine.rate != 0, !isPlaying {
+        } else if engine.rate != 0, !isPlaying, pauseFade == nil {
             isPlaying = true
             pausedAt = nil
+            outgoing?.engine.play()
             startSilenceMonitor()
             updateNowPlaying()
         }
@@ -76,6 +85,7 @@ extension Player {
         }
         if elapsed != seconds { elapsed = seconds }
         guard isPlaying else { return }
+        applyRate()
         updateCurrentChapter()
         if abs(elapsed - lastSavedAt) >= 15 { storePosition() }
         if let active = loop.active {
@@ -87,9 +97,9 @@ extension Player {
             pause()
             return
         }
-        if current?.kind == .episode, preferences.skipOutro > 0, let duration,
-           duration > Double(preferences.skipOutro) * 2, elapsed >= duration - Double(preferences.skipOutro) {
-            finishTrack()
-        }
+        followHandover()
+        // Without an overlap the outro ends here. With one, the item has already changed.
+        guard phase == .ready, let duration, let end = playableEnd, end < duration, elapsed >= end else { return }
+        finishTrack()
     }
 }

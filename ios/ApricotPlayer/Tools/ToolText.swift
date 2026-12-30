@@ -15,39 +15,26 @@ enum ToolText {
                 zeroValueUnits: .hide,
                 fractionalPart: hasFraction ? .show(length: 1) : .hide
             )
-            .locale(Locale(identifier: "sl_SI"))
         )
     }
 
     static func decibels(_ value: Double) -> String {
-        signed(value, one: "decibel", two: "decibela", few: "decibeli", many: "decibelov")
+        let number = Int(value.rounded())
+        return switch number {
+        case 0: String(localized: "\(number) decibelov")
+        case ..<0: String(localized: "minus \(-number) decibelov")
+        default: String(localized: "plus \(number) decibelov")
+        }
     }
 
     static func semitones(_ value: Double) -> String {
-        signed(value, one: "polton", two: "poltona", few: "poltoni", many: "poltonov")
-    }
-
-    /// Slovenian distinguishes one, two, three or four, and more.
-    static func plural(_ count: Int, one: String, two: String, few: String, many: String) -> String {
-        switch abs(count) % 100 {
-        case 1: one
-        case 2: two
-        case 3, 4: few
-        default: many
-        }
-    }
-
-    static func files(_ count: Int) -> String {
-        "\(count) \(plural(count, one: "datoteka", two: "datoteki", few: "datoteke", many: "datotek"))"
-    }
-
-    private static func signed(_ value: Double, one: String, two: String, few: String, many: String) -> String {
         let number = Int(value.rounded())
-        let unit = plural(number, one: one, two: two, few: few, many: many)
         return switch number {
-        case 0: "0 \(unit)"
-        case ..<0: "minus \(-number) \(unit)"
-        default: "plus \(number) \(unit)"
+        case 0: String(localized: "\(number) poltonov")
+        case ..<0: String(localized: "minus \(-number) poltonov")
+        default: String(localized: "plus \(number) poltonov")
         }
     }
+
+    static func files(_ count: Int) -> String { String(localized: "\(count) datotek") }
 }

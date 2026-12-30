@@ -98,17 +98,10 @@ extension Player {
 
     func mediaServicesReset() {
         let position = elapsed
-        let muted = engine.isMuted
         savePosition()
         closeItem()
-        engineObservations.removeAll()
-        if let timeObserver { engine.removeTimeObserver(timeObserver) }
-        outputs = PlaybackOutputs()
         subtitleReader = SubtitleReader()
-        engine = AVPlayer()
-        engine.isMuted = muted
-        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        observeEngine()
+        installEngine(makeEngine())
         resumesAfterInterruption = false
         isPlaying = false
         prepareIdle()
@@ -125,14 +118,14 @@ extension Player {
     private func perform(_ command: RemoteCommand) {
         switch command {
         case .play: resume()
-        case .pause: pause()
+        case .pause: pauseSoftly()
         case .toggle: toggle()
-        case .stop: pause()
+        case .stop: pauseSoftly()
         case .next: next()
         case .previous: previous()
         case .skipForward: skipForward()
         case .skipBack: skipBack()
-        case .seek(let seconds): seek(to: seconds)
+        case .seek(let seconds): seekShown(to: seconds)
         case .rate(let rate): setRate(rate)
         }
     }
@@ -147,9 +140,9 @@ extension Player {
         guard remote.isConnected else { return }
         nowPlaying.update(
             track: current,
-            detail: streamTitle,
-            elapsed: elapsed,
-            duration: isLive ? nil : duration,
+            detail: streamTitle ?? shownChapter?.title,
+            elapsed: shownElapsed,
+            duration: isLive ? nil : shownDuration,
             rate: effectiveRate,
             isRunning: isPlaying && phase == .ready,
             isLive: isLive,

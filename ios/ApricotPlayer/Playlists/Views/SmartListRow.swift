@@ -10,7 +10,7 @@ struct SmartListRow: View {
             HStack {
                 Text(list.name)
                 Spacer()
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.footnote.bold())
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)

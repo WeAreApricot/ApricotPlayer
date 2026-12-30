@@ -12,7 +12,9 @@ final class FakeServer: Sendable {
     }
 
     var http: BroadcastHTTP {
-        BroadcastHTTP { [self] request, _ in
+        BroadcastHTTP { [self] request, _, rule in
+            // The live loader refuses such a request before it is sent.
+            guard let url = request.url, rule.permits(url) else { throw HTTPFailure.insecure }
             requests.withLock { $0.append(request) }
             return Data(try answer(request).utf8)
         }

@@ -10,7 +10,7 @@ struct ChannelListView: View {
         let shown = channels ?? []
         ReturningList(rowIDs: shown.map(\.id)) { navigator in
             ForEach(shown) { channel in
-                ChannelRow(channel: channel, source: session.source, programme: session.guide.nowNext(channel.guideID, at: session.now).now) { destination in
+                ChannelRow(channel: channel, source: session.source, programmes: session.guide.nowNext(channel.guideID, at: session.now)) { destination in
                     navigator.open(destination, from: channel.id)
                 }
                 .accessibilityFocused(navigator.focus, equals: channel.id)

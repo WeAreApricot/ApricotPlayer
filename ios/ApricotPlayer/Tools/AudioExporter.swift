@@ -16,13 +16,16 @@ enum AudioExporter {
         defer { try? FileManager.default.removeItem(at: workspace) }
 
         var result = workspace.appending(path: "audio.\(request.format.fileExtension)")
+        if let values = try? request.source.resourceValues(forKeys: CloudFile.keys), CloudFile.isRemote(values) {
+            try await CloudFile.download(request.source)
+        }
         let input = try await readableAudio(request.source, workspace: workspace)
         try render(request, from: input, to: result, progress: progress)
 
-        if request.format.fileExtension == "m4a" {
-            let tagged = workspace.appending(path: "tagged.m4a")
+        if request.format.keepsTags {
+            let tagged = workspace.appending(path: "tagged.\(request.format.fileExtension)")
             do {
-                try await copyMetadata(for: request, audio: result, to: tagged)
+                try await writeTags(for: request, audio: result, to: tagged)
                 result = tagged
             } catch is CancellationError {
                 throw CancellationError()
@@ -32,6 +35,14 @@ enum AudioExporter {
         }
         try Task.checkCancellation()
         return try ToolStorage.moveIntoPlace(result, directory: request.directory, title: request.title)
+    }
+
+    /// Length of a whole file or of its part.
+    @concurrent
+    static func duration(of file: LocalFile) async throws -> Double {
+        let length = try await file.withAccess { try await duration(of: file.url) }
+        guard let segment = file.segment else { return length }
+        return max(min(segment.end ?? length, length) - segment.start, 0)
     }
 
     @concurrent
@@ -49,7 +60,7 @@ enum AudioExporter {
     }
 
     /// Opens audio directly. Some video containers first need their sound track extracted.
-    private static func readableAudio(_ url: URL, workspace: URL) async throws -> AVAudioFile {
+    static func readableAudio(_ url: URL, workspace: URL) async throws -> AVAudioFile {
         if let file = try? AVAudioFile(forReading: url) { return file }
         let extracted = workspace.appending(path: "extracted.m4a")
         guard let session = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPresetAppleM4A) else {
@@ -68,16 +79,17 @@ enum AudioExporter {
         let sourceFormat = input.processingFormat
         guard input.length > 0 else { throw AudioToolError.empty }
 
-        let start = AVAudioFramePosition((request.start * sourceFormat.sampleRate).rounded())
-        let end = request.end.map { AVAudioFramePosition(($0 * sourceFormat.sampleRate).rounded()) } ?? input.length
+        let range = request.segment?.range(from: request.start, to: request.end) ?? (start: request.start, end: request.end)
+        let start = AVAudioFramePosition((range.start * sourceFormat.sampleRate).rounded())
+        let end = range.end.map { AVAudioFramePosition(($0 * sourceFormat.sampleRate).rounded()) } ?? input.length
         // A displayed duration can be rounded slightly past the last frame.
         let lastFrame = min(end, input.length)
         guard start >= 0, lastFrame > start, lastFrame - start <= AVAudioFramePosition(UInt32.max) else {
             throw AudioToolError.invalidRange
         }
 
-        let sampleRate = request.format.sampleRate(forSource: sourceFormat.sampleRate)
-        let channels = min(sourceFormat.channelCount, 2)
+        let sampleRate = request.format.sampleRate(forSource: request.rate == .source ? sourceFormat.sampleRate : request.rate.rawValue)
+        let channels = request.isMono ? 1 : min(sourceFormat.channelCount, 2)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: channels),
               let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sourceFormat.sampleRate, channels: channels)
         else { throw AudioToolError.renderFailed }
@@ -105,8 +117,8 @@ enum AudioExporter {
             engine.attach(timePitch)
             chain.append(timePitch)
         }
-        // The mixer folds surround into stereo. Mono and stereo skip it, because it lowers mono by 3 dB.
-        chain.append(sourceFormat.channelCount > 2 ? engine.mainMixerNode : engine.outputNode)
+        // The mixer folds channels. Without a change it is skipped, because it lowers mono by 3 dB.
+        chain.append(sourceFormat.channelCount > channels ? engine.mainMixerNode : engine.outputNode)
         for (node, next) in zip(chain, chain.dropFirst()) {
             engine.connect(node, to: next, format: sourceFormat)
         }
@@ -206,24 +218,37 @@ enum AudioExporter {
             seconds: seconds, sampleRate: sampleRate, channels: channels, bitDepth: bitDepth, quality: request.quality
         )
         if let limit = request.format.maximumByteCount, bytes > limit { throw AudioToolError.tooLarge }
-        // Tagging an M4A briefly needs a second copy.
-        let needed = request.format.fileExtension == "m4a" ? bytes * 2 : bytes
+        // Tagging briefly needs a second copy.
+        let needed = request.format.keepsTags ? bytes * 2 : bytes
         let values = try? output.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         if let available = values?.volumeAvailableCapacityForImportantUsage, available > 0, Double(available) < needed + 50_000_000 {
             throw AudioToolError.notEnoughSpace
         }
     }
 
-    private static func copyMetadata(for request: ExportRequest, audio: URL, to output: URL) async throws {
-        let title = AVMutableMetadataItem()
-        title.identifier = .commonIdentifierTitle
-        title.value = request.title as NSString
-        title.extendedLanguageTag = "und"
-        let original = (try? await AVURLAsset(url: request.source).load(.commonMetadata)) ?? []
+    /// The library knows the tags of a CUE track and those the listener corrected. The file knows the rest.
+    private static func writeTags(for request: ExportRequest, audio: URL, to output: URL) async throws {
+        let original = await MediaMetadata.read(request.source)
+        var tags = original.tags
+        if let known = request.track?.tags {
+            tags.artist = known.artist ?? tags.artist
+            tags.album = known.album ?? tags.album
+            tags.albumArtist = known.albumArtist ?? tags.albumArtist
+            tags.genre = known.genre ?? tags.genre
+            tags.number = known.number ?? tags.number
+            tags.disc = known.disc ?? tags.disc
+        }
+        if request.format == .flac {
+            try FLACTags.write(title: request.title, tags: tags, cover: original.cover, from: audio, to: output)
+            return
+        }
+        let kept = ((try? await AVURLAsset(url: request.source).load(.commonMetadata)) ?? []).filter { item in
+            ![.commonKeyTitle, .commonKeyArtist, .commonKeyAlbumName, .commonKeyArtwork, .commonKeyType].contains(item.commonKey)
+        }
         guard let session = AVAssetExportSession(asset: AVURLAsset(url: audio), presetName: AVAssetExportPresetPassthrough) else {
             throw AudioToolError.renderFailed
         }
-        session.metadata = original.filter { $0.commonKey != .commonKeyTitle } + [title]
+        session.metadata = kept + TagItems.make(title: request.title, tags: tags, cover: original.cover)
         try await session.export(to: output, as: .m4a)
     }
 }

@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum Destination: String, CaseIterable, Identifiable, Codable {
-    case files, favorites, later, playlists, smart, bookmarks, history, podcasts, radio, television, audioVault, queue, tools, sync, settings, unfinished
+    case files, folders, favorites, later, playlists, smart, bookmarks, history, podcasts, radio, television, audioVault, queue, tools, sync, settings, unfinished, notices, newEpisodes
     var id: String { rawValue }
     var name: LocalizedStringResource {
         switch self {
         case .files: "Datoteke"
+        case .folders: "Mape brez kopiranja"
         case .favorites: "Priljubljene"
         case .later: "Poslušaj pozneje"
         case .playlists: "Seznami predvajanja"
@@ -21,12 +22,15 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .sync: "Sinhronizacija"
         case .settings: "Nastavitve"
         case .unfinished: "Nedokončano"
+        case .notices: "Obvestila"
+        case .newEpisodes: "Nove epizode"
         }
     }
 
     var symbol: String {
         switch self {
         case .files: "folder"
+        case .folders: "externaldrive"
         case .favorites: "heart"
         case .later: "clock"
         case .playlists: "music.note.list"
@@ -42,11 +46,15 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .sync: "arrow.triangle.2.circlepath"
         case .settings: "gearshape"
         case .unfinished: "circle.lefthalf.filled"
+        case .notices: "bell"
+        case .newEpisodes: "sparkles"
         }
     }
 
     @MainActor @ViewBuilder var screen: some View {
         switch self {
+        case .files: FileListView(scope: .main)
+        case .folders: FoldersView()
         case .podcasts: PodcastsView()
         case .radio: RadioView()
         case .television: IPTVView()
@@ -58,6 +66,9 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .bookmarks: BookmarksView()
         case .playlists: PlaylistsView()
         case .smart: SmartListsView()
+        case .later: LaterView()
+        case .notices: NoticesView()
+        case .newEpisodes: PodcastNewEpisodesView(store: .shared)
         default: TrackCollection(source: self)
         }
     }

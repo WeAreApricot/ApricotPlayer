@@ -11,16 +11,26 @@ struct PhoneData: Codable, Equatable, Sendable {
     var positions: [String: Double] = [:]
     /// Off when the user does not want a history on this phone.
     var keepsHistory = true
+    /// The podcasts on the phone, and whether each has a login. Those that had one count as having it.
+    var feeds: [String: Bool] = [:]
+    var memory = EpisodeMemory()
 
-    private var everyTrack: [Track] {
+    /// Saved copies hold only the lists.
+    private enum CodingKeys: String, CodingKey {
+        case tracks, favorites, later, history, playlists, bookmarks, positions, keepsHistory
+    }
+
+    var everyTrack: [Track] {
         tracks + favorites + later + history + playlists.flatMap(\.tracks) + bookmarks.map(\.track)
     }
 
     /// Addresses of sources that never leave this device, whatever they look like.
     var privateAddresses: Set<String> {
-        Set(everyTrack.filter { Self.staysHere($0) }.flatMap {
+        let privacy = privacy
+        let listed = everyTrack.filter { Self.staysHere($0) || privacy.isPrivate($0) }.flatMap {
             [SyncAddress.canonical($0.url.absoluteString), SyncAddress.canonical($0.id)].compactMap(\.self)
-        })
+        }
+        return Set(listed).union(memory.addresses.filter { privacy.isPrivateEpisode($0.key) }.values)
     }
 
     private static func staysHere(_ track: Track) -> Bool {
@@ -92,14 +102,22 @@ struct PhoneData: Codable, Equatable, Sendable {
                   let address = Self.address(of: track, hiding: blocked), track.id != address else { return nil }
             return address
         })
+        // The same for episodes whose podcast is gone, unless another one has the address now.
+        // A position under the address itself is newer: playing the episode removes it.
+        let remembered = memory.addresses.filter {
+            known[$0.key] == nil && positions[$0.key] != nil && positions[$0.value] == nil
+                && !episodeAddresses.contains($0.value)
+        }
+        let rememberedAddresses = Set(remembered.values)
         for (id, seconds) in positions.sorted(by: { $0.key < $1.key }) {
-            if episodeAddresses.contains(id) { continue }
+            if episodeAddresses.contains(id) || rememberedAddresses.contains(id) { continue }
+            if known[id] == nil, memory.addresses[id] != nil, remembered[id] == nil { continue }
             // Like the desktop, the first seconds are not a saved position.
             guard seconds.isFinite, seconds >= 5 else { continue }
             let address: String? = if let track = known[id] {
                 Self.address(of: track, hiding: blocked)
             } else {
-                SyncAddress.portable(id).flatMap { blocked.contains($0) ? nil : $0 }
+                (remembered[id] ?? SyncAddress.portable(id)).flatMap { blocked.contains($0) ? nil : $0 }
             }
             guard let address else {
                 result.skipped += 1
@@ -170,7 +188,7 @@ struct PhoneData: Codable, Equatable, Sendable {
             if let address = key(track) { ids[address, default: []].insert(track.id) }
         }
         for id in positions.keys {
-            if let address = SyncAddress.portable(id) { ids[address, default: []].insert(id) }
+            if let address = memory.addresses[id] ?? SyncAddress.portable(id) { ids[address, default: []].insert(id) }
         }
         for change in positionChanges {
             let seconds: Double? = if case .position(let value)? = change.new { value } else { nil }

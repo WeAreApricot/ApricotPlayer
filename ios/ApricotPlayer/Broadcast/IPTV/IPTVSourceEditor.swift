@@ -11,6 +11,7 @@ struct IPTVSourceEditor: View {
     @State private var fileTarget = FileTarget.playlist
     @State private var isChoosingFile = false
     @State private var errorMessage: String?
+    @State private var isAskingForHTTP = false
 
     private static let types: [UTType] = [.m3uPlaylist, .xml, .gzip, .text, .data]
 
@@ -33,7 +34,6 @@ struct IPTVSourceEditor: View {
                         IPTVPrivateField(title: "Naslov strežnika", text: $draft.secret.address).keyboardType(.URL)
                         IPTVPrivateField(title: "Uporabniško ime", text: $draft.secret.username).textContentType(.username)
                         SecureField("Geslo", text: $draft.secret.password).textContentType(.password)
-                        Toggle("Raje uporabi tokove HLS v živo", isOn: $draft.secret.prefersHLS)
                     case .stalker:
                         IPTVPrivateField(title: "Naslov portala", text: $draft.secret.address).keyboardType(.URL)
                         IPTVPrivateField(title: "Naslov MAC portala, na primer 00:1A:79:00:00:00", text: $draft.secret.mac)
@@ -41,9 +41,14 @@ struct IPTVSourceEditor: View {
                 } header: {
                     Text(draft.kind.title)
                 } footer: {
-                    Text(draft.kind == .xtream
-                        ? "Predvajalnik v iOS potrebuje tokove HLS. Izklopi jih samo, če ti jih ponudnik ne omogoča."
-                        : "Naslov in prijava se shranita samo v obroč ključev tega iPhona.")
+                    Text("Naslov in prijava se shranita samo v obroč ključev tega iPhona.")
+                }
+                if draft.secret.isHTTPAnswered {
+                    Section {
+                        Toggle("Dovoli nezaščiteno povezavo HTTP", isOn: $draft.secret.allowsHTTPChoice)
+                    } footer: {
+                        Text("Pri povezavi HTTP je uporabniško ime, geslo in to, kar predvajaš, mogoče prebrati v omrežju.")
+                    }
                 }
                 Section("Programski vodnik, neobvezno") {
                     if draft.kind == .xtream, draft.secret.guideAddress.isEmpty, draft.secret.guideBookmark == nil {
@@ -54,6 +59,7 @@ struct IPTVSourceEditor: View {
                         bookmark: $draft.secret.guideBookmark, fileName: draft.guideFile, choose: { choose(.guide) })
                 }
             }
+            .httpConsentAlert(isPresented: $isAskingForHTTP) { if $0 { allowHTTP() } }
             .navigationTitle(source == nil ? "Dodaj vir" : "Uredi vir")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,8 +107,15 @@ struct IPTVSourceEditor: View {
             try IPTVStore.shared.save(draft, replacing: source)
             BroadcastAnnouncement.post(String(localized: "Vir IPTV je shranjen."))
             dismiss()
+        } catch StreamError.insecure {
+            isAskingForHTTP = true
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func allowHTTP() {
+        draft.secret.answerHTTP(true)
+        save()
     }
 }

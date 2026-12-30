@@ -33,9 +33,12 @@ struct SyncEngine: Sendable {
         guard let url = Self.resolve(state.folder) else { throw SyncError.folderUnavailable }
         let folder = SyncFolder(url: url)
         let contents = try folder.access { try folder.read() }
+        var phone = phone
+        phone.recall(state.episodes)
+        let base = phone.withoutDoubtfulDeletions(state.base(for: contents.marker), after: state.episodes)
         return SyncPreview(
             phone: phone, desktop: try DesktopData(files: contents.files), contents: contents,
-            folder: url, base: state.base(for: contents.marker)
+            folder: url, base: base
         )
     }
 
@@ -85,9 +88,14 @@ struct SyncEngine: Sendable {
     }
 
     /// Saves the backup, then writes the computer's files.
+    /// - Parameter played: when each track was last played, by its ID.
     @concurrent
-    func write(_ preview: SyncPreview, decision: SyncDecision, phone: PhoneData) async throws -> Written {
+    func write(
+        _ preview: SyncPreview, decision: SyncDecision, phone: PhoneData, played: [String: Date] = [:]
+    ) async throws -> Written {
         let plan = preview.plan
+        var phone = phone
+        phone.memory = preview.episodes
         let held = plan.drift(in: phone.snapshot(hiding: preview.blocked))
         let changes = plan.changes(choices: decision.choices, deleting: decision.deleting)
             .filter { !held.contains($0.record) }
@@ -98,9 +106,13 @@ struct SyncEngine: Sendable {
         }
 
         var desktop = preview.desktop
-        let written = desktop.apply(changes, source: plan.phone.tracks, hiding: preview.blocked, now: now)
-        var files = try SyncCategory.allCases.filter(written.contains).map {
-            SyncFileChange(name: $0.fileName, before: preview.contents.files[$0], after: try desktop.encoded($0))
+        let written = desktop.apply(
+            changes, source: plan.phone.tracks, hiding: preview.blocked, now: now,
+            played: HistoryTimes.byAddress(phone.history, played: played, hiding: preview.blocked),
+            history: plan.phone.order[.history] ?? []
+        )
+        var files = SyncCategory.allCases.filter(written.contains).map {
+            SyncFileChange(name: $0.fileName, before: preview.contents.files[$0], after: desktop.encoded($0))
         }
         let marker = SyncFolder.Marker(pair: preview.contents.marker?.pair ?? UUID(), generation: UUID())
         // Last, so an interrupted sync never looks finished.
@@ -122,12 +134,15 @@ struct SyncEngine: Sendable {
 
     /// Only after the phone has its changes. Without this step the next sync
     /// just adds and deletes nothing.
+    /// - Parameter episodes: what the phone knows with its changes.
     @concurrent
     func finish(
-        _ preview: SyncPreview, decision: SyncDecision, written: Written, late: Set<SyncKey>
+        _ preview: SyncPreview, decision: SyncDecision, written: Written, late: Set<SyncKey>,
+        episodes: EpisodeMemory? = nil
     ) async throws -> SyncState {
         var state = try store.state()
         if let marker = written.marker {
+            state.episodes = episodes ?? preview.episodes
             state.pairs[marker.pair] = SyncState.Pair(
                 generation: marker.generation,
                 base: preview.plan.nextBase(

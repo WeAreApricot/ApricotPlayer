@@ -34,13 +34,15 @@ final class URLSessionDownloadTransport: DownloadTransport {
         return configuration
     }
 
+    func answerLogins(with source: @escaping DownloadLoginSource) { delegate.answerLogins(with: source) }
+
     func start(_ request: DownloadRequest) {
         switch request.medium {
         case .file:
             let task = if let resumeData = request.resumeData, Self.isUsable(resumeData) {
                 fileSession.downloadTask(withResumeData: resumeData)
             } else {
-                fileSession.downloadTask(with: request.url)
+                fileSession.downloadTask(with: Self.urlRequest(for: request))
             }
             task.taskDescription = request.token.uuidString
             task.resume()
@@ -48,13 +50,23 @@ final class URLSessionDownloadTransport: DownloadTransport {
             #if targetEnvironment(simulator)
             continuation.yield(.failed(token: request.token, .hlsUnavailable, resumeData: nil))
             #else
-            let configuration = AVAssetDownloadConfiguration(asset: AVURLAsset(url: request.url), title: request.title)
+            let configuration = AVAssetDownloadConfiguration(
+                asset: AVURLAsset(url: request.url, options: [AVURLAssetAllowsCellularAccessKey: request.allowsCellular]),
+                title: request.title
+            )
             let task = hlsSession.makeAssetDownloadTask(downloadConfiguration: configuration)
             task.taskDescription = request.token.uuidString
             observe(task, token: request.token)
             task.resume()
             #endif
         }
+    }
+
+    private static func urlRequest(for request: DownloadRequest) -> URLRequest {
+        var result = URLRequest(url: request.url)
+        result.allowsCellularAccess = request.allowsCellular
+        if let authorization = request.authorization { result.setValue(authorization, forHTTPHeaderField: "Authorization") }
+        return result
     }
 
     /// CFNetwork raises an exception that Swift cannot catch when resume data is not a dictionary.

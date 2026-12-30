@@ -37,7 +37,7 @@ struct IPTVChannel: Codable, Equatable, Hashable, Identifiable, Sendable {
         switch source.kind {
         case .xtream: false
         case .stalker: true
-        case .playlist: URL.web(link) == nil
+        case .playlist: PlaylistLink(link)?.url.isWebAddress != true
         }
     }
 }
