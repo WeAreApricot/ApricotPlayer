@@ -195,7 +195,7 @@ unsafe fn apply(window: HWND, report: &Report) {
         state.source_tools.invalidate_synced_lists();
     }
     if report.settings_changed() {
-        super::apply_integrations(window);
+        let _ = super::apply_integrations(window);
         let _ = super::apply_global_shortcuts(window);
     }
     // As after Settings: a synced equalizer replaces the player's own, but

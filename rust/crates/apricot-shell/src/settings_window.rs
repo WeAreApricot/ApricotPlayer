@@ -830,6 +830,8 @@ impl Shell {
     pub fn settings_restore_defaults(&mut self) -> Result<String, String> {
         self.application.reset_all_settings();
         crate::cookies::reset_repair_suppression();
+        // The media controls are on by default, the remote control is off.
+        let _ = self.apply_integrations();
         self.settings_save_and_register()?;
         Ok(self.text("defaults_restored"))
     }

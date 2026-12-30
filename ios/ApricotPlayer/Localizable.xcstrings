@@ -1337,169 +1337,1171 @@
         }
       }
     },
-    "V istem omrežju Wi-Fi v Windows zaženi ApricotRemote.ps1 in sem prilepi kodo." : {
+    "Iskanje računalnika" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "شغّل ApricotRemote.ps1 على Windows ضمن شبكة Wi-Fi نفسها والصق الرمز هنا."
+            "value" : "جارٍ البحث عن الكمبيوتر"
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ve stejné síti Wi-Fi spusť ve Windows ApricotRemote.ps1 a sem vlož kód."
+            "value" : "Hledání počítače"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Führe ApricotRemote.ps1 unter Windows im selben WLAN aus und füge den Code hier ein."
+            "value" : "Computer wird gesucht"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Στο ίδιο δίκτυο Wi-Fi, εκτέλεσε το ApricotRemote.ps1 στα Windows και επικόλλησε εδώ τον κωδικό."
+            "value" : "Αναζήτηση υπολογιστή"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On the same Wi-Fi network, run ApricotRemote.ps1 on Windows and paste the code here."
+            "value" : "Looking for the computer"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En la misma red wifi, ejecuta ApricotRemote.ps1 en Windows y pega el código aquí."
+            "value" : "Buscando el ordenador"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suorita ApricotRemote.ps1 Windowsissa samassa Wi-Fi-verkossa ja liitä koodi tähän."
+            "value" : "Etsitään tietokonetta"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur le même réseau Wi-Fi, lancez ApricotRemote.ps1 sous Windows et collez le code ici."
+            "value" : "Recherche de l’ordinateur"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "उसी वाई-फ़ाई नेटवर्क पर Windows में ApricotRemote.ps1 चलाएँ और कोड यहाँ पेस्ट करें।"
+            "value" : "कंप्यूटर खोजा जा रहा है"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na istoj Wi-Fi mreži pokreni ApricotRemote.ps1 u sustavu Windows i ovdje zalijepi kôd."
+            "value" : "Traženje računala"
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ugyanazon a Wi-Fi-hálózaton futtasd Windows alatt az ApricotRemote.ps1 fájlt, majd illeszd be ide a kódot."
+            "value" : "Számítógép keresése"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Di jaringan Wi-Fi yang sama, jalankan ApricotRemote.ps1 di Windows dan tempel kode di sini."
+            "value" : "Mencari komputer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sulla stessa rete Wi-Fi, esegui ApricotRemote.ps1 in Windows e incolla qui il codice."
+            "value" : "Ricerca del computer"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同じWi-Fiネットワーク上のWindowsでApricotRemote.ps1を実行し、ここにコードを貼り付けてください。"
+            "value" : "コンピュータを検索中"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "같은 Wi-Fi 네트워크의 Windows에서 ApricotRemote.ps1을 실행한 뒤 여기에 코드를 붙여넣으세요."
+            "value" : "컴퓨터 찾는 중"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voer ApricotRemote.ps1 uit op Windows op hetzelfde wifinetwerk en plak de code hier."
+            "value" : "Computer zoeken"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "W tej samej sieci Wi-Fi uruchom ApricotRemote.ps1 w systemie Windows i wklej tutaj kod."
+            "value" : "Szukanie komputera"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Na mesma rede Wi-Fi, execute ApricotRemote.ps1 no Windows e cole aqui o código."
+            "value" : "Procurando o computador"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "În aceeași rețea Wi-Fi, rulează ApricotRemote.ps1 în Windows și lipește codul aici."
+            "value" : "Se caută computerul"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В той же сети Wi-Fi запустите ApricotRemote.ps1 в Windows и вставьте код сюда."
+            "value" : "Поиск компьютера"
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "V rovnakej sieti Wi-Fi spusti vo Windowse ApricotRemote.ps1 a sem vlož kód."
+            "value" : "Hľadanie počítača"
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "V istem omrežju Wi-Fi v Windows zaženi ApricotRemote.ps1 in sem prilepi kodo."
+            "value" : "Iskanje računalnika"
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На истој Wi-Fi мрежи покрени ApricotRemote.ps1 у Windows-у и овде налепи код."
+            "value" : "Тражење рачунара"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kör ApricotRemote.ps1 i Windows på samma wifi-nätverk och klistra in koden här."
+            "value" : "Söker efter datorn"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aynı Wi-Fi ağındaki Windows bilgisayarda ApricotRemote.ps1 çalıştır ve kodu buraya yapıştır."
+            "value" : "Bilgisayar aranıyor"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "У тій самій мережі Wi-Fi запустіть ApricotRemote.ps1 у Windows і вставте код сюди."
+            "value" : "Пошук комп’ютера"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在同一 Wi-Fi 网络中，在 Windows 上运行 ApricotRemote.ps1，然后将代码粘贴到此处。"
+            "value" : "正在查找电脑"
+          }
+        }
+      }
+    },
+    "Koda ima 12 črk in številk. Naslov je na primer 192.168.1.5." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتكون الرمز من 12 حرفًا ورقمًا. مثال على العنوان: 192.168.1.5."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kód má 12 písmen a číslic. Adresa je například 192.168.1.5."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Code hat 12 Buchstaben und Ziffern. Eine Adresse ist zum Beispiel 192.168.1.5."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ο κωδικός έχει 12 γράμματα και ψηφία. Παράδειγμα διεύθυνσης: 192.168.1.5."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code has 12 letters and digits. An address is, for example, 192.168.1.5."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código tiene 12 letras y números. Una dirección es, por ejemplo, 192.168.1.5."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koodissa on 12 kirjainta ja numeroa. Osoite on esimerkiksi 192.168.1.5."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code comporte 12 lettres et chiffres. Une adresse est par exemple 192.168.1.5."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कोड में 12 अक्षर और अंक होते हैं। पते का उदाहरण: 192.168.1.5."
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kôd ima 12 slova i brojki. Adresa je na primjer 192.168.1.5."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A kód 12 betűből és számjegyből áll. A cím például 192.168.1.5."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kode terdiri dari 12 huruf dan angka. Contoh alamat: 192.168.1.5."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il codice ha 12 lettere e cifre. Un indirizzo è per esempio 192.168.1.5."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コードは12文字の英数字です。アドレスの例: 192.168.1.5"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드는 12자리의 문자와 숫자입니다. 주소 예: 192.168.1.5"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De code heeft 12 letters en cijfers. Een adres is bijvoorbeeld 192.168.1.5."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod ma 12 liter i cyfr. Przykładowy adres to 192.168.1.5."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O código tem 12 letras e números. Um endereço é, por exemplo, 192.168.1.5."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codul are 12 litere și cifre. O adresă este, de exemplu, 192.168.1.5."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код состоит из 12 букв и цифр. Пример адреса: 192.168.1.5."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kód má 12 písmen a číslic. Adresa je napríklad 192.168.1.5."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koda ima 12 črk in številk. Naslov je na primer 192.168.1.5."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код има 12 слова и цифара. Адреса је на пример 192.168.1.5."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koden har 12 bokstäver och siffror. En adress är till exempel 192.168.1.5."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kod 12 harf ve rakamdan oluşur. Örnek adres: 192.168.1.5."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Код складається з 12 літер і цифр. Приклад адреси: 192.168.1.5."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对码由 12 个字母和数字组成。地址示例：192.168.1.5。"
+          }
+        }
+      }
+    },
+    "Na računalniku se nič ne predvaja" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا شيء قيد التشغيل على الكمبيوتر"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V počítači se nic nepřehrává"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem Computer wird nichts wiedergegeben"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Δεν αναπαράγεται τίποτα στον υπολογιστή"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is playing on the computer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se está reproduciendo nada en el ordenador"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tietokoneella ei toisteta mitään"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune lecture sur l’ordinateur"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कंप्यूटर पर कुछ नहीं चल रहा है"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na računalu se ništa ne reproducira"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A számítógépen semmi sem szól"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak ada yang diputar di komputer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul computer non è in riproduzione nulla"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータで再生中の項目はありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터에서 재생 중인 항목이 없습니다"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er wordt niets afgespeeld op de computer"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na komputerze nic nie jest odtwarzane"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada está tocando no computador"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu se redă nimic pe computer"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На компьютере ничего не воспроизводится"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V počítači sa nič neprehráva"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na računalniku se nič ne predvaja"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На рачунару се ништа не репродукује"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inget spelas upp på datorn"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayarda bir şey oynatılmıyor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На комп’ютері нічого не відтворюється"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑上没有正在播放的内容"
+          }
+        }
+      }
+    },
+    "Naslov računalnika, če ga iPhone ne najde" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عنوان الكمبيوتر إذا لم يعثر عليه iPhone"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresa počítače, pokud ho iPhone nenajde"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse des Computers, falls das iPhone ihn nicht findet"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Διεύθυνση του υπολογιστή, αν δεν τον βρει το iPhone"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer address, if the iPhone does not find it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dirección del ordenador, si el iPhone no lo encuentra"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tietokoneen osoite, jos iPhone ei löydä sitä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresse de l’ordinateur, si l’iPhone ne le trouve pas"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कंप्यूटर का पता, अगर iPhone उसे न ढूँढ पाए"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresa računala, ako ga iPhone ne pronađe"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A számítógép címe, ha az iPhone nem találja meg"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alamat komputer, jika iPhone tidak menemukannya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzo del computer, se l’iPhone non lo trova"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータのアドレス（iPhoneで見つからない場合）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 주소(iPhone에서 찾지 못하는 경우)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres van de computer, als de iPhone die niet vindt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres komputera, jeśli iPhone go nie znajdzie"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Endereço do computador, se o iPhone não o encontrar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresa computerului, dacă iPhone-ul nu îl găsește"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адрес компьютера, если iPhone его не найдёт"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresa počítača, ak ho iPhone nenájde"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naslov računalnika, če ga iPhone ne najde"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адреса рачунара, ако га iPhone не пронађе"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datorns adress, om iPhone inte hittar den"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone bulamazsa bilgisayarın adresi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Адреса комп’ютера, якщо iPhone його не знайде"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑地址（iPhone 找不到时使用）"
+          }
+        }
+      }
+    },
+    "Računalnik ni dosegljiv. Preveri kodo, ali je ApricotPlayer odprt in ali sta napravi v istem omrežju." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر الوصول إلى الكمبيوتر. تحقق من الرمز، ومن أن ApricotPlayer مفتوح، ومن أن الجهازين على الشبكة نفسها."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Počítač není dostupný. Zkontroluj kód, zda je ApricotPlayer spuštěný a zda jsou zařízení ve stejné síti."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Computer ist nicht erreichbar. Prüfe den Code, ob ApricotPlayer geöffnet ist und ob beide Geräte im selben Netzwerk sind."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ο υπολογιστής δεν είναι προσβάσιμος. Έλεγξε τον κωδικό, αν είναι ανοιχτό το ApricotPlayer και αν οι συσκευές είναι στο ίδιο δίκτυο."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer cannot be reached. Check the code, that ApricotPlayer is open and that both devices are on the same network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede acceder al ordenador. Comprueba el código, que ApricotPlayer esté abierto y que los dos dispositivos estén en la misma red."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tietokoneeseen ei saada yhteyttä. Tarkista koodi, että ApricotPlayer on auki ja että laitteet ovat samassa verkossa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’ordinateur est inaccessible. Vérifiez le code, qu’ApricotPlayer est ouvert et que les deux appareils sont sur le même réseau."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कंप्यूटर तक नहीं पहुँचा जा सका। कोड जाँचें, देखें कि ApricotPlayer खुला है और दोनों डिवाइस एक ही नेटवर्क पर हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Računalo nije dostupno. Provjeri kôd, je li ApricotPlayer otvoren i jesu li uređaji na istoj mreži."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A számítógép nem érhető el. Ellenőrizd a kódot, hogy fut-e az ApricotPlayer, és hogy az eszközök azonos hálózaton vannak-e."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komputer tidak dapat dijangkau. Periksa kode, apakah ApricotPlayer terbuka, dan apakah kedua perangkat berada di jaringan yang sama."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il computer non è raggiungibile. Controlla il codice, che ApricotPlayer sia aperto e che i dispositivi siano sulla stessa rete."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータに接続できません。コードが正しいこと、ApricotPlayerが開いていること、両方のデバイスが同じネットワークにあることを確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터에 연결할 수 없습니다. 코드가 맞는지, ApricotPlayer가 열려 있는지, 두 기기가 같은 네트워크에 있는지 확인하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De computer is niet bereikbaar. Controleer de code, of ApricotPlayer open is en of beide apparaten op hetzelfde netwerk zitten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komputer jest nieosiągalny. Sprawdź kod, czy ApricotPlayer jest otwarty i czy oba urządzenia są w tej samej sieci."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível acessar o computador. Verifique o código, se o ApricotPlayer está aberto e se os dois aparelhos estão na mesma rede."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computerul nu poate fi accesat. Verifică codul, dacă ApricotPlayer este deschis și dacă dispozitivele sunt în aceeași rețea."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Компьютер недоступен. Проверьте код, открыт ли ApricotPlayer и находятся ли устройства в одной сети."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Počítač nie je dostupný. Skontroluj kód, či je ApricotPlayer otvorený a či sú zariadenia v rovnakej sieti."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Računalnik ni dosegljiv. Preveri kodo, ali je ApricotPlayer odprt in ali sta napravi v istem omrežju."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Рачунар није доступан. Провери код, да ли је ApricotPlayer отворен и да ли су уређаји на истој мрежи."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datorn går inte att nå. Kontrollera koden, att ApricotPlayer är öppet och att enheterna är i samma nätverk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayara ulaşılamıyor. Kodu, ApricotPlayer’ın açık olduğunu ve cihazların aynı ağda olduğunu kontrol et."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Комп’ютер недоступний. Перевірте код, чи відкрито ApricotPlayer і чи пристрої в одній мережі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到电脑。请检查配对码、ApricotPlayer 是否已打开，以及两台设备是否在同一网络中。"
+          }
+        }
+      }
+    },
+    "V ApricotPlayerju na računalniku odpri Nastavitve, Splošno, Predstavnostni kontrolniki in dovoli upravljanje z iPhonom. Sem vpiši prikazano kodo. Napravi morata biti v istem omrežju." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في ApricotPlayer على الكمبيوتر، افتح الإعدادات، ثم عام، ثم عناصر التحكم في الوسائط، واسمح بالتحكم من iPhone. أدخل الرمز المعروض هنا. يجب أن يكون الجهازان على الشبكة نفسها."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V ApricotPlayeru v počítači otevři Nastavení, Obecné, Ovládání médií a povol ovládání z iPhonu. Zobrazený kód zadej sem. Obě zařízení musí být ve stejné síti."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne in ApricotPlayer auf dem Computer Einstellungen, Allgemein, Mediensteuerung und erlaube die Steuerung mit einem iPhone. Gib den angezeigten Code hier ein. Beide Geräte müssen im selben Netzwerk sein."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Στο ApricotPlayer στον υπολογιστή, άνοιξε Ρυθμίσεις, Γενικά, Στοιχεία ελέγχου πολυμέσων και επίτρεψε τον έλεγχο από iPhone. Πληκτρολόγησε εδώ τον κωδικό που εμφανίζεται. Οι δύο συσκευές πρέπει να είναι στο ίδιο δίκτυο."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In ApricotPlayer on the computer, open Settings, General, Media controls and allow control from an iPhone. Type the code shown there here. Both devices must be on the same network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ApricotPlayer en el ordenador, abre Configuración, General, Controles multimedia y permite el control desde un iPhone. Escribe aquí el código que aparece. Los dos dispositivos deben estar en la misma red."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaa tietokoneen ApricotPlayerissa Asetukset, Yleiset, Mediaohjaimet ja salli ohjaus iPhonella. Kirjoita näkyvä koodi tähän. Laitteiden on oltava samassa verkossa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans ApricotPlayer sur l’ordinateur, ouvrez Paramètres, Général, Contrôles multimédias et autorisez le contrôle depuis un iPhone. Saisissez ici le code affiché. Les deux appareils doivent être sur le même réseau."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कंप्यूटर पर ApricotPlayer में सेटिंग्स, सामान्य, मीडिया नियंत्रण खोलें और iPhone से नियंत्रण की अनुमति दें। दिखाया गया कोड यहाँ लिखें। दोनों डिवाइस एक ही नेटवर्क पर होने चाहिए।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "U ApricotPlayeru na računalu otvori Postavke, Općenito, Kontrole medija i dopusti upravljanje iPhoneom. Ovdje upiši prikazani kôd. Uređaji moraju biti na istoj mreži."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A számítógép ApricotPlayerében nyisd meg a Beállítások, Általános, Médiavezérlők részt, és engedélyezd az iPhone-os vezérlést. Írd be ide a megjelenő kódot. A két eszköznek azonos hálózaton kell lennie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di ApricotPlayer pada komputer, buka Pengaturan, Umum, Kontrol media, lalu izinkan kontrol dari iPhone. Ketik kode yang ditampilkan di sini. Kedua perangkat harus berada di jaringan yang sama."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In ApricotPlayer sul computer apri Impostazioni, Generali, Controlli multimediali e consenti il controllo da un iPhone. Scrivi qui il codice mostrato. I due dispositivi devono essere sulla stessa rete."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータのApricotPlayerで「設定」「一般」「メディアコントロール」を開き、iPhoneからの操作を許可してください。表示されたコードをここに入力します。両方のデバイスが同じネットワークにある必要があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터의 ApricotPlayer에서 설정, 일반, 미디어 컨트롤을 열고 iPhone 제어를 허용하세요. 표시된 코드를 여기에 입력하세요. 두 기기가 같은 네트워크에 있어야 합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in ApricotPlayer op de computer Instellingen, Algemeen, Mediabediening en sta bediening met een iPhone toe. Typ de getoonde code hier. Beide apparaten moeten op hetzelfde netwerk zitten."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W ApricotPlayerze na komputerze otwórz Ustawienia, Ogólne, Sterowanie multimediami i zezwól na sterowanie z iPhone’a. Wpisz tutaj wyświetlony kod. Oba urządzenia muszą być w tej samej sieci."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ApricotPlayer no computador, abra Configurações, Geral, Controles de mídia e permita o controle por um iPhone. Digite aqui o código exibido. Os dois aparelhos precisam estar na mesma rede."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În ApricotPlayer pe computer, deschide Setări, General, Controale media și permite controlul de pe un iPhone. Scrie aici codul afișat. Ambele dispozitive trebuie să fie în aceeași rețea."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В ApricotPlayer на компьютере откройте «Настройки», «Общие», «Управление мультимедиа» и разрешите управление с iPhone. Введите показанный код сюда. Оба устройства должны быть в одной сети."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V ApricotPlayeri v počítači otvor Nastavenia, Všeobecné, Ovládanie médií a povoľ ovládanie z iPhonu. Zobrazený kód zadaj sem. Obe zariadenia musia byť v rovnakej sieti."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V ApricotPlayerju na računalniku odpri Nastavitve, Splošno, Predstavnostni kontrolniki in dovoli upravljanje z iPhonom. Sem vpiši prikazano kodo. Napravi morata biti v istem omrežju."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У ApricotPlayer-у на рачунару отвори Подешавања, Опште, Контроле медија и дозволи управљање помоћу iPhone-а. Овде упиши приказани код. Уређаји морају бити на истој мрежи."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I ApricotPlayer på datorn öppnar du Inställningar, Allmänt, Mediakontroller och tillåter styrning från en iPhone. Skriv in koden som visas här. Båda enheterna måste vara i samma nätverk."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilgisayardaki ApricotPlayer’da Ayarlar, Genel, Medya denetimleri bölümünü aç ve iPhone’dan denetlemeye izin ver. Gösterilen kodu buraya yaz. İki cihaz da aynı ağda olmalıdır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В ApricotPlayer на комп’ютері відкрийте «Налаштування», «Загальні», «Керування медіа» та дозвольте керування з iPhone. Введіть показаний код сюди. Обидва пристрої мають бути в одній мережі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在电脑上的 ApricotPlayer 中，打开“设置”“常规”“媒体控件”，并允许 iPhone 进行控制。在此输入显示的配对码。两台设备必须在同一网络中。"
+          }
+        }
+      }
+    },
+    "V nastavitvah iPhona dovoli ApricotPlayerju dostop do lokalnega omrežja." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "في إعدادات iPhone، اسمح لتطبيق ApricotPlayer بالوصول إلى الشبكة المحلية."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V nastavení iPhonu povol ApricotPlayeru přístup k místní síti."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube ApricotPlayer in den iPhone-Einstellungen den Zugriff auf das lokale Netzwerk."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Στις Ρυθμίσεις του iPhone, επίτρεψε στο ApricotPlayer την πρόσβαση στο τοπικό δίκτυο."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In iPhone Settings, allow ApricotPlayer to access the local network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En los ajustes del iPhone, permite que ApricotPlayer acceda a la red local."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salli ApricotPlayerin käyttää lähiverkkoa iPhonen asetuksissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans les réglages de l’iPhone, autorisez ApricotPlayer à accéder au réseau local."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone की सेटिंग्स में ApricotPlayer को स्थानीय नेटवर्क के उपयोग की अनुमति दें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "U postavkama iPhonea dopusti ApricotPlayeru pristup lokalnoj mreži."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az iPhone beállításaiban engedélyezd az ApricotPlayernek a helyi hálózat elérését."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di Pengaturan iPhone, izinkan ApricotPlayer mengakses jaringan lokal."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nelle impostazioni dell’iPhone consenti ad ApricotPlayer di accedere alla rete locale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneの設定で、ApricotPlayerにローカルネットワークへのアクセスを許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone 설정에서 ApricotPlayer의 로컬 네트워크 접근을 허용하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geef ApricotPlayer in de iPhone-instellingen toegang tot het lokale netwerk."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W Ustawieniach iPhone’a zezwól ApricotPlayerowi na dostęp do sieci lokalnej."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nos Ajustes do iPhone, permita que o ApricotPlayer acesse a rede local."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În Configurările iPhone-ului, permite aplicației ApricotPlayer accesul la rețeaua locală."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В настройках iPhone разрешите ApricotPlayer доступ к локальной сети."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V nastaveniach iPhonu povoľ ApricotPlayeru prístup k lokálnej sieti."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V nastavitvah iPhona dovoli ApricotPlayerju dostop do lokalnega omrežja."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У подешавањима iPhone-а дозволи ApricotPlayer-у приступ локалној мрежи."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tillåt ApricotPlayer att använda det lokala nätverket i inställningarna på din iPhone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone Ayarları’nda ApricotPlayer’ın yerel ağa erişmesine izin ver."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У налаштуваннях iPhone дозвольте ApricotPlayer доступ до локальної мережі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在 iPhone 的“设置”中允许 ApricotPlayer 访问本地网络。"
           }
         }
       }

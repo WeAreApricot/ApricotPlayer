@@ -227,6 +227,8 @@ const WM_SYNC_FULLSCREEN: u32 = WM_APP + 4;
 pub(crate) const WM_APPLY_GLOBAL_EQUALIZER: u32 = WM_APP + 5;
 /// Settings saved new audio processing: replace the running filter.
 pub(crate) const WM_APPLY_AUDIO_PROCESSING: u32 = WM_APP + 12;
+/// Posted by the settings window after Restore defaults.
+pub(crate) const WM_APPLY_INTEGRATIONS: u32 = WM_APP + 13;
 /// Posted by the settings window: Python `manual_ytdlp_update_check` and
 /// `manual_app_update_check`.
 pub(crate) const WM_UPDATE_REQUEST: u32 = WM_APP + 7;
@@ -776,6 +778,7 @@ struct WindowState {
     /// The suggestions asked for and the query they belong to.
     pending_suggestions: Option<(apricot_shell::youtube_extras::PendingSuggestions, String)>,
     media_controls: Option<apricot_platform::integrations::SystemMediaControls>,
+    phone_remote: apricot_shell::integrations::PhoneRemoteControl,
     /// The commands of the registered global shortcuts; hotkey id N is
     /// entry N - 1.
     global_hotkeys: Vec<&'static str>,
@@ -1348,6 +1351,9 @@ unsafe extern "system" fn window_proc(
         }
         WM_TIMER if wparam.0 == PLAYBACK_TIMER_ID => {
             poll_playback_runtime(window);
+            if let Some(state) = state_mut(window) {
+                state.phone_remote.refresh(&state.application);
+            }
             refresh_sleep_timer_button(window);
             LRESULT(0)
         }
@@ -1391,6 +1397,11 @@ unsafe extern "system" fn window_proc(
         }
         WM_APPLY_SPOTIFY_HISTORY => {
             spotify::apply_listening_history_setting(window);
+            LRESULT(0)
+        }
+        WM_APPLY_INTEGRATIONS => {
+            // The media controls are on by default, the remote control is off.
+            let _ = apply_integrations(window);
             LRESULT(0)
         }
         WM_APPLY_AUDIO_PROCESSING => {
@@ -2447,6 +2458,7 @@ unsafe fn create_controls(
         conversion_cancels: Vec::new(),
         pending_suggestions: None,
         media_controls: None,
+        phone_remote: apricot_shell::integrations::PhoneRemoteControl::default(),
         global_hotkeys: Vec::new(),
         conversion_progress_window: None,
         conversion_progress_owner: None,
@@ -16892,7 +16904,7 @@ unsafe fn edit_converter_options(window: HWND) {
 /// The 2.1 background work of startup: integrations and the Spotify
 /// subscription schedule.
 unsafe fn start_integrations(window: HWND) {
-    apply_integrations(window);
+    let _ = apply_integrations(window);
     let _ = apply_global_shortcuts(window);
     let _ = SetTimer(
         Some(window),
@@ -16902,32 +16914,33 @@ unsafe fn start_integrations(window: HWND) {
     );
 }
 
-/// Starts or stops the system media controls as the settings say.
-unsafe fn apply_integrations(window: HWND) {
+/// Starts or stops the system media controls and the remote control for the
+/// iPhone app as the settings say. The error is about the remote control.
+unsafe fn apply_integrations(window: HWND) -> std::result::Result<(), String> {
     let Some(state) = state_mut(window) else {
-        return;
+        return Ok(());
+    };
+    let target = window.0 as isize;
+    let send_key = move |event| {
+        let (code, milliseconds) = media_key_message(event);
+        let _ = PostMessageW(
+            Some(HWND(target as *mut c_void)),
+            WM_MEDIA_KEY,
+            WPARAM(code),
+            LPARAM(milliseconds),
+        );
     };
     let settings =
         apricot_app::integrations::IntegrationSettings::from_settings(state.application.settings());
     if !settings.media_controls {
         state.media_controls = None;
     } else if state.media_controls.is_none() {
-        let target = window.0 as isize;
-        state.media_controls = apricot_platform::integrations::SystemMediaControls::new(
-            Some(window.0),
-            move |event| {
-                let (code, milliseconds) = media_key_message(event);
-                let _ = PostMessageW(
-                    Some(HWND(target as *mut c_void)),
-                    WM_MEDIA_KEY,
-                    WPARAM(code),
-                    LPARAM(milliseconds),
-                );
-            },
-        )
-        .ok();
+        state.media_controls =
+            apricot_platform::integrations::SystemMediaControls::new(Some(window.0), send_key).ok();
     }
+    let phone = state.phone_remote.apply(&settings, send_key);
     update_integrations(state);
+    phone
 }
 
 /// Registers the global shortcuts again; returns the commands whose chord
@@ -17330,6 +17343,7 @@ unsafe fn handle_media_key(window: HWND, code: usize, milliseconds: isize) {
 
 /// What the system media controls show for the player.
 unsafe fn update_integrations(state: &mut WindowState) {
+    state.phone_remote.show(&state.application);
     let session = state.application.player_session();
     let Some(item) = session.current_item().cloned() else {
         return;
@@ -17351,9 +17365,13 @@ unsafe fn edit_integrations(window: HWND) {
     let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
     let settings =
         apricot_app::integrations::IntegrationSettings::from_settings(state.application.settings());
-    let form = apricot_shell::integrations::integrations_form(&catalog, &settings);
+    let form = apricot_shell::integrations::IntegrationsForm::new(
+        &catalog,
+        &settings,
+        &state.phone_remote,
+    );
     state.modal_open = true;
-    let values = crate::feature_form_win32::show(window, &form);
+    let values = crate::feature_form_win32::show(window, &form.form);
     let Some(state) = state_mut(window) else {
         return;
     };
@@ -17361,7 +17379,16 @@ unsafe fn edit_integrations(window: HWND) {
     let Some(values) = values else {
         return;
     };
-    let settings = apricot_shell::integrations::integrations_from_values(&values);
+    let settings = match form.chosen(&values) {
+        Ok(settings) => settings,
+        Err(error) => {
+            show_error_message(
+                window,
+                &apricot_shell::integrations::phone_remote_failed(&catalog, &error),
+            );
+            return;
+        }
+    };
     state.application.set_feature_settings(
         apricot_app::integrations::INTEGRATIONS_KEY,
         serde_json::json!(settings),
@@ -17375,7 +17402,12 @@ unsafe fn edit_integrations(window: HWND) {
                 .replace("{error}", &error.to_string()),
         ),
     }
-    apply_integrations(window);
+    if let Err(error) = apply_integrations(window) {
+        show_error_message(
+            window,
+            &apricot_shell::integrations::phone_remote_failed(&catalog, &error),
+        );
+    }
 }
 
 /// Download with options for the selected or playing item.
@@ -20192,6 +20224,7 @@ unsafe fn close_player_runtime(window: HWND, state: &mut WindowState) {
     }
     persist_current_playback_position(state);
     state.application.close_player_session();
+    state.phone_remote.show(&state.application);
     state.pending_queued_start = None;
     stop_playback_timer(window);
     let title = wide(apricot_platform::product_name());

@@ -23,12 +23,14 @@ V Xcodu izberi shemo ApricotPlayer in simulator iPhona. Za preizkus na telefonu 
 - Odprtje filma ali epizode podkasta začne predvajanje. Gumb Premor oziroma Predvajaj ohrani dejanja za vrsto in priljubljene. Odprtje obvestila samo prikaže podrobnosti. Ob prvem zagonu lahko vključiš obvestila o novih epizodah. Pozneje jih najdeš v Nastavitve → Podkasti in prenosi → Sistemska obvestila. Gumb Naročeno odjavi podkast, gumb Naroči se ga spet doda.
 - V Knjižnici izberi YouTube, Spotify ali SoundCloud. Vnesi iskanje ali prilepi javno povezavo. Iskanje in osebne zbirke se odprejo pri izbrani storitvi. YouTubove videe in sezname lahko odpreš tudi v vdelanem predvajalniku. Predvajanje v ozadju, izločanje zvoka in prenosi s teh storitev niso na voljo.
 
-## Daljinski upravljalnik za Windows
+## Daljinski upravljalnik za računalnik
 
-1. Na računalniku z odprtim ApricotPlayerjem v zasebnem domačem omrežju zaženi [ApricotRemote.ps1](../rust/scripts/ApricotRemote.ps1) v Windows PowerShellu. Če sistem blokira preneseno datoteko, najprej preveri njeno vsebino in izvor. Upoštevaj pravilnik računalnika za izvajanje skript. Požarni zid naj dovoli promet UDP na vratih 48631 samo v zasebnem omrežju. Če imaš več omrežnih kartic, uporabi parameter `-Address` z lokalnim naslovom IPv4.
-2. V iPhonu na istem omrežju odpri Knjižnica → Daljinski upravljalnik. Celotno kodo iz konzole prenesi zasebno, jo prilepi v polje in izberi Poveži. Dovoli dostop do lokalnega omrežja. Čas na obeh napravah mora biti usklajen.
-3. Na računalniku začni predvajanje. Na telefonu lahko nadaljuješ, ustaviš za premor, zamenjaš posnetek in skočiš po nastavljenem koraku drsnika. Potrditev pomeni, da je okno sprejelo ukaz. Trenutni naslov in čas se ne prenašata.
-4. Zapri okno skripte, ko končaš. Ob novem zagonu dobiš novo kodo. Prekini povezavo na telefonu jo odstrani iz pomnilnika. Ukazi so overjeni, njihova vsebina pa je v omrežju vidna.
+1. V ApricotPlayerju na računalniku odpri Nastavitve, Splošno, Predstavnostni kontrolniki in vklopi Dovoli upravljanje z iPhonom v istem omrežju. Prepiši kodo z 12 znaki in shrani. Če Windows vpraša za požarni zid, dovoli zasebna omrežja.
+2. Na iPhonu v istem omrežju odpri Knjižnica, Daljinski upravljalnik, vpiši kodo in izberi Poveži. Dovoli dostop do lokalnega omrežja. Koda ostane v Keychainu, zato jo vpišeš samo enkrat.
+3. Zaslon pokaže naslov, izvajalca in položaj. Na voljo so predvajanje, premor, skoki, prejšnja in naslednja vsebina ter drsnik, ki z VoiceOverjem uporablja isti korak kot v predvajalniku.
+4. Če iPhone računalnika ne najde, vpiši še naslov, ki je v istem oknu pod kodo. Če upravljanje izklopiš in znova vklopiš, nastane nova koda in stara ne deluje več.
+
+Oglaševanje poteka prek Bonjourja, ukazi in stanje pa po UDP, šifrirani s ključem iz kode. Protokol je v [phone_remote.rs](../rust/crates/apricot-platform/src/phone_remote.rs), druga stran v mapi [Remote](ApricotPlayer/Remote).
 
 ## Sinhronizacija prek Google Drive
 

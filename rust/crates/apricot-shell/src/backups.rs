@@ -328,7 +328,7 @@ impl crate::Shell {
             return;
         };
         if report.settings_imported {
-            self.apply_integrations();
+            let _ = self.apply_integrations();
             self.reapply_imported_audio(ui);
         }
         if !report.message.is_empty() {

@@ -2574,6 +2574,14 @@ unsafe fn restore_defaults(window: HWND) {
     };
     (&mut *state.application).reset_all_settings();
     crate::cookies_win32::reset_repair_suppression();
+    if !state.owner.0.is_null() {
+        let _ = PostMessageW(
+            Some(state.owner),
+            crate::win32::WM_APPLY_INTEGRATIONS,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
     if !save_and_register_startup(window, state) {
         return;
     }
