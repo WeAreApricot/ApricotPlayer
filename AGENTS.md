@@ -29,6 +29,7 @@ Prioritete po vrstnem redu:
 
 - Vsaka funkcija in vsak popravek mora delovati na Windows in macOS. Izjema je le nekaj, česar drugi sistem ne pozna. To uporabniku izrecno povej.
 - Windows še nima celotne logike v skupni lupini: `apricot-ui-windows` vsebuje svojo kopijo dela `apricot-shell`. Pri spremembi vedenja preveri in popravi oba.
+- Vmesnik za iPhone ni kopija namiznega. Ponuditi mora iste funkcije, razporeditev in potek pa naj sledita Applovim smernicam in [DESIGN.md](docs/ios/DESIGN.md). Izvozno skladnost in TestFlight opisuje [DISTRIBUTION.md](docs/ios/DISTRIBUTION.md).
 - Kode za Mac na Windowsu ni mogoče prevesti. Kadar jo spremeniš, jo pred združitvijo preveri v CI.
 - Bližnjice, ki na Windowsu uporabljajo Control, na Macu uporabljajo Command. Bližnjica ne sme prekriti sistemske.
 - Novo dejanje ne prevzame bližnjice, ki jo uporabnik že uporablja drugje; raje ostane brez nje.
