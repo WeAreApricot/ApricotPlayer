@@ -126,5 +126,5 @@ git diff --check
 - Paketa zgradi iz združenega commita, ki ga objavljaš. Preveri kontrolne vsote, različico, commit in kanal.
 - `package_windows.ps1` zaženi brez preusmeritve `*>` ali `2>&1`, ker PowerShell izpis programa cargo sicer obravnava kot napako.
 - Vsaka izdaja vsebuje štiri datoteke: `ApricotPlayerSetup.exe`, `ApricotPlayer.zip`, `ApricotPlayer-macOS-arm64.dmg` in `ApricotPlayer-macos-arm64.zip`. Imen ne spreminjaj, ker se nanje zanaša posodabljanje.
-- Mac paket ni notariziran. Release notes morajo opisati opozorilo Gatekeeperja in enkratno odobritev.
+- Mac paket je podpisan z Developer ID in notariziran. Potrdilo in ključ sta v skrivnostih repozitorija (`MACOS_DEVELOPER_ID_*`, `MACOS_NOTARY_*`); potrdilo velja do 29. januarja 2028. Pred objavo preveri `spctl` in `stapler validate` na prenesenem paketu.
 - Issue zapri šele, ko je popravek objavljen in preverjen.

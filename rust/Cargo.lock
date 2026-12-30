@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-app"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-core",
  "apricot-media",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-core"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-media"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-core",
  "chrono",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-platform"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-core",
  "apricot-media",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-playback"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-core",
  "libloading",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-player"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-app",
  "apricot-core",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-shell"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-app",
  "apricot-core",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-spotify"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "aes",
  "apricot-core",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-storage"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-core",
  "serde",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-sync"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-platform",
  "apricot-storage",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-ui-macos"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-app",
  "apricot-core",
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-ui-windows"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "apricot-app",
  "apricot-core",
@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "apricot-updater"
-version = "2.3.0-beta.13"
+version = "2.3.0"
 dependencies = [
  "chrono",
  "serde",

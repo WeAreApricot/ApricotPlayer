@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds "ApricotPlayer 2 Beta.app" for Apple silicon with everything it
-# needs inside (libmpv, FFmpeg, yt-dlp, Node.js and the sound asset), signs it ad hoc and packs it into a DMG and a zip
+# needs inside (libmpv, FFmpeg, yt-dlp, Node.js and the sound asset), signs it and packs it into a DMG and a zip
 # for the updater, in rust/local-dist/macos/<version>. It publishes nothing.
 #
 # Needs Homebrew's mpv, ffmpeg and dylibbundler; yt-dlp and Node.js are
@@ -9,6 +9,13 @@
 # --stable builds "ApricotPlayer.app", the identity of the published releases
 # (as build_stable_release.ps1 on Windows); --channel beta lets it install
 # updates from GitHub prereleases.
+#
+# A stable-identity package is signed with Developer ID and notarized by Apple:
+#   MACOS_SIGNING_P12 (base64 PKCS#12) and MACOS_SIGNING_PASSWORD, or
+#   MACOS_SIGN_IDENTITY, the name of an identity in the login keychain;
+#   MACOS_NOTARY_KEY (text of the .p8 file), MACOS_NOTARY_KEY_ID and
+#   MACOS_NOTARY_ISSUER, or MACOS_NOTARY_PROFILE, saved by notarytool.
+# Any other package is signed ad hoc when these are missing.
 set -eu
 
 SKIP_CHECKS=false
@@ -71,6 +78,18 @@ COMMIT=$(git rev-parse HEAD)
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then DIRTY=true; else DIRTY=false; fi
 if [ "$STABLE" = true ] && [ "$DIRTY" = true ]; then
     echo "Commit the changes first; a release is built from a clean tree" >&2
+    exit 1
+fi
+
+SIGNED=false
+[ -z "${MACOS_SIGN_IDENTITY:-}" ] || SIGNED=true
+[ -z "${MACOS_SIGNING_P12:-}" ] || [ -z "${MACOS_SIGNING_PASSWORD:-}" ] || SIGNED=true
+NOTARIZED=false
+[ -z "${MACOS_NOTARY_PROFILE:-}" ] || NOTARIZED=true
+[ -z "${MACOS_NOTARY_KEY:-}" ] || [ -z "${MACOS_NOTARY_KEY_ID:-}" ] ||
+    [ -z "${MACOS_NOTARY_ISSUER:-}" ] || NOTARIZED=true
+if [ "$STABLE" = true ] && { [ "$SIGNED" != true ] || [ "$NOTARIZED" != true ]; }; then
+    echo "A release needs the Developer ID certificate and the notarization key" >&2
     exit 1
 fi
 
@@ -218,22 +237,19 @@ info_path.write_text(json.dumps(info, indent=2) + "\n")
 print(f"MACOS_MINIMUM_VERSION={minimum}")
 PY
 
-# Signature: the bundle, every library and helper inside it. With
-# MACOS_SIGNING_P12 (base64 of a PKCS#12 file) and MACOS_SIGNING_PASSWORD, as
-# the release workflow sets them from its secrets, everything is signed with
-# the project's own self-signed certificate. Its designated requirement then
-# stays the same from one version to the next, so the Keychain keeps the
-# user's "Always Allow" after an update. Without them the signature is ad
-# hoc, which macOS ties to this exact build.
+# Signature: the bundle and every program and library inside it, also those of
+# yt-dlp in Resources, with the hardened runtime. The designated requirement of
+# Developer ID names the team, so it stays the same from one version to the
+# next and the Keychain keeps the user's "Always Allow" after an update.
 # Archive-provided Finder metadata is not permitted by codesign.
 xattr -cr "$APP"
-SIGN_IDENTITY="-"
+SIGN_DIR=$(mktemp -d /private/tmp/apricot-sign.XXXXXX)
+trap 'rm -rf "$STAGING" "$SIGN_DIR"' EXIT
+SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:-}"
 SIGN_KEYCHAIN=""
 if [ -n "${MACOS_SIGNING_P12:-}" ] && [ -n "${MACOS_SIGNING_PASSWORD:-}" ]; then
     # The keychain stays outside the staging folder, which becomes the DMG.
-    SIGN_DIR=$(mktemp -d /private/tmp/apricot-sign.XXXXXX)
     SIGN_KEYCHAIN="$SIGN_DIR/signing.keychain-db"
-    echo "Signing with the project certificate"
     KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
     # codesign finds the identity only in a keychain on the search list; the
     # previous list comes back when the script ends.
@@ -251,31 +267,70 @@ if [ -n "${MACOS_SIGNING_P12:-}" ] && [ -n "${MACOS_SIGNING_PASSWORD:-}" ]; then
     security set-key-partition-list -S apple-tool:,apple: -s \
         -k "$KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN" >/dev/null || {
         echo "Could not allow codesign to use the signing key" >&2; exit 1; }
-    # By its SHA-1: codesign finds a self-signed identity by name only when
-    # the certificate is trusted, which it is not on the build machines.
-    SIGN_IDENTITY=$(security find-certificate -c "ApricotPlayer Code Signing" -Z \
-        "$SIGN_KEYCHAIN" | awk '/SHA-1 hash/ { print $NF }')
-    [ -n "$SIGN_IDENTITY" ] || { echo "The signing certificate was not imported" >&2; exit 1; }
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning "$SIGN_KEYCHAIN" |
+        awk '/Developer ID Application/ { print $2; exit }')
+    [ -n "$SIGN_IDENTITY" ] || { echo "No valid Developer ID certificate was imported" >&2; exit 1; }
 fi
-sign() {
-    if [ -n "$SIGN_KEYCHAIN" ]; then
-        codesign --force --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_IDENTITY" "$1"
-    else
-        codesign --force --sign - "$1"
-    fi
-}
-find "$MACOS" -type f \( -name "*.dylib" -o -perm -u+x \) ! -path "$MACOS/$EXECUTABLE" |
-    while read -r code; do
-        sign "$code" 2>/dev/null || echo "Warning: could not sign $code" >&2
-    done
-sign "$APP"
+
+# Programs and libraries, by their Mach-O or universal binary header.
+find "$APP/Contents" -type f ! -path "$MACOS/$EXECUTABLE" | while read -r file; do
+    case "$(head -c 4 "$file" | xxd -p)" in
+        cffaedfe|cafebabe|cafebabf) printf '%s\0' "$file" ;;
+    esac
+done > "$SIGN_DIR/code"
+if [ -n "$SIGN_IDENTITY" ]; then
+    echo "Signing with Developer ID"
+    export SIGN_IDENTITY SIGN_KEYCHAIN
+    export HELPER_ENTITLEMENTS="$RUST_ROOT/packaging/macos/Helper.entitlements"
+    xargs -0 -P 8 -n 1 "$RUST_ROOT/scripts/sign_macos_code.sh" < "$SIGN_DIR/code"
+    codesign --force --options runtime --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
+        --entitlements "$RUST_ROOT/packaging/macos/ApricotPlayer.entitlements" \
+        --sign "$SIGN_IDENTITY" "$APP"
+else
+    # Homebrew's libraries lose their signature when their paths change.
+    find "$MACOS" -type f \( -name "*.dylib" -o -perm -u+x \) ! -path "$MACOS/$EXECUTABLE" \
+        -exec codesign --force --sign - {} + 2>/dev/null
+    codesign --force --sign - "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 codesign -d -r- "$APP" 2>&1 | grep designated
 
 # The packaged application must start its smoke check and find its tools.
 "$MACOS/$EXECUTABLE" --qualification-smoke
 "$MACOS/$EXECUTABLE" --qualification-ytdlp
+"$MACOS/$EXECUTABLE" --qualification-playback
 "$MACOS/ffmpeg/ffmpeg" -hide_banner -version >/dev/null
+"$MACOS/node/node" -e 'process.exit(0)'
+
+# Apple checks the file and the ticket is attached to it, so the first launch
+# is not blocked, also without a connection.
+notarize() { # file to send, file that gets the ticket
+    if [ -n "${MACOS_NOTARY_PROFILE:-}" ]; then
+        set -- "$1" "$2" --keychain-profile "$MACOS_NOTARY_PROFILE"
+    else
+        (umask 077; printf '%s\n' "$MACOS_NOTARY_KEY" > "$SIGN_DIR/notary.p8")
+        set -- "$1" "$2" --key "$SIGN_DIR/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" \
+            --issuer "$MACOS_NOTARY_ISSUER"
+    fi
+    sent=$1; ticket=$2; shift 2
+    xcrun notarytool submit "$sent" "$@" --wait --timeout 30m --output-format json \
+        > "$SIGN_DIR/notary.json" || true
+    cat "$SIGN_DIR/notary.json"
+    if ! grep -q '"status" *: *"Accepted"' "$SIGN_DIR/notary.json"; then
+        id=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' "$SIGN_DIR/notary.json" | head -1)
+        [ -z "$id" ] || xcrun notarytool log "$id" "$@" >&2 || true
+        echo "Apple did not notarize $(basename "$sent")" >&2
+        exit 1
+    fi
+    xcrun stapler staple "$ticket"
+}
+if [ -n "$SIGN_IDENTITY" ] && [ "$NOTARIZED" = true ]; then
+    ditto -c -k --keepParent "$APP" "$SIGN_DIR/$ASSET.zip"
+    notarize "$SIGN_DIR/$ASSET.zip" "$APP"
+    rm -f "$SIGN_DIR/$ASSET.zip"
+    codesign --verify --deep --strict "$APP"
+    spctl --assess --type execute --verbose=2 "$APP"
+fi
 
 ditto -c -k --keepParent "$APP" "$OUTPUT/$ASSET.zip"
 unzip -l "$OUTPUT/$ASSET.zip" | grep "Contents/MacOS/components/" >/dev/null || {
@@ -284,6 +339,15 @@ ln -s /Applications "$STAGING/Applications"
 hdiutil create -quiet -volname "$PRODUCT" -srcfolder "$STAGING" -ov -format UDZO \
     "$OUTPUT/$DMG_ASSET.dmg"
 rm "$STAGING/Applications"
+if [ -n "$SIGN_IDENTITY" ]; then
+    codesign --force --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
+        --sign "$SIGN_IDENTITY" "$OUTPUT/$DMG_ASSET.dmg"
+    if [ "$NOTARIZED" = true ]; then
+        notarize "$OUTPUT/$DMG_ASSET.dmg" "$OUTPUT/$DMG_ASSET.dmg"
+        spctl --assess --type open --context context:primary-signature --verbose=2 \
+            "$OUTPUT/$DMG_ASSET.dmg"
+    fi
+fi
 mv "$APP" "$OUTPUT/"
 rmdir "$STAGING"
 (cd "$OUTPUT" && shasum -a 256 "$DMG_ASSET.dmg" "$ASSET.zip" > SHA256SUMS.txt)

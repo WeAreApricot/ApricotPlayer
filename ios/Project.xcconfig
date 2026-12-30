@@ -11,7 +11,7 @@ ENABLE_TESTABILITY[config=Debug] = YES
 DEBUG_INFORMATION_FORMAT[config=Release] = dwarf-with-dsym
 SWIFT_COMPILATION_MODE[config=Release] = wholemodule
 CODE_SIGN_STYLE = Automatic
-CURRENT_PROJECT_VERSION = 6
+CURRENT_PROJECT_VERSION = 7
 MARKETING_VERSION = 2.3.0
 APRICOT_ID = org.weareapricot.ApricotPlayer
 // The Google OAuth client for iOS, ending in .apps.googleusercontent.com. Set

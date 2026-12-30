@@ -46,11 +46,14 @@ površine, kjer mora macOS implementacija ohraniti isto uporabniško dejanje.
 Koda ostane v enem skupnem codebaseu s platformnimi adapterji. Vsak nov feature
 mora biti implementiran in preverjen na obeh platformah v istem razvojnem ciklu.
 
-## D-009: macOS paket še ni notariziran
+## D-009: macOS paket je podpisan z Developer ID in notariziran
 
-Dokler ni Apple Developer računa, je macOS paket nenotariziran. Release notes
-morajo to jasno povedati in opisati opozorilo Gatekeeperja ter enkratno odobritev
-v System Settings. Lastna kriptografska preverjanja updaterja ostanejo obvezna.
+Od različice 2.3.0 je vsak objavljeni macOS paket podpisan z Developer ID, teče
+v zaščitenem načinu (hardened runtime) in je notariziran. `build_macos_app.sh`
+objavne identitete brez tega ne zgradi. Dovoljenje
+`allow-unsigned-executable-memory` potrebuje LuaJIT v libmpv; brez njega macOS
+program konča ob prvem predvajanju. Lastna preverjanja updaterja ostanejo
+obvezna.
 
 ## D-010: ApricotPlayer je od 2.0 napisan v Rustu
 
