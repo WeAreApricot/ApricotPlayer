@@ -4,7 +4,7 @@ import SwiftUI
 extension Player {
     func enqueue(_ track: Track, next: Bool) {
         let wasEmpty = current == nil
-        queue.add(track, next: next)
+        queue.add(library.latest([track])[0], next: next)
         if wasEmpty { prepareIdle() }
         updateNowPlaying()
         announce(next ? String(localized: "Dodano kot naslednje") : String(localized: "Dodano v vrsto"))

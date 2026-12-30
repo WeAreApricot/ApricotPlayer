@@ -18,6 +18,11 @@ struct TranscriptStoreTests {
 
         #expect(try await store.load(trackID: "a/b?č", localFile: nil)?.map(\.text) == ["Pravi"])
         #expect(try await store.load(trackID: "drug", localFile: nil) == nil)
+        let a = Track(title: "Enako", url: good, id: "a/b?č")
+        let b = Track(title: "Enako", url: bad, id: "drug")
+        let hits = try await store.search("PRAVI", tracks: [b, a, a])
+        #expect(hits.map(\.track.id) == [a.id])
+        #expect(hits.first?.cue.start == 1)
         // A subtitle file beside the audio is used when nothing was imported.
         #expect(try await store.load(trackID: "drug", localFile: folder.appending(path: "good.mp3"))?.count == 1)
     }

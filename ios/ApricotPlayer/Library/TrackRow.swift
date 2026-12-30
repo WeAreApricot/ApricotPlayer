@@ -10,6 +10,7 @@ struct TrackRow: View {
     @Environment(Downloads.self) private var downloads
     @State private var adding = false
     @State private var tools = false
+    @State private var details = false
     @AccessibilityFocusState(for: .voiceOver) private var focused: Bool
     private var favorite: Bool { library.favorites.contains { $0.id == track.id } }
     private var later: Bool { library.later.contains { $0.id == track.id } }
@@ -56,7 +57,10 @@ struct TrackRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityFocused($focused)
-            .onChange(of: focused) { _, value in voiceOverFocusChanged?(value) }
+            .onChange(of: focused) { _, value in
+                // The row owns its sheets and must stay mounted until dismissal.
+                if value || !(adding || tools || details) { voiceOverFocusChanged?(value) }
+            }
             .accessibilityActions { actions }
             .accessibilityHint("Predvaja posnetek")
             Menu { actions } label: {
@@ -69,6 +73,7 @@ struct TrackRow: View {
         }
         .contextMenu { actions }
         .sheet(isPresented: $adding, onDismiss: { focused = true }) { AddToPlaylistView(track: track) }
+        .sheet(isPresented: $details, onDismiss: { focused = true }) { LocalFileView(track: track) }
         .sheet(isPresented: $tools, onDismiss: { focused = true }) {
             NavigationStack {
                 TrackToolsView(track: track)
@@ -85,6 +90,9 @@ struct TrackRow: View {
         Button("Dodaj na seznam", systemImage: "text.badge.plus") { adding = true }
         if (try? DownloadPolicy.medium(for: track)) != nil, downloads.localURL(for: track) == nil {
             Button("Prenesi", systemImage: "arrow.down.circle") { downloads.start(track) }
+        }
+        if track.kind == .file {
+            Button("Preimenuj ali deli datoteko", systemImage: "doc") { details = true }
         }
         if !track.isLive {
             Button("Orodja in prepis", systemImage: "waveform") { tools = true }

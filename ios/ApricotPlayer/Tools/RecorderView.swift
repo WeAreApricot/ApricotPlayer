@@ -40,7 +40,7 @@ struct RecorderView: View {
                     Button("Odpri nastavitve", systemImage: "gear", action: openSettings)
                 }
             }
-            if let track = recorder.lastTrack {
+            if let track = recorder.lastTrack.flatMap({ library.latest([$0]).first }) {
                 Section("Shranjeni posnetek") {
                     TrackRow(track: track)
                 }

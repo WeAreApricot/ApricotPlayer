@@ -4,6 +4,7 @@ import SwiftUI
 struct ExportStatusSection: View {
     private enum FocusTarget: Hashable { case status, cancel }
 
+    @Environment(Library.self) private var library
     @State private var center = ExportCenter.shared
     @AccessibilityFocusState private var focus: FocusTarget?
 
@@ -40,7 +41,7 @@ struct ExportStatusSection: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                ForEach(center.results) { track in
+                ForEach(library.latest(center.results)) { track in
                     TrackRow(track: track)
                 }
             }

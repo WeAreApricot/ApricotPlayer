@@ -21,7 +21,7 @@ trap 'rm -f "$devices"' EXIT
 xcrun devicectl list devices --json-output "$devices" >/dev/null
 phone=$(/usr/bin/python3 - "$devices" <<'PY'
 import sys,json
-phones=[x for x in json.load(open(sys.argv[1]))["result"]["devices"] if x.get("hardwareProperties",{}).get("reality")=="physical" and x.get("hardwareProperties",{}).get("deviceType")=="iPhone" and x.get("connectionProperties",{}).get("tunnelState") in ("connected","available")]
+phones=[x for x in json.load(open(sys.argv[1]))["result"]["devices"] if x.get("hardwareProperties",{}).get("reality")=="physical" and x.get("hardwareProperties",{}).get("deviceType")=="iPhone" and x.get("connectionProperties",{}).get("pairingState")=="paired" and x.get("connectionProperties",{}).get("transportType") in ("wired","localNetwork")]
 if len(phones)!=1:
     sys.exit("Poveži en iPhone, ga odkleni in potrdi zaupanje računalniku. V Xcodu preveri povezavo v Devices and Simulators.")
 print(phones[0]["hardwareProperties"]["udid"])

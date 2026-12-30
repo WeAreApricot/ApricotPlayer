@@ -31,6 +31,16 @@ struct PlaybackQueue: Equatable, Codable, Sendable {
         return wrapping ? entries.last?.id : nil
     }
 
+    mutating func renameLocal(_ track: Track, title: String) {
+        guard track.kind == .file, !title.isEmpty else { return }
+        for index in entries.indices where entries[index].track.id == track.id && entries[index].track.kind == .file {
+            let entry = entries[index]
+            var copy = entry.track
+            copy.title = title
+            entries[index] = QueueEntry(id: entry.id, track: copy, isManual: entry.isManual)
+        }
+    }
+
     mutating func select(_ id: UUID) {
         guard index(of: id) != nil else { return }
         currentID = id

@@ -17,7 +17,7 @@ struct SmartListView: View {
     }
 
     var body: some View {
-        let all = tracks ?? []
+        let all = library.latest(tracks ?? [])
         let rows = all.enumerated().filter { query.isEmpty || $0.element.matches(query) }
         List {
             if tracks != nil, all.isEmpty {
@@ -80,7 +80,7 @@ struct SmartListView: View {
 
     private func keep() {
         do {
-            let playlist = try library.playlists.create(named: library.playlists.freeName(list.name), tracks: tracks ?? [])
+            let playlist = try library.playlists.create(named: library.playlists.freeName(list.name), tracks: library.latest(tracks ?? []))
             library.announce("Ustvarjen seznam \(playlist.name)")
         } catch {
             library.message = error.localizedDescription

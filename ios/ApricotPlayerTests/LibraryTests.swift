@@ -39,6 +39,30 @@ struct LibraryTests {
         #expect(reopened.playlists.first?.tracks == [a, b, a])
     }
 
+    @MainActor @Test func renameKeepsQueueIdentityAndBookmarkName() throws {
+        let file = URL.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let library = Library(file: file)
+        let track = Track(title: "Prvi", url: file, kind: .file, id: "local:test")
+        library.add(track)
+        library.bookmarks = [Bookmark(track: track, seconds: 31, name: "Uvod")]
+        library.playlists = [Playlist(name: "Vrsta", tracks: [track, track])]
+        var queue = PlaybackQueue()
+        queue.replace(with: [track], startingAt: 0)
+        queue.add(track, next: true)
+        let ids = queue.entries.map(\.id)
+        library.renameLocal(track, title: "Drugi")
+        queue.renameLocal(track, title: "Drugi")
+        let reopened = Library(file: file)
+        #expect(reopened.bookmarks.first?.name == "Uvod")
+        #expect(reopened.bookmarks.first?.track.title == "Drugi")
+        #expect(reopened.playlists.first?.tracks.map(\.title) == ["Drugi", "Drugi"])
+        #expect(library.latest([track]).map(\.title) == ["Drugi"])
+        #expect(queue.entries.map(\.id) == ids)
+        #expect(queue.currentEntry?.track.title == "Drugi")
+        #expect(queue.entries.last?.isManual == true)
+    }
+
     @MainActor @Test func invalidSnapshotIsNotOverwritten() throws {
         let file = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
