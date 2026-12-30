@@ -16,7 +16,7 @@ struct VaultListenSection: View {
                     model.requestSignIn { if title.category == .movies { player.play(film) } }
                 }
             } else if title.category == .movies {
-                TrackRow(track: film)
+                TrackRow(track: film, playbackButton: true)
             } else {
                 episodes
             }
@@ -36,6 +36,9 @@ struct VaultListenSection: View {
 
     @ViewBuilder private var episodes: some View {
         switch model.episodes[title.id] {
+        case .single:
+            TrackRow(track: film, playbackButton: true)
+                .accessibilityFocused($focusesResult)
         case .loading:
             ProgressView("Nalaganje epizod")
         case .ready(let package):

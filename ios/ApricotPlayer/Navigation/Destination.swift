@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Destination: String, CaseIterable, Identifiable, Codable {
-    case files, folders, favorites, later, playlists, smart, bookmarks, history, podcasts, radio, television, audioVault, queue, tools, sync, settings, unfinished, notices, newEpisodes
+    case files, folders, favorites, later, playlists, smart, bookmarks, history, podcasts, radio, television, audioVault, queue, tools, sync, settings, unfinished, notices, newEpisodes, youtube, spotify, soundCloud, remote
     var id: String { rawValue }
     var name: LocalizedStringResource {
         switch self {
@@ -17,6 +17,10 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .radio: "Radio"
         case .television: "IPTV"
         case .audioVault: "AudioVault"
+        case .youtube: "YouTube"
+        case .spotify: "Spotify"
+        case .soundCloud: "SoundCloud"
+        case .remote: "Daljinski upravljalnik"
         case .queue: "Čakalna vrsta"
         case .tools: "Orodja"
         case .sync: "Sinhronizacija"
@@ -41,6 +45,10 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .radio: "radio"
         case .television: "tv"
         case .audioVault: "audiodescription"
+        case .youtube: "play.rectangle"
+        case .spotify: "music.note"
+        case .soundCloud: "waveform"
+        case .remote: "appletvremote.gen4"
         case .queue: "list.bullet"
         case .tools: "waveform.badge.mic"
         case .sync: "arrow.triangle.2.circlepath"
@@ -59,6 +67,10 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .radio: RadioView()
         case .television: IPTVView()
         case .audioVault: AudioVaultView()
+        case .youtube: ServiceView(service: .youtube)
+        case .spotify: ServiceView(service: .spotify)
+        case .soundCloud: ServiceView(service: .soundCloud)
+        case .remote: DesktopRemoteView()
         case .queue: QueueView()
         case .tools: ToolsView()
         case .sync: SyncView()

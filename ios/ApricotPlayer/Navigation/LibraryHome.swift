@@ -17,8 +17,8 @@ struct LibraryHome: View {
                     Section("Shranjeno") {
                         entries([.files, .favorites, .later, .bookmarks, .playlists, .smart, .unfinished, .history])
                     }
-                    Section("Viri") { entries([.podcasts, .radio, .television, .audioVault]) }
-                    Section { entries([.notices, .queue, .tools, .sync]) }
+                    Section("Viri") { entries([.podcasts, .radio, .television, .audioVault, .youtube, .spotify, .soundCloud]) }
+                    Section { entries([.notices, .queue, .tools, .sync, .remote]) }
                 }
                 .navigationTitle("Knjižnica")
                 .toolbar {

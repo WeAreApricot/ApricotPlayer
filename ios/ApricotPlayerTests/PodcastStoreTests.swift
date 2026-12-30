@@ -45,6 +45,21 @@ final class PodcastStoreTests {
         #expect(restarted.feeds.first?.episodes.contains(where: \.isNew) == false)
     }
 
+    @Test func togglingSubscriptionRestoresPlayedEpisodesAndSettings() async throws {
+        await service.set(url, .success(document([1, 2])))
+        let store = makeStore()
+        let feed = try await store.subscribe(to: "example.com/feed", category: "Novice")
+        store.setPlayed(true, episodeID: feed.episodes[0].id, feedID: feed.id)
+        let previous = try #require(store.feed(feed.id))
+        store.unsubscribe(feed.id)
+        #expect(store.feed(feed.id) == nil)
+        try store.resubscribe(previous)
+        await store.flush()
+        let restarted = makeStore()
+        await restarted.load()
+        #expect(restarted.feeds == [previous])
+    }
+
     @Test func refreshFindsOnlyLaterEpisodesAndKeepsState() async throws {
         await service.set(url, .success(document([5, 4])))
         let store = makeStore()

@@ -84,6 +84,20 @@ struct VaultListeningTests {
         #expect(transport.requests(to: "/download/101") <= count + 1)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func standaloneEpisodeInShowsPlaysWithoutUnpacking() async throws {
+        defer { fixture.close() }
+        let show = VaultSample.show
+        transport.reply("GET", "/download/7", .init(type: "audio/mpeg", name: "episode.mp3", body: silentMP3(minutes: 2)))
+        await model.prepare()
+        await model.showEpisodes(of: show)
+        #expect(model.episodes[show.id] == .single)
+        await model.showEpisodes(of: show)
+        #expect(transport.requests(to: "/download/7") == 1)
+        fixture.player.play(VaultPart(number: show.id).track(name: show.name, title: show))
+        try await fixture.wait("episode") { fixture.player.elapsed > 0.2 }
+    }
+
     @Test func opensEpisodesAfterPasswordIsCorrected() async throws {
         defer { fixture.close() }
         transport.reply("POST", "/login", .init(url: "https://direct.audiovault.net/login"))

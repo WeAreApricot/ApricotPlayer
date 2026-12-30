@@ -3,6 +3,9 @@ import SwiftUI
 struct PodcastEpisodeView: View {
     @Environment(Library.self) private var library
     @Environment(\.locale) private var locale
+    @Environment(Player.self) private var player
+    @State private var opened = false
+    var autoplay = true
     let context: PodcastEpisodeContext
     let store: PodcastStore
 
@@ -15,7 +18,7 @@ struct PodcastEpisodeView: View {
                     Text(context.feedTitle).foregroundStyle(.secondary)
                 }
                 if let track = context.track {
-                    TrackRow(track: track)
+                    TrackRow(track: track, playbackButton: true)
                 } else {
                     Label("Ta objava nima zvočnega posnetka.", systemImage: "speaker.slash")
                 }
@@ -48,6 +51,11 @@ struct PodcastEpisodeView: View {
         }
         .navigationTitle("Epizoda")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !opened else { return }
+            opened = true
+            if autoplay, let track = context.track { player.play(track) }
+        }
         .task {
             store.clearNew(context.id)
             NoticeCenter.shared.markRead(episodeID: context.id)

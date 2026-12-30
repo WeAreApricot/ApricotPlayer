@@ -236,6 +236,9 @@ actor VaultClient {
         return opening
     }
 
+    /// The Shows catalog also contains standalone episodes delivered as audio.
+    struct SingleRecording: Error {}
+
     /// Reads only the list of files at the end of a season package.
     func package(_ number: VaultTitle.ID, meter: VaultMeter = { _ in }) async throws -> VaultPackage {
         let tail = try await part(number, .last(VaultLimits.packageTail), meter: meter)
@@ -266,6 +269,11 @@ actor VaultClient {
         _ number: VaultTitle.ID, _ range: VaultByteRange, meter: VaultMeter
     ) async throws -> (start: Int64, total: Int64, version: String?, data: Data) {
         let opening = try await open(number, range, isShort: true, meter: meter)
+        if case .last = range,
+           let format = VaultAudioFormat.fileExtension(name: opening.suggestedName, contentType: opening.contentType) {
+            guard VaultAudioFormat.isPlayable(format) else { throw VaultError.unsupportedAudio }
+            throw SingleRecording()
+        }
         // Without support for ranges the whole package would arrive.
         guard opening.acceptsRanges, let total = opening.total else { throw VaultError.cannotStream }
         var data = Data()

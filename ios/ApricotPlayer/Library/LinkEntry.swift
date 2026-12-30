@@ -27,9 +27,13 @@ struct LinkEntry: View {
                         .accessibilityFocused($errorFocused)
                         .onAppear { errorFocused = true }
                 }
-                Button("Predvajaj", systemImage: "play.fill") { submit(play: true) }
-                Button("Shrani za pozneje", systemImage: "clock") { submit(play: false) }
-                    .accessibilityIdentifier("link.save")
+                if let url = OnlineService.link(address), let service = OnlineService.of(url) {
+                    ServiceLink(service: service, url: url)
+                } else {
+                    Button("Predvajaj", systemImage: "play.fill") { submit(play: true) }
+                    Button("Shrani za pozneje", systemImage: "clock") { submit(play: false) }
+                        .accessibilityIdentifier("link.save")
+                }
             }
             .navigationTitle("Odpri povezavo")
             .navigationBarTitleDisplayMode(.inline)

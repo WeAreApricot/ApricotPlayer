@@ -9,6 +9,8 @@ final class PodcastStore {
     })
 
     private(set) var library = PodcastLibrary()
+    /// A snapshot from an open page must not survive an erase or restore.
+    private(set) var libraryGeneration = UUID()
     private(set) var isLoaded = false
     private(set) var refreshing: Set<String> = []
     private(set) var storageMessage: String?
@@ -170,6 +172,15 @@ final class PodcastStore {
         library.feeds.append(feed)
         sortAndSave()
         return feed
+    }
+
+    /// Reverses an unsubscribe while its page stays open without fetching the feed or losing played flags.
+    func resubscribe(_ previous: PodcastFeed) throws {
+        try requireWritable()
+        guard previous.hasLogin != true else { throw PodcastError.loginNotSaved }
+        guard feed(previous.id) == nil else { return }
+        library.feeds.append(previous)
+        sortAndSave()
     }
 
     func unsubscribe(_ id: String) {
@@ -481,6 +492,7 @@ final class PodcastStore {
         var value = value
         let former = library.loginFeeds.subtracting(value.feeds.filter { $0.hasLogin == true }.map(\.id))
         if !former.isEmpty { value.formerLoginFeeds = former.union(value.formerLoginFeeds ?? []) }
+        libraryGeneration = UUID()
         library = value
         sortAndSave()
         await flush()

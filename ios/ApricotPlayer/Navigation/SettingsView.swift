@@ -1,34 +1,43 @@
 import SwiftUI
 
-/// Settings by what the listener wants to change. Single choices are here; the rest is one level deeper.
 struct SettingsView: View {
+    var body: some View {
+        ReturningList(rowIDs: SettingsCategory.allCases.map(\.rawValue)) { (navigator: ListNavigator<SettingsCategory>) in
+            ForEach(SettingsCategory.allCases, id: \.self) { category in
+                OpenRow(title: String(localized: category.title), symbol: category.symbol) {
+                    navigator.open(category, from: category.rawValue)
+                }
+                .frame(minHeight: 44)
+                .accessibilityFocused(navigator.focus, equals: category.rawValue)
+                .accessibilityIdentifier("category." + category.rawValue)
+                .id(category.rawValue)
+            }
+        } screen: { category in
+            CategorySettings(category: category)
+        }
+        .navigationTitle("Nastavitve")
+    }
+}
+
+private struct CategorySettings: View {
+    let category: SettingsCategory
     @Environment(Library.self) private var library
     @AppStorage(Announcer.shortKey) private var usesShortAnnouncements = false
     @State private var isClearing = false
 
-    private static let groups: [(title: LocalizedStringResource, pages: [SettingsPage])] = [
-        ("Predvajanje", [.playback, .sound, .music]),
-        ("Podkasti in prenosi", [.podcasts, .notices]),
-        ("Začetni zaslon in iPhone", [.shortcuts, .siri]),
-    ]
-
     var body: some View {
-        ReturningList(rowIDs: rowIDs) { (navigator: ListNavigator<SettingsPage>) in
-            ForEach(Self.groups, id: \.pages) { group in
-                Section { rows(group.pages, navigator) } header: { Text(group.title) }
+        ReturningList(rowIDs: category.pages.map(\.rawValue)) { (navigator: ListNavigator<SettingsPage>) in
+            if category == .about {
+                about(navigator)
+            } else {
+                rows(category.pages, navigator)
+                if category == .general { announcements }
+                if category == .data { privacy }
             }
-            announcements
-            privacy
-            Section("Podatki") { rows([.sync, .backup, .storage, .erase], navigator) }
-            about(navigator)
         } screen: { page in
             page.screen
         }
-        .navigationTitle("Nastavitve")
-    }
-
-    private var rowIDs: [String] {
-        (Self.groups.flatMap(\.pages) + [.sync, .backup, .storage, .erase, .diagnostics, .licenses]).map(\.rawValue)
+        .navigationTitle(Text(category.title))
     }
 
     private func rows(_ pages: [SettingsPage], _ navigator: ListNavigator<SettingsPage>) -> some View {

@@ -11,7 +11,7 @@ enum SettingsPage: String, Hashable {
         case .music: "Glasba in predogled"
         case .podcasts: "Podkasti in samodejni prenosi"
         case .notices: "Sistemska obvestila"
-        case .shortcuts: "Bližnjice na začetnem zaslonu"
+        case .shortcuts: "Uredi začetni zaslon"
         case .siri: "Siri, Bližnjice in pripomočki"
         case .sync: "Sinhronizacija"
         case .backup: "Varnostna kopija"

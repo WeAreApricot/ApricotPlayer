@@ -3,6 +3,13 @@ import Testing
 @testable import ApricotPlayer
 
 struct HomeContentTests {
+    @Test func savedOrderKeepsEverySectionOnceAfterAnUpdate() {
+        let sections = HomeSection.ordered("recent,shortcuts,removed,shortcuts,resume")
+        #expect(sections.prefix(3) == [.recent, .shortcuts, .resume])
+        #expect(sections.count == Set(sections).count)
+        #expect(Set(sections) == Set(HomeSection.allCases))
+    }
+
     private func track(_ id: String, title: String? = nil) -> Track {
         Track(title: title ?? id, url: URL(string: "https://example.com/\(id).mp3")!, id: id)
     }
