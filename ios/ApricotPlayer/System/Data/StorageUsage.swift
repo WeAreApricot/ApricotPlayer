@@ -12,7 +12,8 @@ struct StorageUsage: Sendable {
     static func measure() async -> StorageUsage {
         let documents = URL.documentsDirectory
         func size(_ name: String) -> Int64 { DownloadFiles.size(of: documents.appending(path: name)) }
-        let recordings = ["Posnetki", "Pretvorjeno", "Odlomki", "Obdelano"].reduce(Int64(0)) { $0 + size($1) }
+        let recordings = [ToolStorage.recordings, ToolStorage.converted, ToolStorage.clips, ToolStorage.processed]
+            .reduce(Int64(0)) { $0 + DownloadFiles.size(of: $1) }
         let vault = size("AudioVault")
         let support = URL.applicationSupportDirectory
         return StorageUsage(

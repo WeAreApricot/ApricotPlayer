@@ -1,6 +1,6 @@
 # ApricotPlayer za iPhone
 
-Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.0-beta.13. Vmesnik je trenutno v slovenščini. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
+Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.0-beta.13. Vmesnik je preveden v istih 27 jezikov kot na računalniku. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
 
 ## Prvi zagon
 
@@ -36,6 +36,12 @@ Prijava potrebuje odjemalca OAuth za iOS iz istega projekta Google kot namizna a
 Zapri namizno aplikacijo in za prvi preizkus uporabi kopijo podatkov. V Datotekah omogoči dostop do mape prek omrežja ali ponudnika datotek. V Knjižnici odpri Sinhronizacijo in izberi mapo. Preglej razlike in reši konflikte pred potrditvijo. Razveljavitev ohrani datoteke, ki jih je računalnik medtem spremenil.
 
 Izmenjujejo se priljubljene, seznam za pozneje, seznami predvajanja, zaznamki, položaji in zgodovina. Izmenjava ne kopira medijskih datotek. Pri kopiji mape se izvirna mapa na računalniku ne spremeni. Datoteke JSON v deljeni mapi so berljive, zato uporabi zasebno mapo. Možen je tudi enosmerni uvoz namizne kopije .apricot. Naročnine uvozi ali izvozi posebej v [Podkastih](../docs/ios/PODCASTS.md).
+
+## Prevodi
+
+Izvirna besedila v kodi so slovenska. Prevodi so v katalogih `Localizable.xcstrings` aplikacije, pripomočkov in razširitve za deljenje, izgovorjeni ukazi Siri v `AppShortcuts.xcstrings`, razlogi za dovoljenja pa v `InfoPlist.xcstrings`. V drugih jezikih aplikacija uporabi angleščino.
+
+Novo besedilo dodaj v vseh 27 jezikih. Število in samostalnik zapiši kot en ključ, na primer `"\(count) posnetkov"`, in vse oblike vpiši v katalog, ne v kodo. Kadar ima slovenska beseda dva pomena, uporabi različna ključa. Test `LocalizationTests` najde manjkajoče prevode in napačne spremenljivke. Testi tečejo v slovenščini, kot določa shema.
 
 ## Preverjanje
 

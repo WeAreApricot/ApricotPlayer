@@ -1,14 +1,7 @@
 import Foundation
 
 enum DownloadText {
-    static func files(_ count: Int) -> String {
-        switch count % 100 {
-        case 1: String(localized: "\(count) datoteka")
-        case 2: String(localized: "\(count) datoteki")
-        case 3, 4: String(localized: "\(count) datoteke")
-        default: String(localized: "\(count) datotek")
-        }
-    }
+    static func files(_ count: Int) -> String { ToolText.files(count) }
 
     static func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
 

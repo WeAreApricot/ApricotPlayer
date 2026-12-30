@@ -40,7 +40,7 @@ struct ConverterView: View {
                 Button("Pretvori", systemImage: "arrow.triangle.2.circlepath", action: convert)
                     .disabled(center.isRunning || (tracks.isEmpty && files.isEmpty && folder == nil))
             } footer: {
-                Text("Iz videa se izvozi zvok. Pretvorba mape vključi zvočne datoteke v vseh podmapah. Rezultati so v mapi Pretvorjeno in v knjižnici. Poglavja se pri pretvorbi ne ohranijo. iOS nima vgrajenega zapisovanja formata MP3.")
+                Text("Iz videa se izvozi zvok. Pretvorba mape vključi zvočne datoteke v vseh podmapah. Rezultati so v mapi \(ToolStorage.converted.lastPathComponent) in v knjižnici. Poglavja se pri pretvorbi ne ohranijo. iOS nima vgrajenega zapisovanja formata MP3.")
             }
             ExportStatusSection()
         }

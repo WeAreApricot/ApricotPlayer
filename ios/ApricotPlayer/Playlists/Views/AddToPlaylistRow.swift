@@ -22,6 +22,7 @@ struct AddToPlaylistRow: View {
     }
 
     private var detail: String {
-        PlaylistText.tracks(playlist.tracks.count) + (count > 0 ? ", posnetek je že na seznamu" : "")
+        let tracks = PlaylistText.tracks(playlist.tracks.count)
+        return count > 0 ? String(localized: "\(tracks), posnetek je že na seznamu") : tracks
     }
 }

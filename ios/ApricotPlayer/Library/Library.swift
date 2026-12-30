@@ -47,7 +47,7 @@ import SwiftUI
             listening = value.listening ?? ListeningDates()
         } catch {
             canWrite = false
-            message = "Knjižnice ni mogoče prebrati. Shranjevanje je ustavljeno, da se podatki ne prepišejo."
+            message = String(localized: "Knjižnice ni mogoče prebrati. Shranjevanje je ustavljeno, da se podatki ne prepišejo.")
         }
     }
 
@@ -62,7 +62,7 @@ import SwiftUI
     func flush() {
         guard canWrite else { return }
         do { try saveNow() }
-        catch { message = "Knjižnice ni mogoče shraniti. Preveri prostor na napravi." }
+        catch { message = String(localized: "Knjižnice ni mogoče shraniti. Preveri prostor na napravi.") }
     }
 
     /// Sync must stop before updating its baseline if this snapshot cannot be saved.

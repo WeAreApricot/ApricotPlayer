@@ -106,7 +106,7 @@ final class StreamRecorder {
     @discardableResult
     private func save(_ file: URL, station: String, library: Library) async -> Track? {
         let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .now
-        let date = created.formatted(Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "sl_SI")))
+        let date = created.formatted(date: .numeric, time: .shortened)
         guard let result = try? ToolStorage.moveIntoPlace(file, directory: recordings, title: "\(station), \(date)") else { return nil }
         let duration = try? await AudioExporter.duration(of: result)
         let track = ToolStorage.track(at: result, subtitle: String(localized: "Posnetek radia"), duration: duration)

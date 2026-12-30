@@ -3,12 +3,21 @@ import UniformTypeIdentifiers
 
 /// Places results in the app's Documents folder without overwriting existing files.
 enum ToolStorage {
-    static var recordings: URL { .documentsDirectory.appending(path: "Posnetki", directoryHint: .isDirectory) }
-    static var converted: URL { .documentsDirectory.appending(path: "Pretvorjeno", directoryHint: .isDirectory) }
-    static var clips: URL { .documentsDirectory.appending(path: "Odlomki", directoryHint: .isDirectory) }
-    static var processed: URL { .documentsDirectory.appending(path: "Obdelano", directoryHint: .isDirectory) }
+    static var recordings: URL { folder("recordings", String(localized: "folder.recordings", defaultValue: "Posnetki")) }
+    static var converted: URL { folder("converted", String(localized: "folder.converted", defaultValue: "Pretvorjeno")) }
+    static var clips: URL { folder("clips", String(localized: "folder.clips", defaultValue: "Odlomki")) }
+    static var processed: URL { folder("processed", String(localized: "folder.processed", defaultValue: "Obdelano")) }
     static var recordingDrafts: URL { .applicationSupportDirectory.appending(path: "RecordingDrafts", directoryHint: .isDirectory) }
     static var transcripts: URL { .applicationSupportDirectory.appending(path: "Transcripts", directoryHint: .isDirectory) }
+
+    /// The Files app shows these folders, so they are named in the user's language. The first name
+    /// stays, because the library finds its files by path even after the language changes.
+    private static func folder(_ id: String, _ name: String) -> URL {
+        let key = "folderName.\(id)"
+        let name = UserDefaults.standard.string(forKey: key) ?? name
+        UserDefaults.standard.set(name, forKey: key)
+        return .documentsDirectory.appending(path: name, directoryHint: .isDirectory)
+    }
 
     static func fileName(from title: String) -> String {
         let forbidden = CharacterSet(charactersIn: "/\\:").union(.controlCharacters).union(.newlines)

@@ -1,0 +1,340 @@
+{
+  "sourceLanguage" : "sl",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم ApricotPlayer الميكروفون لتسجيل الصوت عندما تطلب منه ذلك."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer používá mikrofon k nahrávání zvuku, když o to požádáte."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer verwendet das Mikrofon, um Ton aufzunehmen, wenn Sie es verlangen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το ApricotPlayer χρησιμοποιεί το μικρόφωνο για να εγγράφει ήχο όταν του το ζητάτε."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer uses the microphone to record audio when you ask it to."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer usa el micrófono para grabar audio cuando tú lo pides."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer käyttää mikrofonia äänen tallentamiseen, kun pyydät sitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer utilise le micro pour enregistrer du son lorsque vous le demandez."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब आप कहते हैं, ApricotPlayer ऑडियो रिकॉर्ड करने के लिए माइक्रोफ़ोन इस्तेमाल करता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer koristi mikrofon za snimanje zvuka kad to zatražite."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az ApricotPlayer az Ön kérésére a mikrofon segítségével rögzít hangot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer menggunakan mikrofon untuk merekam audio saat Anda memintanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer usa il microfono per registrare audio quando glielo chiedi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer は、ユーザーの指示があったときに音声を録音するためにマイクを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer는 사용자가 요청할 때 오디오를 녹음하기 위해 마이크를 사용합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer gebruikt de microfoon om audio op te nemen wanneer je daarom vraagt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer używa mikrofonu do nagrywania dźwięku na twoje polecenie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ApricotPlayer usa o microfone para gravar áudio quando você pede."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer folosește microfonul ca să înregistreze sunet când îi ceri."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer использует микрофон для записи звука, когда вы об этом просите."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer používa mikrofón na nahrávanie zvuku, keď o to požiadate."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer potrebuje mikrofon za snemanje zvoka na tvojo zahtevo."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer користи микрофон за снимање звука када то затражите."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer använder mikrofonen för att spela in ljud när du ber om det."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer, siz istediğinizde ses kaydetmek için mikrofonu kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer використовує мікрофон для запису звуку, коли ви про це просите."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当您要求时，ApricotPlayer 会使用麦克风录制音频。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ينشئ ApricotPlayer نصًا مكتوبًا لمقطع على هذا الـ iPhone عندما تطلب منه ذلك."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer vytvoří v tomto iPhonu přepis skladby, když o to požádáte."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer erstellt auf diesem iPhone ein Transkript eines Titels, wenn Sie es verlangen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το ApricotPlayer δημιουργεί απομαγνητοφώνηση ενός κομματιού σε αυτό το iPhone όταν του το ζητάτε."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer makes a transcript of a track on this iPhone when you ask it to."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer transcribe una pista en este iPhone cuando tú lo pides."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer litteroi kappaleen tässä iPhonessa, kun pyydät sitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer transcrit un titre sur cet iPhone lorsque vous le demandez."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब आप कहते हैं, ApricotPlayer इस iPhone पर ट्रैक की ट्रांस्क्रिप्ट बनाता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer izrađuje prijepis zapisa na ovom iPhoneu kad to zatražite."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az ApricotPlayer az Ön kérésére átiratot készít egy számról ezen az iPhone-on."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer membuat transkrip sebuah trek di iPhone ini saat Anda memintanya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer trascrive un brano su questo iPhone quando glielo chiedi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer は、ユーザーの指示があったときに、この iPhone 上でトラックの文字起こしを作成します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer는 사용자가 요청할 때 이 iPhone에서 트랙의 대본을 만듭니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer maakt op deze iPhone een transcript van een nummer wanneer je daarom vraagt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer na twoje polecenie tworzy transkrypcję utworu na tym iPhonie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ApricotPlayer cria a transcrição de uma faixa neste iPhone quando você pede."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer face transcrierea unei piese pe acest iPhone când îi ceri."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer создаёт расшифровку трека на этом iPhone, когда вы об этом просите."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer vytvorí v tomto iPhone prepis skladby, keď o to požiadate."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer na tvojo zahtevo naredi prepis posnetka na iPhonu."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer прави транскрипт записа на овом iPhone-у када то затражите."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer gör en transkription av en låt på den här iPhone när du ber om det."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer, siz istediğinizde bu iPhone’da bir parçanın dökümünü çıkarır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer створює транскрипцію треку на цьому iPhone, коли ви про це просите."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当您要求时，ApricotPlayer 会在此 iPhone 上为曲目生成转录文本。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

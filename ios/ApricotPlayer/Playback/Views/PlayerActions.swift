@@ -16,7 +16,7 @@ struct PlayerActions: View {
             }
             VolumeControl(percent: $player.preferences.volume)
             NavigationLink(value: PlayerRoute.queue) {
-                Label("Vrsta", systemImage: "list.bullet")
+                Label("Čakalna vrsta", systemImage: "list.bullet")
             }
             if !player.chapters.isEmpty {
                 NavigationLink(value: PlayerRoute.chapters) {

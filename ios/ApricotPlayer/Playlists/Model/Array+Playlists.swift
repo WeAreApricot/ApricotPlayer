@@ -18,7 +18,7 @@ extension [Playlist] {
     /// `name`, with a number when another playlist already has it.
     func freeName(_ name: String) -> String {
         let trimmed = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let base = trimmed.isEmpty ? "Seznam" : trimmed
+        let base = trimmed.isEmpty ? String(localized: "Seznam") : trimmed
         var candidate = base
         var number = 2
         while contains(where: { Self.isSame($0.name, candidate) }) {

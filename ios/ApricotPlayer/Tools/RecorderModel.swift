@@ -128,9 +128,7 @@ final class RecorderModel {
 
     /// Writes the finished M4A first and only then removes the draft.
     private func save(_ url: URL, library: Library) async {
-        let date = Self.date(of: url).formatted(
-            Date.FormatStyle(date: .numeric, time: .shortened, locale: Locale(identifier: "sl_SI"))
-        )
+        let date = Self.date(of: url).formatted(date: .numeric, time: .shortened)
         do {
             let result = try await AudioExporter.export(ExportRequest(
                 source: url,

@@ -46,7 +46,7 @@ struct DriveSecretStep: View {
                 if model.isWorking {
                     ProgressView("Pripravljam podatke")
                 } else {
-                    Button("Nadaljuj", action: go)
+                    Button("Naprej", action: go)
                         .disabled(needsSecret && secret.isEmpty)
                 }
             }
