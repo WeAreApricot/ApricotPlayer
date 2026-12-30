@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GlobalSearch: View {
+    @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
     private let podcasts = PodcastStore.shared
@@ -26,11 +27,42 @@ struct GlobalSearch: View {
                             }
                         }
                     }
+                    let lists = library.playlists.filter { $0.name.localizedStandardContains(query) }
+                    if !lists.isEmpty {
+                        Section("Seznami predvajanja") {
+                            ForEach(lists) { list in
+                                NavigationLink(list.name) { PlaylistView(playlist: list) }
+                            }
+                        }
+                    }
+                    let marks = library.bookmarks.filter { $0.name.localizedStandardContains(query) || $0.track.matches(query) }
+                    if !marks.isEmpty {
+                        Section("Zaznamki") {
+                            ForEach(marks) { mark in
+                                Button {
+                                    player.play(mark.track, at: mark.seconds)
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(mark.name)
+                                        if mark.name != mark.track.title { Text(mark.track.title).font(.subheadline) }
+                                        Text(PlaybackTime.clock(mark.seconds))
+                                            .accessibilityLabel(PlaybackTime.spoken(mark.seconds))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Section("Posnetki in epizode") {
                         let found = matches
-                        if found.isEmpty { ContentUnavailableView.search(text: query) }
+                        if found.isEmpty { Text("Ni zadetkov med posnetki.").foregroundStyle(.secondary) }
                         ForEach(Array(found.enumerated()), id: \.element.id) { index, track in
                             TrackRow(track: track, context: found, index: index)
+                        }
+                    }
+                    Section {
+                        NavigationLink("Išči po uvoženih prepisih") {
+                            TranscriptSearchView(query: query, tracks: transcriptSources)
                         }
                     }
                     Section("Na spletu") {
@@ -44,7 +76,13 @@ struct GlobalSearch: View {
             }
             .navigationTitle("Iskanje")
             .task { await podcasts.load() }
-            .searchable(text: $query, prompt: "Naslov ali avtor")
+            .searchable(text: $query, prompt: "Naslov, avtor, zaznamek ali prepis")
+        }
+    }
+
+    private var transcriptSources: [Track] {
+        library.allTracks + downloads.items + podcasts.feeds.flatMap { feed in
+            feed.episodes.compactMap { feed.track(for: $0) }
         }
     }
 

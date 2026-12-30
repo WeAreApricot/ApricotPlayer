@@ -176,6 +176,8 @@ struct PlaylistFileTests {
         #expect(result.tracks.count == 1)
         let export = try PlaylistExport(Playlist(name: "Mix", tracks: result.tracks), as: .json)
         #expect(!String(decoding: export.data, as: UTF8.self).contains("secret"))
+        let roundTrip = try PlaylistFileParser.parse(export.data, fileExtension: "json")
+        #expect(PlaylistImport.make(roundTrip, name: "Mix", resolver: resolver()).tracks.first?.kind == .radio)
     }
 
     @Test func jsonComesBackWithIdentitiesAndRepeats() throws {

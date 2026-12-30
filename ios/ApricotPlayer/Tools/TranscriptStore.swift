@@ -41,7 +41,7 @@ struct TranscriptStore: Sendable {
         }
     }
 
-    private func file(for trackID: String) -> URL {
+    func file(for trackID: String) -> URL {
         let name = SHA256.hash(data: Data(trackID.utf8)).map { byte in
             (byte < 16 ? "0" : "") + String(byte, radix: 16)
         }.joined()

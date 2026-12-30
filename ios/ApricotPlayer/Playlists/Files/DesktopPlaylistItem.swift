@@ -49,7 +49,7 @@ struct DesktopPlaylistItem: Codable {
         let kind: Track.Kind? = switch source {
         case "podcast": .episode
         case "audiovault": .audioVault
-        default: station == nil ? nil : .radio
+        default: station != nil || self.kind == "live_stream" ? .radio : nil
         }
         return PlaylistFileEntry(
             // An empty address is reported as an entry that cannot be added.
