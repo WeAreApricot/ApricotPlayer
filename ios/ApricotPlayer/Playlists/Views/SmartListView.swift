@@ -80,7 +80,7 @@ struct SmartListView: View {
 
     private func keep() {
         do {
-            let playlist = try library.playlists.create(named: library.playlists.freeName(list.name), tracks: tracks ?? [])
+            let playlist = try library.playlists.create(named: library.playlists.freeName(list.name), tracks: library.latest(tracks ?? []))
             library.announce("Ustvarjen seznam \(playlist.name)")
         } catch {
             library.message = error.localizedDescription

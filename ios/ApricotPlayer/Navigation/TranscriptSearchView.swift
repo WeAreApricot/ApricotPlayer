@@ -39,7 +39,8 @@ struct TranscriptSearchView: View {
         }
         .navigationTitle("Uvoženi prepisi")
         .task(id: query) {
-            guard let hits = try? await TranscriptStore().search(query, tracks: tracks(), limit: limit + 1),
+            // The task also runs again when the user returns to this tab.
+            guard searching, let hits = try? await TranscriptStore().search(query, tracks: tracks(), limit: limit + 1),
                   !Task.isCancelled else { return }
             results = hits
             searching = false
