@@ -1,6 +1,173 @@
 {
   "sourceLanguage" : "sl",
   "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم ApricotPlayer الشبكة المحلية للتحكم في التشغيل على Windows."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer používá místní síť k ovládání přehrávání ve Windows."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer verwendet das lokale Netzwerk, um die Wiedergabe unter Windows zu steuern."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το ApricotPlayer χρησιμοποιεί το τοπικό δίκτυο για τον έλεγχο της αναπαραγωγής στα Windows."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer uses the local network to control playback on Windows."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer usa la red local para controlar la reproducción en Windows."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer ohjaa toistoa Windowsissa lähiverkon kautta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer utilise le réseau local pour contrôler la lecture sous Windows."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer Windows पर प्लेबैक नियंत्रित करने के लिए स्थानीय नेटवर्क का उपयोग करता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer koristi lokalnu mrežu za upravljanje reprodukcijom u sustavu Windows."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az ApricotPlayer a helyi hálózaton keresztül vezérli a lejátszást Windows alatt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer menggunakan jaringan lokal untuk mengontrol pemutaran di Windows."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer usa la rete locale per controllare la riproduzione su Windows."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayerはローカルネットワークを使用してWindowsでの再生を操作します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer는 로컬 네트워크를 사용하여 Windows에서 재생을 제어합니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer gebruikt het lokale netwerk om het afspelen op Windows te bedienen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer używa sieci lokalnej do sterowania odtwarzaniem w systemie Windows."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O ApricotPlayer usa a rede local para controlar a reprodução no Windows."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer folosește rețeaua locală pentru a controla redarea în Windows."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer использует локальную сеть для управления воспроизведением в Windows."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer používa lokálnu sieť na ovládanie prehrávania vo Windowse."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer uporablja lokalno omrežje za upravljanje predvajanja v Windows."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer користи локалну мрежу за управљање репродукцијом у Windows-у."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer använder det lokala nätverket för att styra uppspelning i Windows."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer, Windows’ta oynatmayı denetlemek için yerel ağı kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer використовує локальну мережу для керування відтворенням у Windows."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ApricotPlayer 使用本地网络控制 Windows 上的播放。"
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

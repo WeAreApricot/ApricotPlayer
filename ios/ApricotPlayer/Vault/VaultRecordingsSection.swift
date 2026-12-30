@@ -11,7 +11,11 @@ struct VaultRecordingsSection: View {
     var body: some View {
         let tracks = model.tracks(of: saved)
         Section {
-            VaultTrackRows(tracks: tracks)
+            if tracks.count == 1, let track = tracks.first {
+                TrackRow(track: track, playbackButton: true)
+            } else {
+                VaultTrackRows(tracks: tracks)
+            }
         } header: {
             Text(tracks.count > 1 ? "Epizode" : "Posnetek")
         } footer: {

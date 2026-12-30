@@ -8,6 +8,10 @@ extension VaultModel {
     /// Opens the list with its screen. One that failed waits for the listener.
     func showEpisodes(of title: VaultTitle) async {
         if case .failed = episodes[title.id] { return }
+        if episodes[title.id] == .single || cache.recording(VaultPart(number: title.id)) != nil {
+            episodes[title.id] = .single
+            return
+        }
         guard opensEpisodesByItself || cache.package(title.id) != nil else { return }
         await loadEpisodes(of: title)
     }
@@ -34,6 +38,9 @@ extension VaultModel {
         do {
             let package = try await requestPackage(title.id)
             if known == nil { announce(String(localized: "Število naloženih epizod: \(package.entries.count)")) }
+        } catch is VaultClient.SingleRecording {
+            cache.forgetPackage(title.id)
+            episodes[title.id] = .single
         } catch {
             // The earlier list stays when a newer one does not come.
             guard known == nil else { return }

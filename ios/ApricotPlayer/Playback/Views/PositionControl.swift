@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Position slider with times. VoiceOver sees one adjustable element that moves by a chosen time, not by a share of the length.
 struct PositionControl: View {
+    var compact = false
     @Environment(Player.self) private var player
     @State private var draggedPosition = 0.0
     @State private var isDragging = false
@@ -12,14 +13,16 @@ struct PositionControl: View {
 
         VStack(spacing: 4) {
             Slider(value: $draggedPosition, in: 0...length, onEditingChanged: dragChanged)
-            HStack {
-                Text(PlaybackTime.clock(position))
-                Spacer()
-                Text("-\(PlaybackTime.clock(player.remaining(from: position)))")
+            if !compact {
+                HStack {
+                    Text(PlaybackTime.clock(position))
+                    Spacer()
+                    Text("-\(PlaybackTime.clock(player.remaining(from: position)))")
+                }
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
             }
-            .font(.footnote)
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
         }
         .disabled(!player.canSeek)
         .onChange(of: player.shownElapsed, initial: true, followPlayback)

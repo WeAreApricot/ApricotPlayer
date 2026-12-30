@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TrackRow: View {
     let track: Track
+    var playbackButton = false
     var context: [Track] = []
     var index: Int = 0
     var voiceOverFocusChanged: ((Bool) -> Void)?
@@ -46,17 +47,27 @@ struct TrackRow: View {
     var body: some View {
         HStack {
             Button {
-                if context.indices.contains(index), context[index].id == track.id {
+                if playbackButton, player.current?.id == track.id {
+                    player.toggle()
+                } else if context.indices.contains(index), context[index].id == track.id {
                     player.playAll(context, startingAt: index)
                 } else { player.play(track) }
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: symbol).frame(width: 26).foregroundStyle(.tint).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(track.title).font(.body).multilineTextAlignment(.leading)
-                        if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                Group {
+                    if playbackButton {
+                        let playing = player.current?.id == track.id && player.isPlaying
+                        Label(playing ? "Premor" : "Predvajaj", systemImage: playing ? "pause.fill" : "play.fill")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        HStack(spacing: 12) {
+                            Image(systemName: symbol).frame(width: 26).foregroundStyle(.tint).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(track.title).font(.body).multilineTextAlignment(.leading)
+                                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                            }
+                            Spacer(minLength: 0)
+                        }
                     }
-                    Spacer(minLength: 0)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -68,7 +79,7 @@ struct TrackRow: View {
                 if value || !(adding || showsMore) { voiceOverFocusChanged?(value) }
             }
             .accessibilityActions { actions }
-            .accessibilityHint("Predvaja posnetek")
+            .accessibilityHint(playbackButton ? Text("") : Text("Predvaja posnetek"))
             Menu { actions } label: {
                 Label("Več dejanj za \(track.title)", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)

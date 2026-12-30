@@ -15,7 +15,7 @@ struct NoticeTargetView: View {
                 if store.isLoaded { PodcastFeedView(feedID: id, store: store) } else { loading }
             case .episode(let id):
                 if let context = episode ?? store.context(of: id) {
-                    PodcastEpisodeView(context: context, store: store)
+                    PodcastEpisodeView(autoplay: false, context: context, store: store)
                 } else if store.isLoaded {
                     ContentUnavailableView(
                         "Epizode ni več", systemImage: "mic.slash",

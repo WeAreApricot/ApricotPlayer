@@ -11,17 +11,23 @@ struct PodcastFeedView: View {
     @State private var query = ""
     @State private var filter = PodcastEpisodeFilter.all
     @State private var kept = KeptRows<ShownKey>()
+    @State private var removedFeed: PodcastFeed?
     @State private var isEditing = false
     @State private var isConfirmingRemoval = false
     @AccessibilityFocusState private var focus: String?
 
     var body: some View {
-        let feed = store.feed(feedID)
+        let subscription = store.feed(feedID)
+        let feed = subscription ?? removedFeed
         let contexts = contexts(of: feed)
         List {
             if let feed {
                 PodcastFeedHeader(title: feed.title, author: feed.author, summary: feed.summary, category: feed.category)
-                if !feed.lastError.isEmpty {
+                Button(subscription == nil ? "Naroči se" : "Naročeno", systemImage: subscription == nil ? "plus" : "checkmark") {
+                    toggleSubscription(feed)
+                }
+                .accessibilityHint(subscription == nil ? Text("") : Text("Prenehaj spremljati"))
+                if subscription != nil, !feed.lastError.isEmpty {
                     PodcastErrorSection(message: feed.lastError, retry: refreshFromButton)
                 }
                 Section {
@@ -49,7 +55,7 @@ struct PodcastFeedView: View {
         .searchable(text: $query, prompt: "Išči med epizodami")
         .refreshable { await refresh() }
         .toolbar {
-            ToolbarItem { PodcastDisplayMenu(filter: $filter, order: order).disabled(feed == nil) }
+            ToolbarItem { PodcastDisplayMenu(filter: $filter, order: order).disabled(subscription == nil) }
             ToolbarItem {
                 Menu("Možnosti podkasta", systemImage: "ellipsis") {
                     Button("Osveži", systemImage: "arrow.clockwise", action: refreshFromButton)
@@ -64,7 +70,7 @@ struct PodcastFeedView: View {
                     }
                     Button("Prenehaj spremljati", systemImage: "trash", role: .destructive) { isConfirmingRemoval = true }
                 }
-                .disabled(feed == nil)
+                .disabled(subscription == nil)
             }
         }
         .modifier(PodcastNavigation(route: $route, focus: $focus, origin: origin, order: contexts.map(\.id), store: store))
@@ -98,7 +104,11 @@ struct PodcastFeedView: View {
         let episodes = filter.apply(to: feed.episodes, downloaded: downloaded, started: started, query: query,
                                     kept: kept.ids(for: ShownKey(filter: filter, query: query)))
         return feed.order.apply(to: episodes)
-            .map { PodcastEpisodeContext($0, feed: feed) }
+            .map {
+                var context = PodcastEpisodeContext($0, feed: feed)
+                context.isSubscribed = removedFeed == nil || store.feed(feedID) != nil
+                return context
+            }
     }
 
     private func open(_ context: PodcastEpisodeContext) {
@@ -120,6 +130,23 @@ struct PodcastFeedView: View {
         store.setAllPlayed(played, feedID: feedID, positions: library.positions)
         PodcastSpeech.announce(played ? String(localized: "Vse epizode so označene kot poslušane")
             : String(localized: "Vse epizode so označene kot neposlušane"))
+    }
+
+    private func toggleSubscription(_ feed: PodcastFeed) {
+        if store.feed(feed.id) == nil {
+            do {
+                try store.resubscribe(feed)
+                removedFeed = nil
+                PodcastSpeech.announce(String(localized: "Naročeno: \(feed.title)"))
+            } catch { library.message = error.localizedDescription }
+        } else if feed.hasLogin == true {
+            // Removing a saved login cannot be undone by this page.
+            isConfirmingRemoval = true
+        } else {
+            removedFeed = feed
+            store.unsubscribe(feed.id)
+            PodcastSpeech.announce(String(localized: "Naročnina odstranjena"))
+        }
     }
 
     private func unsubscribe() {

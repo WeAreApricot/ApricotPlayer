@@ -4,7 +4,7 @@ Izvedbeni načrt za prvo samostojno aplikacijo v SwiftUI. Izhodišče sta stabil
 
 **Prvi cilj je poslušanje na telefonu brez računalnika.** V Datotekah izberem zvočno knjigo, jo poslušam z zaklenjenim zaslonom, dodam zaznamek ter naslednji dan nadaljujem. Medtem lahko brskam po knjižnici. Ob zaprtju predvajalnika VoiceOver prebere isti gumb ali vrstico, s katere sem ga odprl. Za to pot ne potrebujem računa pri ponudniku vsebin, strežnika ali povezave v internet.
 
-[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. Spotify in YouTube sta izpuščena. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
+[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. Za YouTube je na voljo uradni vidni predvajalnik, Spotify pa se odpira v svoji aplikaciji ali na spletu. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
 
 ## Namestitev brez javne objave
 
@@ -79,11 +79,11 @@ Vsaka vrstica pove, kje funkcijo najdemo na telefonu. Oznaka koraka pomeni zače
 | P3 | `listening`, `search` | Poslušaj in Iskanje, najprej po lokalnih podatkih |
 | P4 | `drive_sync` | Nastavitve, Sinhronizacija in kopije |
 | P5 | `audiovault`, `iptv` | Knjižnica, če je vir omogočen |
-| Izpuščeno | `trending`, `my_youtube`, `subscriptions` | YouTube ostaja samo na namizju. |
+| Delno | `trending`, `my_youtube`, `subscriptions` | Knjižnica → YouTube. Povezave do naročnin in zgodovine, vdelani videi ter seznami. Brez lokalnega uvoza naročnin ali lestvic. |
 | P6 | `recording`, `file_converter`, `folder_converter` | Orodja v Knjižnici in dejanja datotek |
 | Vsi | `diagnostic_report`, `settings` | Nastavitve in pomoč |
 | iOS | `update_available`, `exit` | Distribucija upravlja posodobitve. Predvajalnik ima ukaz Ustavi, iOS upravlja življenjski cikel. |
-| Izpuščeno | `spotify` | Brez prijave, zavihka in predvajanja |
+| Delno | `spotify` | Iskanje, knjižnica in seznami se odprejo v Spotifyju. |
 
 ## Kako uporabimo obstoječi Rust
 

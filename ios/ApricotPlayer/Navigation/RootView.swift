@@ -1,10 +1,13 @@
 import SwiftUI
+import UserNotifications
 
 struct RootView: View {
     @Environment(Library.self) private var library
     @Environment(Player.self) private var player
     @Environment(ImportFlow.self) private var importer
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("offeredEpisodeNotifications") private var offeredNotifications = false
+    @State private var offersNotifications = false
     @State private var tab = AppTab.listen
     @State private var libraryPath: [Destination] = []
     @State private var presentingPlayer = false
@@ -51,7 +54,31 @@ struct RootView: View {
         .tint(Color("Accent"))
         .onChange(of: requests.target, initial: true, openRequest)
         .onChange(of: AppSession.current?.requestedSection, initial: true, openSection)
+        .alert("Sistemska obvestila", isPresented: $offersNotifications) {
+            Button("Vklopi obvestila") {
+                offeredNotifications = true
+                Task {
+                    do { try await podcasts.setNotificationsEnabled(true) }
+                    catch { library.message = error.localizedDescription }
+                }
+            }
+            Button("Pozneje", role: .cancel) { offeredNotifications = true }
+        } message: {
+            Text("Za obvestila o novih epizodah podkastov, na katere si naročen, dovoli obvestila. To lahko spremeniš v nastavitvah.")
+        }
         .task(preparePodcasts)
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !offeredNotifications else { return }
+            await podcasts.load()
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            guard !Task.isCancelled, !offeredNotifications, !offersNotifications else { return }
+            guard status == .notDetermined, !podcasts.library.notificationsEnabled else {
+                offeredNotifications = true
+                return
+            }
+            guard notice == nil, !presentingPlayer, !flow.link, !flow.picking, library.message == nil else { return }
+            offersNotifications = true
+        }
         .onChange(of: podcasts.library.pendingDownloads, runDownloads)
         .onChange(of: podcasts.isLoaded, initial: true, runDownloads)
         .onChange(of: player.current?.id) { _, id in

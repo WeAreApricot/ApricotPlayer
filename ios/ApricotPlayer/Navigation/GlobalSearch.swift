@@ -73,6 +73,11 @@ struct GlobalSearch: View {
             .accessibilityFocused(navigator.focus, equals: "transcripts")
             .id("transcripts")
             if !query.contains("://") {
+                ForEach([OnlineService.youtube, .spotify], id: \.self) { service in
+                    Link(destination: service.search(query)) {
+                        Label(service.name, systemImage: "arrow.up.right.square")
+                    }
+                }
                 Link(destination: URL(string: "https://soundcloud.com/search")!.appending(queryItems: [URLQueryItem(name: "q", value: query)])) {
                     Label("Odpri iskanje na SoundCloudu", systemImage: "arrow.up.right.square")
                 }

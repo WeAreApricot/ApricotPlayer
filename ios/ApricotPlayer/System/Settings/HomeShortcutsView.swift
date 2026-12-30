@@ -10,6 +10,7 @@ struct HomeShortcutsView: View {
     var body: some View {
         let items = items
         List {
+            HomeSectionOrder()
             Section {
                 ForEach(items) { entry in
                     Button(String(localized: entry.name), systemImage: "minus.circle") { remove(entry) }
@@ -39,7 +40,7 @@ struct HomeShortcutsView: View {
             }
         }
         .toolbar { EditButton() }
-        .navigationTitle("Bližnjice")
+        .navigationTitle("Uredi začetni zaslon")
     }
 
     private func add(_ entry: Destination) {

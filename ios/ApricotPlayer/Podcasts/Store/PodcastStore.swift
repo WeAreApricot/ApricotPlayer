@@ -172,6 +172,15 @@ final class PodcastStore {
         return feed
     }
 
+    /// Reverses an unsubscribe while its page stays open without fetching the feed or losing played flags.
+    func resubscribe(_ previous: PodcastFeed) throws {
+        try requireWritable()
+        guard previous.hasLogin != true else { throw PodcastError.loginNotSaved }
+        guard feed(previous.id) == nil else { return }
+        library.feeds.append(previous)
+        sortAndSave()
+    }
+
     func unsubscribe(_ id: String) {
         if feed(id)?.hasLogin == true {
             try? secrets.remove(PodcastLogin.secretKey(id))

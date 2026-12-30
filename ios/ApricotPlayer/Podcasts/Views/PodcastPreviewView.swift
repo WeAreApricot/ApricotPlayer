@@ -4,6 +4,7 @@ import SwiftUI
 struct PodcastPreviewView: View {
     let podcast: DirectoryPodcast
     let store: PodcastStore
+    @State private var removedFeed: PodcastFeed?
     @State private var document: PodcastFeedDocument?
     @State private var errorMessage: String?
     @State private var attempt = 0
@@ -19,8 +20,9 @@ struct PodcastPreviewView: View {
             PodcastFeedHeader(title: podcast.title, author: podcast.author, summary: document?.summary ?? "")
             Section {
                 // The same button stays in place, so focus does not jump after subscribing.
-                Button(feed == nil ? "Naroči se" : "Naročeno", systemImage: feed == nil ? "plus" : "checkmark", action: subscribe)
-                    .disabled(feed != nil || document == nil)
+                Button(feed == nil ? "Naroči se" : "Naročeno", systemImage: feed == nil ? "plus" : "checkmark", action: toggleSubscription)
+                    .disabled(feed == nil && document == nil && removedFeed == nil)
+                    .accessibilityHint(feed == nil ? Text("") : Text("Prenehaj spremljati"))
             }
             if let errorMessage {
                 PodcastErrorSection(message: errorMessage) { attempt += 1 }
@@ -67,10 +69,20 @@ struct PodcastPreviewView: View {
         route = .episode(context)
     }
 
-    private func subscribe() {
-        guard let document else { return }
+    private func toggleSubscription() {
+        if let feed = store.feed(podcast.id) {
+            if feed.hasLogin != true { removedFeed = feed }
+            store.unsubscribe(feed.id)
+            PodcastSpeech.announce(String(localized: "Naročnina odstranjena"))
+            return
+        }
         do {
-            try store.subscribe(to: document, at: podcast.feedURL)
+            if let removedFeed {
+                try store.resubscribe(removedFeed)
+                self.removedFeed = nil
+            } else if let document {
+                try store.subscribe(to: document, at: podcast.feedURL)
+            } else { return }
             PodcastSpeech.announce(String(localized: "Naročeno: \(podcast.title)"))
         } catch {
             failure = error.localizedDescription

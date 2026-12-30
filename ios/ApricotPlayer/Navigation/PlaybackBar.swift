@@ -27,6 +27,11 @@ struct PlaybackBar: View {
                     if BroadcastNow.handles(track) { Button("Povej, kaj se predvaja") { BroadcastNow.announce(for: player) } }
                     AnnouncementActions()
                 }
+                if player.canSeek {
+                    PositionControl(compact: true)
+                        .frame(minWidth: 80, idealWidth: 100, maxWidth: 130, minHeight: 44)
+                        .accessibilityIdentifier("bar.position")
+                }
                 Button(player.isPlaying ? "Premor" : "Predvajaj", systemImage: player.isPlaying ? "pause.fill" : "play.fill") {
                     player.toggle()
                 }

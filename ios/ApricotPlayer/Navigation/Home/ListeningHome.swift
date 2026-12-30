@@ -6,6 +6,8 @@ struct ListeningHome: View {
     @Environment(ImportFlow.self) private var importer
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverRunning
     @AppStorage("pinned") private var pinned = Destination.defaultShortcuts
+    @AppStorage(HomeSection.orderKey) private var order = ""
+    @State private var editingHome = false
     @State private var content = HomeContent()
     @State private var held: HomeSection?
     @State private var showsSettings = false
@@ -14,7 +16,7 @@ struct ListeningHome: View {
     private let notices = NoticeCenter.shared
 
     @State private var importOrigin: HomeButton?
-    private enum HomeButton { case open, settings, file, link }
+    private enum HomeButton { case open, edit, settings, file, link }
 
     private var shortcuts: [Destination] { Destination.shortcuts(in: pinned) }
 
@@ -22,24 +24,29 @@ struct ListeningHome: View {
         NavigationStack {
             ReturningList(rowIDs: rowIDs) { (navigator: ListNavigator<HomeRoute>) in
                 if content.isEmpty { openSection }
-                ForEach(HomeSection.allCases.filter { $0 != .recent }, id: \.self) { section(of: $0, navigator) }
-                Section {
-                    let unread = notices.unreadCount
-                    OpenRow(title: String(localized: Destination.notices.name), symbol: unread > 0 ? "bell.badge" : "bell",
-                            detail: NoticeText.unread(unread)) {
-                        navigator.open(.screen(.notices), from: "notices")
+                ForEach(HomeSection.ordered(order), id: \.self) { item in
+                    switch item {
+                    case .notices:
+                        Section {
+                            let unread = notices.unreadCount
+                            OpenRow(title: String(localized: Destination.notices.name), symbol: unread > 0 ? "bell.badge" : "bell",
+                                    detail: NoticeText.unread(unread)) {
+                                navigator.open(.screen(.notices), from: "notices")
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityLabel(Text(Destination.notices.name))
+                            .accessibilityValue(NoticeText.unread(unread))
+                            .accessibilityFocused(navigator.focus, equals: "notices")
+                            .accessibilityIdentifier("open.notices")
+                            .id("notices")
+                        }
+                    case .shortcuts:
+                        if !shortcuts.isEmpty {
+                            Section("Bližnjice") { ForEach(shortcuts) { shortcut($0, navigator) } }
+                        }
+                    default: section(of: item, navigator)
                     }
-                    .frame(minHeight: 44)
-                    .accessibilityLabel(Text(Destination.notices.name))
-                    .accessibilityValue(NoticeText.unread(unread))
-                    .accessibilityFocused(navigator.focus, equals: "notices")
-                    .accessibilityIdentifier("open.notices")
-                    .id("notices")
                 }
-                if !shortcuts.isEmpty {
-                    Section("Bližnjice") { ForEach(shortcuts) { shortcut($0, navigator) } }
-                }
-                section(of: .recent, navigator)
             } screen: { route in
                 switch route {
                 case .screen(let destination): destination.screen
@@ -48,7 +55,13 @@ struct ListeningHome: View {
             }
             .navigationTitle("Poslušaj")
             .navigationDestination(isPresented: $showsSettings) { SettingsView() }
+            .navigationDestination(isPresented: $editingHome) { HomeShortcutsView() }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Uredi začetni zaslon", systemImage: "list.bullet.indent") { editingHome = true }
+                        .accessibilityFocused($buttonFocus, equals: .edit)
+                        .accessibilityIdentifier("home.edit")
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu("Odpri", systemImage: "plus") {
                         Button("Odpri datoteko", systemImage: "doc.badge.plus") { openFile(from: .open) }
@@ -64,6 +77,7 @@ struct ListeningHome: View {
                 }
             }
         }
+        .onChange(of: editingHome) { _, isOpen in if !isOpen { buttonFocus = .edit } }
         .onChange(of: showsSettings) { _, isOpen in if !isOpen { buttonFocus = .settings } }
         .onChange(of: importer.picking) { _, isOpen in if !isOpen { returnFromImport() } }
         .onChange(of: importer.link) { _, isOpen in if !isOpen { returnFromImport() } }
@@ -108,27 +122,34 @@ struct ListeningHome: View {
     }
 
     private func shortcut(_ destination: Destination, _ navigator: ListNavigator<HomeRoute>) -> some View {
-        OpenRow(title: String(localized: destination.name), symbol: destination.symbol) {
-            navigator.open(.screen(destination), from: destination.id)
+        let id = "shortcut:" + destination.id
+        return OpenRow(title: String(localized: destination.name), symbol: destination.symbol) {
+            navigator.open(.screen(destination), from: id)
         }
         .frame(minHeight: 44)
         .swipeActions {
             Button("Odstrani bližnjico", systemImage: "pin.slash") {
-                navigator.willRemove(destination.id)
+                navigator.willRemove(id)
                 pinned = Destination.toggling(destination, in: pinned)
                 library.announce(String(localized: "Bližnjica odstranjena"))
             }
         }
-        .accessibilityFocused(navigator.focus, equals: destination.id)
+        .accessibilityFocused(navigator.focus, equals: id)
         .accessibilityIdentifier("open." + destination.id)
-        .id(destination.id)
+        .id(id)
     }
 
     private var rowIDs: [String] {
         func ids(_ section: HomeSection) -> [String] {
             (content.rows[section] ?? []).map(section.rowID) + (content.showsWhole(section) ? [section.wholeID] : [])
         }
-        return HomeSection.allCases.filter { $0 != .recent }.flatMap(ids) + ["notices"] + shortcuts.map(\.id) + ids(.recent)
+        return HomeSection.ordered(order).flatMap { item -> [String] in
+            switch item {
+            case .notices: ["notices"]
+            case .shortcuts: shortcuts.map { "shortcut:" + $0.id }
+            default: ids(item)
+            }
+        }
     }
 
     private func follow() async {
