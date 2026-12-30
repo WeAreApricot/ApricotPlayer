@@ -76,7 +76,10 @@ final class VaultFakeTransport: VaultTransport {
             headers["Content-Range"] = "bytes \(start)-\(end)/\(body.count)"
             body = body.subdata(in: start..<(end + 1))
             headers["Content-Length"] = String(body.count)
-            status = 206
+            // AudioVault does the same: the whole file is no part.
+            status = start == 0 && end == reply.body.count - 1 ? 200 : 206
+            if status == 200 { headers["Content-Range"] = nil }
+            headers["Accept-Ranges"] = "bytes"
         }
         if let url = whole.url, let part = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) { response = part }
         let sent = reply.breaksAfter.map { body.prefix($0) } ?? body

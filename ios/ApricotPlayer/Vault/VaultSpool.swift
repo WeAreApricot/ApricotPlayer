@@ -228,11 +228,11 @@ actor VaultSpool {
         guard case .from(let wanted, _) = range else { return opening }
         connection = Connection()
         if entry != nil {
-            if let packageLength, opening.isPartial, opening.total != packageLength { throw PackageChanged() }
-            guard opening.isPartial, opening.start == wanted else { throw VaultError.cannotStream }
+            if let packageLength, let total = opening.total, total != packageLength { throw PackageChanged() }
+            guard opening.start == wanted else { throw VaultError.cannotStream }
             if contentStart == nil { connection.header = Data() }
         } else {
-            if opening.isPartial == false { isSequential = true }
+            isSequential = opening.acceptsRanges == false
             guard opening.start <= wanted else { throw VaultError.cannotStream }
             connection.skip = wanted - opening.start
             if info == nil { proposed = (opening.total, opening.suggestedName, opening.contentType) }

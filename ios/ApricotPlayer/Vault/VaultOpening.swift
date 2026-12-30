@@ -9,6 +9,8 @@ struct VaultOpening: Sendable {
     /// The length of the whole remote file, when the server tells it.
     var total: Int64?
     var isPartial = false
+    /// AudioVault answers a request for everything with the whole file and says only here that parts work too.
+    var acceptsRanges = false
     var suggestedName: String?
     var contentType: String?
     var chunks: Chunks

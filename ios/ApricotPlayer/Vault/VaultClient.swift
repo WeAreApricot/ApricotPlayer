@@ -197,10 +197,12 @@ actor VaultClient {
                 throw VaultError.invalidPage
             }
             opening.isPartial = true
+            opening.acceptsRanges = true
             opening.start = part.range.lowerBound
             opening.total = part.total
-        } else if response.expectedContentLength > 0 {
-            opening.total = response.expectedContentLength
+        } else {
+            if response.expectedContentLength > 0 { opening.total = response.expectedContentLength }
+            opening.acceptsRanges = response.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased() == "bytes"
         }
         guard opening.total ?? 0 <= VaultLimits.download else { throw VaultError.tooLarge }
         return (opening, address)
@@ -237,7 +239,7 @@ actor VaultClient {
     ) async throws -> (start: Int64, total: Int64, data: Data) {
         let opening = try await open(number, range, willRequest: willRequest)
         // Without support for ranges the whole package would arrive.
-        guard opening.isPartial, let total = opening.total else { throw VaultError.cannotStream }
+        guard opening.acceptsRanges, let total = opening.total else { throw VaultError.cannotStream }
         var data = Data()
         for try await chunk in opening.chunks {
             data += chunk
