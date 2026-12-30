@@ -32,8 +32,8 @@ struct DesktopRemoteView: View {
         .navigationTitle("Daljinski upravljalnik")
         .alert("Koda ima 12 črk in številk. Naslov je na primer 192.168.1.5.", isPresented: $isInvalid) {}
         // The search and the connection live only while this screen is shown.
-        .task(id: "\(attempt) \(scenePhase == .active)") {
-            if scenePhase == .active { await session.follow() }
+        .task(id: "\(attempt) \(scenePhase == .background)") {
+            if scenePhase != .background { await session.follow() }
         }
         .onChange(of: session.phase) { old, new in announce(from: old, to: new) }
     }
@@ -93,7 +93,8 @@ struct DesktopRemoteView: View {
         switch new {
         case .connected:
             focus = .play
-            Announcer.post(String(localized: "Povezano"))
+            // The focus moves at the same time and would cut an ordinary announcement off.
+            Announcer.post(String(localized: "Povezano"), isUrgent: true)
         case .unreachable, .denied:
             Announcer.post(String(localized: statusText))
         case .searching where old == .connected:
@@ -134,7 +135,9 @@ private struct RemoteControls<Field: Hashable>: View {
             control("Prejšnja vsebina", "backward.end.fill", .previous)
             control("Naslednja vsebina", "forward.end.fill", .next)
         }
-        .accessibilityAction(.magicTap) { send(isPaused ? .play : .pause) }
+        .accessibilityAction(.magicTap) {
+            if session.playing != nil { send(isPaused ? .play : .pause) }
+        }
     }
 
     private var isPaused: Bool { session.playing?.paused ?? true }

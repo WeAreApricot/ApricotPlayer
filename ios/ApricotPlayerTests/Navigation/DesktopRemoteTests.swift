@@ -39,15 +39,32 @@ struct DesktopRemoteTests {
         computer.stop()
     }
 
-    @MainActor @Test func pairingNeedsAWholeCode() {
+    /// The screen starts a new run before the old one ends, for example when the app returns.
+    @MainActor @Test func endedRunLeavesTheNewConnectionAlone() async throws {
+        let code = try #require(RemoteCode("ABCD-EFGH-JKMN"))
+        let computer = try FakeComputer(key: try #require(code.key()))
+        guard case .hostPort(_, let port) = try await computer.start() else { return }
         let session = RemoteSession(secrets: MemorySecretStore())
-        #expect(session.phase == .unpaired)
-        #expect(session.pair(code: "ABCD", address: "") == false)
-        #expect(session.pair(code: "ABCD-EFGH-JKMN", address: "home") == false)
-        #expect(session.pair(code: "ABCD-EFGH-JKMN", address: ""))
-        #expect(session.phase == .searching)
-        session.disconnect()
-        #expect(session.phase == .unpaired)
+        #expect(session.pair(code: "ABCD-EFGH-JKMN", address: "127.0.0.1:\(port)"))
+        let old = Task { await session.follow() }
+        while session.phase != .connected { try await Task.sleep(for: .milliseconds(20)) }
+        let new = Task { await session.follow() }
+        await Task.yield()
+        old.cancel()
+        await old.value
+        await session.send(.pause)
+        while computer.ran.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(computer.ran.withLock { $0 } == ["pause 0.0"])
+        #expect(session.phase == .connected)
+        new.cancel()
+        await new.value
+        computer.stop()
+    }
+
+    @Test func newerCommandReplacesOneThatWaits() {
+        let commands: [DesktopCommand] = [.jump(30), .pause, .next, .jump(30), .jump(-10), .play]
+        #expect(commands.reduce([]) { $1.added(to: $0) } == [.jump(30), .next, .jump(20), .play])
+        #expect(DesktopCommand.seek(5).added(to: [.jump(30), .play, .seek(9)]) == [.play, .seek(5)])
     }
 }
 

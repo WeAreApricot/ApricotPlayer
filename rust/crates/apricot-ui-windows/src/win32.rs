@@ -227,6 +227,8 @@ const WM_SYNC_FULLSCREEN: u32 = WM_APP + 4;
 pub(crate) const WM_APPLY_GLOBAL_EQUALIZER: u32 = WM_APP + 5;
 /// Settings saved new audio processing: replace the running filter.
 pub(crate) const WM_APPLY_AUDIO_PROCESSING: u32 = WM_APP + 12;
+/// Posted by the settings window after Restore defaults.
+pub(crate) const WM_APPLY_INTEGRATIONS: u32 = WM_APP + 13;
 /// Posted by the settings window: Python `manual_ytdlp_update_check` and
 /// `manual_app_update_check`.
 pub(crate) const WM_UPDATE_REQUEST: u32 = WM_APP + 7;
@@ -1395,6 +1397,11 @@ unsafe extern "system" fn window_proc(
         }
         WM_APPLY_SPOTIFY_HISTORY => {
             spotify::apply_listening_history_setting(window);
+            LRESULT(0)
+        }
+        WM_APPLY_INTEGRATIONS => {
+            // The media controls are on by default, the remote control is off.
+            let _ = apply_integrations(window);
             LRESULT(0)
         }
         WM_APPLY_AUDIO_PROCESSING => {
@@ -16909,7 +16916,7 @@ unsafe fn start_integrations(window: HWND) {
 
 /// Starts or stops the system media controls and the remote control for the
 /// iPhone app as the settings say. The error is about the remote control.
-unsafe fn apply_integrations(window: HWND) -> Result<(), String> {
+unsafe fn apply_integrations(window: HWND) -> std::result::Result<(), String> {
     let Some(state) = state_mut(window) else {
         return Ok(());
     };
@@ -17358,7 +17365,11 @@ unsafe fn edit_integrations(window: HWND) {
     let catalog = apricot_app::embedded_catalog(&state.application.settings().language);
     let settings =
         apricot_app::integrations::IntegrationSettings::from_settings(state.application.settings());
-    let form = apricot_shell::integrations::IntegrationsForm::new(&catalog, &settings);
+    let form = apricot_shell::integrations::IntegrationsForm::new(
+        &catalog,
+        &settings,
+        &state.phone_remote,
+    );
     state.modal_open = true;
     let values = crate::feature_form_win32::show(window, &form.form);
     let Some(state) = state_mut(window) else {
@@ -17383,10 +17394,7 @@ unsafe fn edit_integrations(window: HWND) {
         serde_json::json!(settings),
     );
     match state.application.save_settings() {
-        Ok(()) => {
-            form.forget_replaced(&settings);
-            set_status(state, catalog.text("integrations_saved"), true);
-        }
+        Ok(()) => set_status(state, catalog.text("integrations_saved"), true),
         Err(error) => show_error_message(
             window,
             &catalog

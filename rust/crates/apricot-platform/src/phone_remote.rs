@@ -3,11 +3,11 @@
 //! The computer advertises itself with Bonjour and answers sealed UDP
 //! packets. The pairing code never travels: both sides derive the same key
 //! from it, so a packet from anyone else does not open and gets no answer.
-//! `DesktopRemote.swift` is the other side.
+//! `ios/ApricotPlayer/Remote` is the other side.
 
 use std::{
     collections::VecDeque,
-    io,
+    io::{self, IoSliceMut},
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     sync::{
         Arc, Mutex,
@@ -20,13 +20,15 @@ use std::{
 use chacha20poly1305::{
     AeadInPlace, ChaCha20Poly1305, Key, KeyInit, Nonce, Tag, aead::generic_array::GenericArray,
 };
+use quinn_udp::{RecvMeta, UdpSocketState};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::integrations::MediaKeyEvent;
 
 const SERVICE: &str = "_apricot-remote._udp.local.";
-const PORT: u16 = 48631;
+/// The port the phone uses when only an address is typed.
+pub const PORT: u16 = 48631;
 const MAGIC: &[u8; 3] = b"AP2";
 /// Each direction has its own label, so an answer never passes for a request.
 const FROM_PHONE: &[u8] = b"ApricotPlayer remote v2 phone";
@@ -86,6 +88,7 @@ const fn at_home(address: Ipv4Addr) -> bool {
 pub struct PhoneRemote {
     playing: Arc<Mutex<Option<NowPlaying>>>,
     stop: Arc<AtomicBool>,
+    port: u16,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -110,6 +113,9 @@ impl PhoneRemote {
         advertise: bool,
         events: impl Fn(MediaKeyEvent) + Send + 'static,
     ) -> io::Result<Self> {
+        let state = UdpSocketState::new((&socket).into())?;
+        // The library makes the socket nonblocking; this thread waits on it.
+        socket.set_nonblocking(false)?;
         socket.set_read_timeout(Some(Duration::from_millis(200)))?;
         let port = socket.local_addr()?.port();
         let playing = Arc::new(Mutex::new(None));
@@ -120,10 +126,12 @@ impl PhoneRemote {
                 let (code, playing, stop) =
                     (code.to_owned(), Arc::clone(&playing), Arc::clone(&stop));
                 move || {
+                    #[cfg(target_os = "macos")]
+                    let _awake = Awake::new();
                     let name = crate::computer_name();
                     let mut session = Session::new(&derive_key(&code), &name);
                     let service = advertise.then(|| advertise_service(&name, port)).flatten();
-                    listen(&socket, &mut session, &playing, &stop, &events);
+                    listen(&socket, &state, &mut session, &playing, &stop, &events);
                     if let Some(service) = service {
                         let _ = service.shutdown();
                     }
@@ -132,8 +140,15 @@ impl PhoneRemote {
         Ok(Self {
             playing,
             stop,
+            port,
             thread: Some(thread),
         })
+    }
+
+    /// Another one than [`PORT`] when that was taken.
+    #[must_use]
+    pub const fn port(&self) -> u16 {
+        self.port
     }
 
     /// What plays now, or nothing.
@@ -154,17 +169,54 @@ impl Drop for PhoneRemote {
     }
 }
 
+/// Keeps macOS from slowing the app down in the background, where the phone
+/// would wait for its answers. The computer may still go to sleep.
+#[cfg(target_os = "macos")]
+struct Awake(
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
+);
+
+#[cfg(target_os = "macos")]
+impl Awake {
+    fn new() -> Self {
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        Self(
+            NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+                NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+                &NSString::from_str("Remote control from the iPhone"),
+            ),
+        )
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Awake {
+    #[allow(unsafe_code)] // One call into Foundation.
+    fn drop(&mut self) {
+        // SAFETY: the activity came from `beginActivityWithOptions_reason`
+        // and ends once.
+        unsafe { objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.0) };
+    }
+}
+
 fn listen(
     socket: &UdpSocket,
+    state: &UdpSocketState,
     session: &mut Session,
     playing: &Mutex<Option<NowPlaying>>,
     stop: &AtomicBool,
     events: &impl Fn(MediaKeyEvent),
 ) {
-    let mut buffer = [0_u8; 2048];
+    let mut buffer = vec![0_u8; 65_536];
     while !stop.load(Ordering::Relaxed) {
-        let (length, sender) = match socket.recv_from(&mut buffer) {
-            Ok(received) => received,
+        let mut received = [RecvMeta::default()];
+        let result = state.recv(
+            socket.into(),
+            &mut [IoSliceMut::new(&mut buffer)],
+            &mut received,
+        );
+        let received = match result {
+            Ok(_) => received[0],
             Err(error) => {
                 // Windows also reports here that an earlier answer reached
                 // nobody. Anything else, such as no network, may pass.
@@ -179,17 +231,77 @@ fn listen(
                 continue;
             }
         };
-        if !matches!(sender, SocketAddr::V4(sender) if at_home(*sender.ip())) {
+        if !matches!(received.addr, SocketAddr::V4(sender) if at_home(*sender.ip())) {
             continue;
         }
-        let now = playing.lock().map(|now| now.clone()).unwrap_or_default();
-        if let Some((answer, event)) = session.answer(&buffer[..length], Instant::now(), now) {
+        // Windows may hand over several packets of one sender together.
+        for packet in buffer[..received.len].chunks(received.stride.max(1)) {
+            let now = playing.lock().map(|now| now.clone()).unwrap_or_default();
+            let Some((answer, event)) = session.answer(packet, Instant::now(), now) else {
+                continue;
+            };
             if let Some(event) = event {
                 events(event);
             }
-            let _ = socket.send_to(&answer, sender);
+            // A computer on cable and Wi-Fi has two addresses. The phone only
+            // takes an answer from the one it asked.
+            send_from(socket, state, &answer, received.dst_ip, received.addr);
         }
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn send_from(
+    socket: &UdpSocket,
+    state: &UdpSocketState,
+    contents: &[u8],
+    src_ip: Option<IpAddr>,
+    destination: SocketAddr,
+) {
+    let _ = state.send(
+        socket.into(),
+        &quinn_udp::Transmit {
+            destination,
+            ecn: None,
+            contents,
+            segment_size: None,
+            src_ip,
+        },
+    );
+}
+
+/// `quinn_udp` names the source in a way macOS ignores.
+#[cfg(target_os = "macos")]
+fn send_from(
+    socket: &UdpSocket,
+    _: &UdpSocketState,
+    contents: &[u8],
+    src_ip: Option<IpAddr>,
+    destination: SocketAddr,
+) {
+    use nix::{
+        libc::{in_addr, in_pktinfo},
+        sys::socket::{ControlMessage, MsgFlags, SockaddrIn, sendmsg},
+    };
+    use std::os::fd::AsRawFd;
+    let (Some(IpAddr::V4(source)), SocketAddr::V4(destination)) = (src_ip, destination) else {
+        return;
+    };
+    let source = in_addr {
+        s_addr: u32::from_ne_bytes(source.octets()),
+    };
+    let source = in_pktinfo {
+        ipi_ifindex: 0,
+        ipi_spec_dst: source,
+        ipi_addr: source,
+    };
+    let _ = sendmsg(
+        socket.as_raw_fd(),
+        &[io::IoSlice::new(contents)],
+        &[ControlMessage::Ipv4PacketInfo(&source)],
+        MsgFlags::empty(),
+        Some(&SockaddrIn::from(destination)),
+    );
 }
 
 /// Bonjour, so the phone needs no address. Without it the typed address
@@ -542,5 +654,32 @@ mod tests {
         );
         drop(remote);
         assert!(UdpSocket::bind(address).is_ok());
+    }
+
+    #[test]
+    fn the_answer_comes_from_the_address_that_was_asked() {
+        // Every address of 127.0.0.0/8 is this computer on Windows. A Mac has
+        // only one, so its network address stands in for the second.
+        let asked = if cfg!(windows) {
+            Ipv4Addr::new(127, 0, 0, 2)
+        } else if let Some(address) = local_address() {
+            address
+        } else {
+            return;
+        };
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let remote = PhoneRemote::serve("ABCD", socket, false, |_| {}).unwrap();
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&derive_key("ABCD")));
+        let phone = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        phone
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let status = br#"{"id":"a","command":"status"}"#.to_vec();
+        let packet = seal(&cipher, FROM_PHONE, status).unwrap();
+        phone.send_to(&packet, (asked, port)).unwrap();
+        let (_, sender) = phone.recv_from(&mut [0; 2048]).unwrap();
+        assert_eq!(sender, SocketAddr::from((asked, port)));
+        drop(remote);
     }
 }

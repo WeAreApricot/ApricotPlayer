@@ -70,6 +70,21 @@ enum DesktopCommand: Equatable, Sendable {
         default: 0
         }
     }
+
+    /// The commands still to be sent after this one. A newer position or state replaces an older one, and jumps add up.
+    func added(to pending: [Self]) -> [Self] {
+        switch self {
+        case .play, .pause:
+            return pending.filter { $0 != .play && $0 != .pause } + [self]
+        case .seek:
+            return pending.filter { $0.name != name && $0.name != Self.jump(0).name } + [self]
+        case .jump(let seconds):
+            if case .jump(let earlier) = pending.last { return pending.dropLast() + [.jump(earlier + seconds)] }
+            return pending + [self]
+        case .status, .next, .previous:
+            return pending + [self]
+        }
+    }
 }
 
 struct RemoteRequest: Encodable, Sendable {

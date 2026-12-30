@@ -8,6 +8,7 @@ Preverjeno 30. decembra 2026. To je povzetek pravil in dejstev iz kode, ne pravn
 | --- | --- | --- |
 | Varnostne kopije in sinhronizacija z računalnikom | Argon2id in XChaCha20-Poly1305 | lastna knjižnica [VaultBridge](../../ios/VaultBridge/) iz [vault.rs](../../rust/crates/apricot-sync/src/vault.rs) |
 | Shranjeni viri IPTV in radia | CryptoKit in Keychain | iOS |
+| Daljinski upravljalnik za računalnik | ChaCha20-Poly1305 in PBKDF2 | CryptoKit in CommonCrypto (iOS) |
 | Omrežne povezave | TLS | iOS |
 
 Algoritmi so standardni in javno objavljeni. Lastnega algoritma ni. Ker prve vrstice ne izvaja iOS, aplikacija **ne sodi** med tiste, ki uporabljajo samo šifriranje sistema.

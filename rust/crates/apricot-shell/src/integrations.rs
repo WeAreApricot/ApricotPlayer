@@ -23,9 +23,17 @@ pub struct IntegrationsForm {
     code: String,
 }
 
+/// A key or a command from the phone waits this long for a window that keeps
+/// the player from acting. Later it would surprise.
+const KEY_WAIT: Duration = Duration::from_secs(2);
+
 impl IntegrationsForm {
     #[must_use]
-    pub fn new(catalog: &TranslationCatalog, settings: &IntegrationSettings) -> Self {
+    pub fn new(
+        catalog: &TranslationCatalog,
+        settings: &IntegrationSettings,
+        phone: &PhoneRemoteControl,
+    ) -> Self {
         let saved = phone_remote_code(settings);
         // Turning it off and on again makes a new code, so an old phone can
         // be shut out.
@@ -55,7 +63,12 @@ impl IntegrationsForm {
             fields.push(FormField::read_only(
                 "phone_remote_address",
                 catalog.text("integrations_phone_remote_address"),
-                address.to_string(),
+                match &phone.receiver {
+                    Some((_, receiver)) if receiver.port() != phone_remote::PORT => {
+                        format!("{address}:{}", receiver.port())
+                    }
+                    _ => address.to_string(),
+                },
             ));
         }
         Self {
@@ -93,14 +106,6 @@ impl IntegrationsForm {
             phone_remote,
         })
     }
-
-    /// Removes the replaced code from the system's password store, once the
-    /// new settings are saved.
-    pub fn forget_replaced(&self, settings: &IntegrationSettings) {
-        if self.before.phone_remote != settings.phone_remote {
-            forget_protected(&self.before.phone_remote);
-        }
-    }
 }
 
 /// `None` while the remote is off, and with settings of another computer or
@@ -123,7 +128,8 @@ pub struct PhoneRemoteControl {
 }
 
 impl PhoneRemoteControl {
-    /// Starts or stops the receiver as the settings say.
+    /// Starts or stops the receiver as the settings say. A code that is no
+    /// longer in the settings leaves the system's password store too.
     ///
     /// # Errors
     ///
@@ -140,7 +146,9 @@ impl PhoneRemoteControl {
         {
             return Ok(());
         }
-        self.receiver = None;
+        if let Some((replaced, _)) = self.receiver.take() {
+            forget_protected(&replaced);
+        }
         self.shown = None;
         if let Some(code) = phone_remote_code(settings) {
             let receiver = PhoneRemote::start(&code, events).map_err(|error| error.to_string())?;
@@ -191,9 +199,7 @@ impl PhoneRemoteControl {
 pub(crate) struct IntegrationState {
     #[cfg(any(windows, target_os = "macos"))]
     media_controls: Option<apricot_platform::integrations::SystemMediaControls>,
-    keys: std::sync::Arc<
-        std::sync::Mutex<std::collections::VecDeque<apricot_platform::integrations::MediaKeyEvent>>,
-    >,
+    keys: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<(Instant, MediaKeyEvent)>>>,
     pub(crate) phone: PhoneRemoteControl,
 }
 
@@ -206,25 +212,20 @@ impl crate::Shell {
     /// app cannot listen on the network.
     pub fn apply_integrations(&mut self) -> Result<(), String> {
         let settings = IntegrationSettings::from_settings(self.application.settings());
+        let keys = std::sync::Arc::clone(&self.integrations.keys);
+        let queue = move |event| {
+            if let Ok(mut keys) = keys.lock() {
+                keys.push_back((Instant::now(), event));
+            }
+        };
         #[cfg(any(windows, target_os = "macos"))]
         if !settings.media_controls {
             self.integrations.media_controls = None;
         } else if self.integrations.media_controls.is_none() {
-            let keys = std::sync::Arc::clone(&self.integrations.keys);
             self.integrations.media_controls =
-                apricot_platform::integrations::SystemMediaControls::new(None, move |event| {
-                    if let Ok(mut keys) = keys.lock() {
-                        keys.push_back(event);
-                    }
-                })
-                .ok();
+                apricot_platform::integrations::SystemMediaControls::new(None, queue.clone()).ok();
         }
-        let keys = std::sync::Arc::clone(&self.integrations.keys);
-        let phone = self.integrations.phone.apply(&settings, move |event| {
-            if let Ok(mut keys) = keys.lock() {
-                keys.push_back(event);
-            }
-        });
+        let phone = self.integrations.phone.apply(&settings, queue);
         self.update_integrations();
         phone
     }
@@ -266,8 +267,8 @@ impl crate::Shell {
             .lock()
             .map(|mut keys| keys.drain(..).collect())
             .unwrap_or_default();
-        for key in keys {
-            if !self.application.player_session().is_open() {
+        for (pressed, key) in keys {
+            if pressed.elapsed() > KEY_WAIT || !self.application.player_session().is_open() {
                 continue;
             }
             let paused = self.application.player_session().is_paused();
@@ -314,7 +315,7 @@ impl crate::Shell {
     pub(crate) fn edit_integrations(&mut self, ui: &mut dyn crate::ShellUi) {
         let catalog = self.catalog();
         let settings = IntegrationSettings::from_settings(self.application.settings());
-        let form = IntegrationsForm::new(&catalog, &settings);
+        let form = IntegrationsForm::new(&catalog, &settings, &self.integrations.phone);
         let Some(values) = ui.feature_form(&form.form) else {
             return;
         };
@@ -330,10 +331,7 @@ impl crate::Shell {
             serde_json::json!(settings),
         );
         match self.application.save_settings() {
-            Ok(()) => {
-                form.forget_replaced(&settings);
-                ui.set_status(catalog.text("integrations_saved"), true);
-            }
+            Ok(()) => ui.set_status(catalog.text("integrations_saved"), true),
             Err(error) => ui.show_error(
                 &catalog
                     .text("settings_save_failed")
