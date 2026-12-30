@@ -129,6 +129,9 @@ final class DriveSyncModel {
             self.isSignedIn = true
             if self.status == nil {
                 self.step = .secret(try await engine.inspect())
+            } else if self.status?.needsFirstMerge == true {
+                // Approved or not, the user sees the changes before the first merge.
+                try await self.prepareFirst()
             } else {
                 _ = try await self.pass(.sync)
                 self.library.announce(String(localized: "Prijava je uspela. Sinhronizacija je končana."))

@@ -176,8 +176,9 @@ actor DriveSyncEngine {
         }
         // First, because the next capture relies on it as soon as there is a base.
         try store.save(phone.data.memory)
-        try store.save(records, in: store.data)
-        if restoredAt != nil {
+        // Before a restore nothing counts as shared any more, so nothing it lacks is ever deleted elsewhere.
+        try store.save(beforeRestore ? [:] : records, in: store.data)
+        if restoredAt != nil, !beforeRestore {
             record.restoredAt = nil
             try store.save(record)
         }
@@ -314,6 +315,15 @@ actor DriveSyncEngine {
             next.history = Array(HistoryTimes.ordered(
                 next.history, by: desktop.documents[.history], played: phone.played, hiding: blocked
             ).prefix(500))
+        }
+        // An episode whose podcast is gone can also be here under its address. Both resume at the same place.
+        let known = Set(next.everyTrack.map(\.id))
+        for (id, address) in phone.data.memory.addresses
+        where !known.contains(id) && !blocked.contains(address) && address != playingKey?.key
+            && (known.contains(address) || next.positions[address] != nil) {
+            guard let seconds = next.positions[address] ?? next.positions[id] else { continue }
+            next.positions[address] = seconds
+            next.positions[id] = seconds
         }
         // With the positions that came just now.
         next.recall(phone.data.memory)

@@ -451,6 +451,33 @@ struct DriveSyncTests {
         #expect(second.phone.positions[address("show")] == 500)
     }
 
+    @Test func aRememberedPositionContinuesUnderTheAddress() async throws {
+        let (first, second) = try await pair()
+        let (feed, episode) = try feed("show")
+        subscribe(second, to: [feed])
+        second.phone.positions = [episode.id: 1200]
+        try await second.sync()
+        subscribe(second, to: [])
+        try await first.sync()
+        first.phone.later = [try track("show")]
+        try await first.sync()
+        try await second.sync()
+        #expect(second.phone.positions == [episode.id: 1200, address("show"): 1200])
+    }
+
+    @Test func anInterruptedSecondRestoreDeletesNothingElsewhere() async throws {
+        let (first, second) = try await pair { $0.phone.favorites = [try track("a"), try track("b")] }
+        #expect(second.phone.favorites.count == 2)
+        // A backup without one favourite, and the app ends while the next restore begins.
+        _ = try await second.engine.pauseForRestore()
+        second.phone.favorites = [try track("a")]
+        try await second.engine.capture(second.current, beforeRestore: true)
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.favorites.count == 2)
+        #expect(second.phone.favorites.count == 2)
+    }
+
     @Test func episodesOfAPodcastWithALoginStayOnThePhone() async throws {
         let (first, second) = try await pair { $0.phone.favorites = [try track("private"), try track("a")] }
         let (feed, episode) = try feed("private", hasLogin: true)
