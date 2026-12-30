@@ -62,7 +62,7 @@ struct GlobalSearch: View {
                     }
                     Section {
                         NavigationLink("Išči po uvoženih prepisih") {
-                            TranscriptSearchView(query: query, tracks: transcriptSources)
+                            TranscriptSearchView(query: query, tracks: { transcriptSources })
                         }
                     }
                     Section("Na spletu") {

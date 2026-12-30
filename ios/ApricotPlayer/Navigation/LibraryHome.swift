@@ -12,7 +12,7 @@ struct LibraryHome: View {
     @Environment(Player.self) private var player
     @Environment(ImportFlow.self) private var importer
     @AppStorage("pinned") private var pinned = "files,podcasts,radio,later"
-    @State private var visibleHistory: [Track]?
+    @State private var visibleHistory: [Track.ID]?
     @State private var focusedRecent: String?
     let home: Bool
     private var shortcuts: [Destination] {
@@ -84,14 +84,17 @@ struct LibraryHome: View {
                     .swipeActions { Button("Odstrani", systemImage: "pin.slash") { toggle(destination) } }
             }
         }
-        let recent = visibleHistory ?? Array(library.history.filter { $0.id != last?.id }.prefix(5))
+        // Only the order stays fixed under VoiceOver. Titles always come from the library.
+        let recent = visibleHistory.map { order in
+            order.compactMap { id in library.history.first { $0.id == id } }
+        } ?? Array(library.history.filter { $0.id != last?.id }.prefix(5))
         if !recent.isEmpty {
             Section("Pred kratkim") {
                 ForEach(recent) { track in
                     TrackRow(track: track, voiceOverFocusChanged: { focused in
                         if focused {
                             focusedRecent = track.id
-                            visibleHistory = recent
+                            visibleHistory = recent.map(\.id)
                         } else if focusedRecent == track.id {
                             focusedRecent = nil
                             visibleHistory = nil

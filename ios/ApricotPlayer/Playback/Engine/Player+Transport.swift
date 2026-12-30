@@ -25,7 +25,7 @@ extension Player {
     private func playAll(_ tracks: [Track], startingAt index: Int, at seconds: Double?) {
         guard !tracks.isEmpty else { return }
         savePosition()
-        queue.replace(with: tracks, startingAt: index)
+        queue.replace(with: library.latest(tracks), startingAt: index)
         liveRetries = 0
         load(autoplay: true, at: seconds)
     }

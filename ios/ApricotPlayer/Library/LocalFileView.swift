@@ -58,6 +58,18 @@ struct LocalFileView: View {
 }
 
 extension Library {
+    /// Lists that keep their own copies, such as smart lists, may still hold a title from before a rename.
+    func latest(_ items: [Track]) -> [Track] {
+        guard items.contains(where: { $0.kind == .file }) else { return items }
+        let known = Dictionary(tracks.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        return items.map { item in
+            guard item.kind == .file, let title = known[item.id] else { return item }
+            var copy = item
+            copy.title = title
+            return copy
+        }
+    }
+
     func renameLocal(_ track: Track, title: String) {
         guard track.kind == .file, !title.isEmpty else { return }
         func rename(_ list: inout [Track]) {

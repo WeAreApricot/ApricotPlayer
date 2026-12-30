@@ -57,6 +57,7 @@ struct LibraryTests {
         #expect(reopened.bookmarks.first?.name == "Uvod")
         #expect(reopened.bookmarks.first?.track.title == "Drugi")
         #expect(reopened.playlists.first?.tracks.map(\.title) == ["Drugi", "Drugi"])
+        #expect(library.latest([track]).map(\.title) == ["Drugi"])
         #expect(queue.entries.map(\.id) == ids)
         #expect(queue.currentEntry?.track.title == "Drugi")
         #expect(queue.entries.last?.isManual == true)

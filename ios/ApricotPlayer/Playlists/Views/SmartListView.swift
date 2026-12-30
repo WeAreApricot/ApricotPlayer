@@ -17,7 +17,7 @@ struct SmartListView: View {
     }
 
     var body: some View {
-        let all = tracks ?? []
+        let all = library.latest(tracks ?? [])
         let rows = all.enumerated().filter { query.isEmpty || $0.element.matches(query) }
         List {
             if tracks != nil, all.isEmpty {

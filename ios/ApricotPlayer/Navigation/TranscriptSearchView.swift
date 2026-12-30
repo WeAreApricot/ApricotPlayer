@@ -3,10 +3,10 @@ import SwiftUI
 struct TranscriptSearchView: View {
     @Environment(Player.self) private var player
     let query: String
-    let tracks: [Track]
+    /// Collected only when the search starts, because it covers every podcast episode.
+    let tracks: () -> [Track]
     @State private var results = [TranscriptMatch]()
     @State private var searching = true
-    @AccessibilityFocusState private var focus: TranscriptMatch.ID?
     private let limit = 100
 
     var body: some View {
@@ -30,7 +30,6 @@ struct TranscriptSearchView: View {
                             }
                             .frame(minHeight: 44)
                         }
-                        .accessibilityFocused($focus, equals: match.id)
                         .accessibilityHint("Predvaja od te vrstice.")
                     }
                 } footer: {
@@ -40,10 +39,12 @@ struct TranscriptSearchView: View {
         }
         .navigationTitle("Uvoženi prepisi")
         .task(id: query) {
-            guard let hits = try? await TranscriptStore().search(query, tracks: tracks, limit: limit + 1),
+            guard let hits = try? await TranscriptStore().search(query, tracks: tracks(), limit: limit + 1),
                   !Task.isCancelled else { return }
             results = hits
             searching = false
+            let count = min(hits.count, limit)
+            AccessibilityNotification.Announcement(count == 0 ? String(localized: "Ni zadetkov") : String(localized: "Število zadetkov: \(count)")).post()
         }
     }
 }
