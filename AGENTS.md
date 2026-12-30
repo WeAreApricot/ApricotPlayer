@@ -117,7 +117,7 @@ git diff --check
 ## PR-ji, verzije in objave
 
 - Končano delo sam commitaj, pushaj na delovno vejo in odpri PR.
-- Po pregledu Council, odpravi ugotovljenih težav in uspešnih potrebnih preverjanjih sam združi PR, ko je pripravljen za združitev. Ne spremljaj ga v nedogled in ne čakaj na komentarje drugih oseb. Upoštevaj posebne pogoje uporabnika za izdajo ali združitev.
+- Po pregledu Council, odpravi ugotovljenih težav in uspešnih potrebnih preverjanjih sam združi PR, ko je pripravljen za združitev. Ne spremljaj ga v nedogled in ne čakaj na komentarje drugih oseb. Upoštevaj posebne pogoje uporabnika za izdajo ali združitev. Za Council uporabi modele, ki so v tistem trenutku na voljo. Na model, ki je dosegel limit, ne čakaj; v PR-ju napiši, kateri je manjkal.
 - Tag, izdajo in lokalno namestitev naredi, ko uporabnik zahteva objavo, novo verzijo ali namestitev.
 - Predizdaje nastajajo na veji `beta` in so na GitHubu označene kot prerelease. Stabilne izdaje nastajajo na `main`.
 - Pri novi verziji uskladi `rust/Cargo.toml`, `rust/Cargo.lock`, `README.md`, `CHANGELOG.md` in `release-notes/v{verzija}.md`.
