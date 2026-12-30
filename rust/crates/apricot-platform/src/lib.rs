@@ -22,6 +22,7 @@ pub mod local_edit;
 pub mod local_media;
 pub mod lyrics;
 pub mod paths;
+pub mod phone_remote;
 pub mod playlist_file;
 pub mod podcast_directory;
 pub mod radio;

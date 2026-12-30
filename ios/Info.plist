@@ -14,7 +14,8 @@
 <key>UIBackgroundModes</key><array><string>audio</string><string>fetch</string></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>podcasts.refresh</string><string>$(PRODUCT_BUNDLE_IDENTIFIER).work.*</string></array>
 <key>NSSpeechRecognitionUsageDescription</key><string>ApricotPlayer na tvojo zahtevo naredi prepis posnetka na iPhonu.</string>
-<key>NSLocalNetworkUsageDescription</key><string>ApricotPlayer uporablja lokalno omrežje za upravljanje predvajanja v Windows.</string>
+<key>NSLocalNetworkUsageDescription</key><string>ApricotPlayer uporablja lokalno omrežje za upravljanje predvajanja na računalniku.</string>
+<key>NSBonjourServices</key><array><string>_apricot-remote._udp</string></array>
 <key>NSMicrophoneUsageDescription</key><string>ApricotPlayer potrebuje mikrofon za snemanje zvoka na tvojo zahtevo.</string>
 <key>ApricotAppGroup</key><string>group.$(APRICOT_ID)</string>
 <key>NSAppTransportSecurity</key><dict>

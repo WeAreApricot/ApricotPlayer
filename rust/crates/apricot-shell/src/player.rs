@@ -622,6 +622,7 @@ impl Shell {
         }
         self.tick_playback_tools(ui);
         self.run_media_keys(ui);
+        self.integrations.phone.refresh(&self.application);
         if crate::playback_features::automatic_crossfade_due(&mut self.application) {
             apricot_app::listening::finish_inbox_item(&self.application);
             self.navigate_player_relative(ui, 1, true);
@@ -1342,6 +1343,7 @@ impl Shell {
         }
         self.persist_current_playback_position(ui);
         self.application.close_player_session();
+        self.integrations.phone.show(&self.application);
         self.player.pending_queued_start = None;
         if self.extras.details_visible {
             self.extras.details_visible = false;

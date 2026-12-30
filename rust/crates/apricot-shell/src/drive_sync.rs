@@ -2243,7 +2243,7 @@ impl crate::Shell {
             self.apply_player_equalizer(ui);
         }
         if report.settings_changed() {
-            self.apply_integrations();
+            let _ = self.apply_integrations();
             self.apply_audio_processing_to_player(ui);
         }
         // Only a menu that really changed is rebuilt: rebuilding the focused

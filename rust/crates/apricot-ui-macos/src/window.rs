@@ -491,7 +491,7 @@ impl MainWindowController {
             shell: RefCell::new(Some({
                 let mut shell = Shell::new(application);
                 // Now Playing and media keys when turned on.
-                shell.apply_integrations();
+                let _ = shell.apply_integrations();
                 shell
             })),
             window: RefCell::new(None),

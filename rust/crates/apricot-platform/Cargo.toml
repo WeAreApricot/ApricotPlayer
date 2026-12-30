@@ -16,6 +16,12 @@ flate2.workspace = true
 rand.workspace = true
 # SAPISIDHASH for the YouTube account name (2.2.0).
 sha1 = "0.10"
+# The remote control for the iPhone app: encryption, the pairing code and
+# finding the computer on the home network.
+chacha20poly1305 = "0.10"
+mdns-sd = { version = "0.23.1", default-features = false }
+pbkdf2 = "0.12"
+sha2.workspace = true
 regex = "1"
 serde_json.workspace = true
 serde.workspace = true
@@ -34,7 +40,6 @@ security-framework = "3.7"
 objc2-foundation = "0.3.2"
 screencapturekit = { version = "11.1.2", features = ["macos_15_0"] }
 souvlaki = { version = "0.9.3", default-features = false }
-sha2.workspace = true
 
 [features]
 # ApricotPlayer 2.0 in place of the Python version (same folders and names).
