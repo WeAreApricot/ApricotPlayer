@@ -87,6 +87,57 @@ struct DriveSyncTests {
         #expect(second.phone.positions[key] == 900)
     }
 
+    @Test("An old position does not beat a newer one at the first merge", arguments: [true, false])
+    func firstMergeDatesPositionsByTheirPlays(timeIsKnown: Bool) async throws {
+        let computer = try DriveTestDevice(drive), phone = try DriveTestDevice(drive)
+        let book = address("book")
+        computer.phone.positions = [book: 900]
+        computer.played = [book: .now.addingTimeInterval(-86_400)]
+        _ = try await computer.connect("Računalnik", secret: Self.password)
+        try await computer.merge()
+        let key = try #require(try await computer.engine.recoveryKey())
+
+        phone.phone.positions = [book: 100]
+        if timeIsKnown {
+            let march = Date.now.addingTimeInterval(-86_400 * 90)
+            phone.played = [book: march, address("other"): march]
+        }
+        _ = try #require(try await phone.connect("iPhone", secret: key))
+        // A later capture, before the user agrees, writes the file anew.
+        phone.phone.positions[address("other")] = 50
+        _ = try await phone.engine.capture(phone.current)
+        _ = try await phone.engine.prepareFirst(phone.current)
+        try await phone.merge()
+        #expect(phone.phone.positions == [book: 900, address("other"): 50])
+
+        // From here on a change is as new as it is.
+        phone.phone.positions[book] = 300
+        try await phone.sync()
+        try await computer.sync()
+        #expect(computer.phone.positions[book] == 300)
+    }
+
+    @MainActor @Test func aRestoreKeepsProgressThatWasNotSynced() async throws {
+        let device = try DriveTestDevice(drive)
+        let fixture = try PlaybackFixture()
+        defer { fixture.close() }
+        let book = address("book")
+        device.phone.positions = [book: 100]
+        _ = try await device.connect("iPhone")
+        try await device.merge()
+        let model = DriveSyncModel(
+            library: fixture.library, player: fixture.player,
+            configuration: DriveConfiguration(clientID: "test.apps.googleusercontent.com"),
+            store: device.store, http: drive.http, secrets: device.secrets
+        )
+        fixture.library.positions = [book: 900]
+        _ = try await model.pauseForRestore()
+        // The restore fails or is undone, so the phone has its own state again.
+        device.phone.positions = [book: 900]
+        try await device.sync()
+        #expect(device.phone.positions == [book: 900])
+    }
+
     @Test func positionOfThePlayingItemIsLeftToTheListener() async throws {
         let (first, second) = try await pair()
         let book = try track("book")
@@ -384,6 +435,22 @@ struct DriveSyncTests {
         #expect(first.phone.positions == [address("show"): 100])
     }
 
+    @Test func aLivePositionIsNotHiddenByARememberedOne() async throws {
+        let (first, second) = try await pair()
+        let (feed, episode) = try feed("show")
+        subscribe(second, to: [feed])
+        second.phone.positions = [episode.id: 100]
+        try await second.sync()
+        subscribe(second, to: [])
+        // The same episode from Listen later, known by its address.
+        second.phone.later = [try track("show")]
+        second.phone.positions[address("show")] = 500
+        try await second.sync()
+        try await first.sync()
+        #expect(first.phone.positions == [address("show"): 500])
+        #expect(second.phone.positions[address("show")] == 500)
+    }
+
     @Test func episodesOfAPodcastWithALoginStayOnThePhone() async throws {
         let (first, second) = try await pair { $0.phone.favorites = [try track("private"), try track("a")] }
         let (feed, episode) = try feed("private", hasLogin: true)
@@ -513,9 +580,33 @@ struct DriveSyncTests {
         let rows = try second.rows(.history)
         #expect(rows.map { $0["title"]?.text } == ["a", "b", "c"])
         #expect(rows[0]["timestamp"]?.seconds == 2000 && rows[2]["timestamp"]?.seconds == 1000)
-        // Without its own time it stays right behind the one it followed.
+        // Without its own time it is just newer than the one it came after.
         let unknown = try #require(rows[1]["timestamp"]?.seconds)
-        #expect(unknown < 2000 && unknown > 1999)
+        #expect(unknown > 1000 && unknown < 1001)
+    }
+
+    @Test func aHistoryTimeUnknownToThePhoneNeverBeatsAKnownOne() async throws {
+        let (first, second) = try await pair()
+        let a = try track("a"), b = try track("b")
+        first.phone.history = [a, b]
+        first.played = [a.id: Date(timeIntervalSince1970: 2000), b.id: Date(timeIntervalSince1970: 1000)]
+        try await first.sync()
+        try await second.sync()
+
+        // Connected anew, rows that came from the computer have no time here.
+        try await second.engine.disconnect()
+        second.phone.history.append(try track("old"))
+        _ = try await second.connect("iPhone")
+        let times = try second.rows(.history).compactMap { $0["timestamp"]?.seconds }
+        #expect(times.count == 3 && times.allSatisfy { $0 > 0 && $0 < 1 })
+        #expect(times == times.sorted(by: >))
+        let id = try await second.status().state.device
+        try await first.sync(.approve(device: id))
+        _ = try await second.engine.prepareFirst(second.current)
+        try await second.merge()
+        try await first.sync()
+        #expect(first.phone.history.map(\.title) == ["a", "b", "old"])
+        #expect(try first.rows(.history).compactMap { $0["timestamp"]?.seconds }.prefix(2) == [2000, 1000])
     }
 
     @Test func playingAgainOnOneDeviceMovesTheItemUpOnTheOther() async throws {

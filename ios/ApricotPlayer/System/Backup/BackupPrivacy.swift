@@ -7,7 +7,7 @@ struct BackupPrivacy: Sendable {
     let loginFeeds: Set<String>
 
     init(_ podcasts: PodcastLibrary) {
-        loginFeeds = Set(podcasts.feeds.filter { $0.hasLogin == true }.map(\.id))
+        loginFeeds = podcasts.loginFeeds
     }
 
     func isPrivate(_ track: Track) -> Bool {
@@ -33,7 +33,7 @@ struct BackupPrivacy: Sendable {
     }
 
     /// Keys of podcasts have no scheme.
-    private func isPrivate(feedID: String) -> Bool {
+    func isPrivate(feedID: String) -> Bool {
         AddressPrivacy.isPrivate(text: feedID.contains("://") ? feedID : "https://" + feedID)
     }
 }

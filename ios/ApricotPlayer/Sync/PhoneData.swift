@@ -11,7 +11,7 @@ struct PhoneData: Codable, Equatable, Sendable {
     var positions: [String: Double] = [:]
     /// Off when the user does not want a history on this phone.
     var keepsHistory = true
-    /// The podcasts on the phone, and whether each has a login.
+    /// The podcasts on the phone, and whether each has a login. Those that had one count as having it.
     var feeds: [String: Bool] = [:]
     var memory = EpisodeMemory()
 
@@ -103,8 +103,10 @@ struct PhoneData: Codable, Equatable, Sendable {
             return address
         })
         // The same for episodes whose podcast is gone, unless another one has the address now.
+        // A position under the address itself is newer: playing the episode removes it.
         let remembered = memory.addresses.filter {
-            known[$0.key] == nil && positions[$0.key] != nil && !episodeAddresses.contains($0.value)
+            known[$0.key] == nil && positions[$0.key] != nil && positions[$0.value] == nil
+                && !episodeAddresses.contains($0.value)
         }
         let rememberedAddresses = Set(remembered.values)
         for (id, seconds) in positions.sorted(by: { $0.key < $1.key }) {

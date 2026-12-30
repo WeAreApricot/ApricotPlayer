@@ -11,4 +11,11 @@ struct PodcastLibrary: Codable, Equatable, Sendable {
     var pendingDownloads: [String] = []
     /// Optional, because files of earlier versions do not have it.
     var refreshesOnLaunch: Bool?
+    /// Podcasts that had a login and were not seen to open without one since. Optional as above.
+    var formerLoginFeeds: Set<String>?
+
+    /// Podcasts whose episodes are private, subscribed or not.
+    var loginFeeds: Set<String> {
+        Set(feeds.filter { $0.hasLogin == true }.map(\.id)).union(formerLoginFeeds ?? [])
+    }
 }

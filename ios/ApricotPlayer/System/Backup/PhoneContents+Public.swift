@@ -42,7 +42,10 @@ extension PhoneContents {
                 omitted.insert("feed:" + feed.id)
                 return nil
             }
-            return feed.withoutPrivateAddresses()
+            return feed.withoutPrivateAddresses(isPersonal: privacy.loginFeeds.contains(feed.id))
+        }
+        copy.podcasts.formerLoginFeeds = podcasts.formerLoginFeeds?.filter {
+            !privacy.isPrivate(feedID: $0) && !omitted.contains("feed:" + $0)
         }
 
         func keep(_ stations: [Station]) -> [Station] {
@@ -73,8 +76,7 @@ extension PhoneContents {
 
 private extension PodcastFeed {
     /// Listening state stays. Addresses that are left out come back with the next refresh.
-    func withoutPrivateAddresses() -> PodcastFeed {
-        let isPersonal = hasLogin == true
+    func withoutPrivateAddresses(isPersonal: Bool) -> PodcastFeed {
         func clean(_ url: URL?) -> URL? { url.flatMap { isPersonal || AddressPrivacy.isPrivate($0) ? nil : $0 } }
         func clean(_ text: String) -> String { isPersonal || AddressPrivacy.isPrivate(text: text) ? "" : text }
 

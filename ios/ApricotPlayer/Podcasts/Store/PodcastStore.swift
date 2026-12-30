@@ -173,7 +173,10 @@ final class PodcastStore {
     }
 
     func unsubscribe(_ id: String) {
-        if feed(id)?.hasLogin == true { try? secrets.remove(PodcastLogin.secretKey(id)) }
+        if feed(id)?.hasLogin == true {
+            try? secrets.remove(PodcastLogin.secretKey(id))
+            rememberLogin(of: id)
+        }
         library.feeds.removeAll { $0.id == id }
         save()
     }
@@ -198,8 +201,18 @@ final class PodcastStore {
 
     func removeLogin(feedID: String) throws {
         do { try secrets.remove(PodcastLogin.secretKey(feedID)) } catch { throw PodcastError.loginNotSaved }
-        change(feedID) { $0.hasLogin = nil }
+        if feed(feedID)?.hasLogin == true { rememberLogin(of: feedID) }
+        change(feedID) {
+            $0.hasLogin = nil
+            // The next refresh asks for the whole feed, which shows whether it opens without the login.
+            $0.etag = nil
+            $0.lastModified = nil
+        }
         save()
+    }
+
+    private func rememberLogin(of id: String) {
+        library.formerLoginFeeds = (library.formerLoginFeeds ?? []).union([id])
     }
 
     /// The header for audio on the same server as a private feed. It must never be saved or logged.
@@ -333,7 +346,7 @@ final class PodcastStore {
         var summary = PodcastRefreshSummary()
         let service = service
 
-        await withTaskGroup(of: (String, Result<PodcastFetchResult, PodcastError>?).self) { group in
+        await withTaskGroup(of: (String, Bool, Result<PodcastFetchResult, PodcastError>?).self) { group in
             var waiting = targets.makeIterator()
             @MainActor func startNext() {
                 guard let feed = waiting.next() else { return }
@@ -341,17 +354,20 @@ final class PodcastStore {
                 let isCurrent = feed.parserRevision == PodcastFeed.currentParserRevision
                 let (id, url, etag, lastModified) = (feed.id, feed.url, isCurrent ? feed.etag : nil, isCurrent ? feed.lastModified : nil)
                 let login = login(of: feed)
+                let isOpen = feed.hasLogin != true
                 group.addTask {
                     do {
-                        return (id, .success(try await service.fetchFeed(url, etag: etag, lastModified: lastModified, login: login)))
+                        return (id, isOpen, .success(try await service.fetchFeed(url, etag: etag, lastModified: lastModified, login: login)))
                     } catch {
                         // A cancelled refresh says nothing about the feed.
-                        return Task.isCancelled ? (id, nil) : (id, .failure(PodcastError(error)))
+                        return Task.isCancelled ? (id, isOpen, nil) : (id, isOpen, .failure(PodcastError(error)))
                     }
                 }
             }
             for _ in 0..<6 { startNext() }
-            while let (id, result) = await group.next() {
+            while let (id, isOpen, result) = await group.next() {
+                // Only a feed that answers without a login is public again.
+                if isOpen, case .success? = result { library.formerLoginFeeds?.remove(id) }
                 if let result { await finish(id, result, summary: &summary) }
                 if !Task.isCancelled { startNext() }
             }
@@ -439,7 +455,14 @@ final class PodcastStore {
 
     func exportSubscriptions(_ format: PodcastExchangeFormat) async throws -> Data {
         await load()
-        return try await PodcastExchange.encode(library.feeds, as: format)
+        // The addresses of episodes stay private after the login is removed.
+        let former = library.formerLoginFeeds ?? []
+        let feeds = library.feeds.map { feed in
+            var feed = feed
+            if former.contains(feed.id) { feed.episodes = [] }
+            return feed
+        }
+        return try await PodcastExchange.encode(feeds, as: format)
     }
 
     // MARK: Backup
@@ -454,6 +477,10 @@ final class PodcastStore {
     func replace(with value: PodcastLibrary) async throws {
         await load()
         try requireWritable()
+        // A restore, or its undo, never makes private episodes public.
+        var value = value
+        let former = library.loginFeeds.subtracting(value.feeds.filter { $0.hasLogin == true }.map(\.id))
+        if !former.isEmpty { value.formerLoginFeeds = former.union(value.formerLoginFeeds ?? []) }
         library = value
         sortAndSave()
         await flush()
@@ -464,6 +491,8 @@ final class PodcastStore {
     func erase() async throws {
         await load()
         for feed in library.feeds { unsubscribe(feed.id) }
+        // Everything goes, also what tells which podcasts had a login.
+        library.formerLoginFeeds = nil
         canSave = true
         try await replace(with: PodcastLibrary())
     }

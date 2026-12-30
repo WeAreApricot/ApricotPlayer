@@ -108,7 +108,8 @@ struct SyncEngine: Sendable {
         var desktop = preview.desktop
         let written = desktop.apply(
             changes, source: plan.phone.tracks, hiding: preview.blocked, now: now,
-            played: HistoryTimes.byAddress(phone.history, played: played, hiding: preview.blocked)
+            played: HistoryTimes.byAddress(phone.history, played: played, hiding: preview.blocked),
+            history: plan.phone.order[.history] ?? []
         )
         var files = SyncCategory.allCases.filter(written.contains).map {
             SyncFileChange(name: $0.fileName, before: preview.contents.files[$0], after: desktop.encoded($0))

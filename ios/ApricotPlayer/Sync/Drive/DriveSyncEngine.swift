@@ -112,7 +112,9 @@ actor DriveSyncEngine {
 
     /// Also useful without a connection: the file dates tell later when the
     /// phone changed, so the newest listen wins even if it is sent late.
-    func capture(_ phone: Phone) throws {
+    /// - Parameter beforeRestore: the lists are about to be replaced. Their progress must be in
+    ///   the files first, or an undone restore is followed by Google Drive's older values.
+    func capture(_ phone: Phone, beforeRestore: Bool = false) throws {
         let known = try store.episodes()
         var phone = phone
         phone.data.recall(known)
@@ -139,10 +141,17 @@ actor DriveSyncEngine {
                 && !(conflict.id.category == .positions && recent.contains(conflict.id.key))
             choices[conflict.id] = conflict.joined != nil ? .both : isRestored ? .computer : .phone
         }
-        let changes = plan.changes(choices: choices, deleting: true)
+        var changes = plan.changes(choices: choices, deleting: true)
+        // After a restore that was not synced yet, only what was heard since is the listener's own.
+        if beforeRestore, restoredAt != nil {
+            changes = changes.filter { $0.category == .positions && recent.contains($0.key) }
+        }
         var result = desktop
         let played = HistoryTimes.byAddress(phone.data.history, played: phone.played, hiding: blocked)
-        var written = result.apply(changes, source: plan.phone.tracks, hiding: blocked, now: .now, played: played)
+        var written = result.apply(
+            changes, source: plan.phone.tracks, hiding: blocked, now: .now, played: played,
+            history: plan.phone.order[.history] ?? []
+        )
         if plan.phone.records[.history] != nil {
             if let history = HistoryTimes.refresh(result.documents[.history], played: played, hiding: blocked) {
                 try result.insert(history, for: .history)
@@ -161,6 +170,10 @@ actor DriveSyncEngine {
         var records = plan.nextBase(choices: choices, deleting: true, holding: [])
         // What the files have and the phone does not is still on its way there.
         for change in changes where change.target == .phone { records[change.category, default: [:]][change.key] = change.old }
+        // The first merge dates every position by this file, also when an earlier capture wrote it.
+        if try DriveBridge.call(.init(root: path(store.data))).state.last == nil {
+            try backdate(result.documents[.positions], of: phone, hiding: blocked)
+        }
         // First, because the next capture relies on it as soon as there is a base.
         try store.save(phone.data.memory)
         try store.save(records, in: store.data)
@@ -168,6 +181,27 @@ actor DriveSyncEngine {
             record.restoredAt = nil
             try store.save(record)
         }
+    }
+
+    /// Positions that were never synced count as old as the oldest one among them, so none beats
+    /// a newer one of another device. One without a known time makes that the start of time.
+    private func backdate(_ positions: JSONValue?, of phone: Phone, hiding blocked: Set<String>) throws {
+        guard let keys = positions?.fields?.keys, !keys.isEmpty else { return }
+        var dates = HistoryTimes.byAddress(phone.data.everyTrack, played: phone.played, hiding: blocked)
+        // Episodes whose podcast is gone, and positions under the address itself.
+        for (id, date) in phone.played {
+            guard let address = phone.data.memory.addresses[id] ?? SyncAddress.portable(id) else { continue }
+            dates[address] = max(dates[address] ?? date, date)
+        }
+        let oldest = keys.map { key in
+            SyncAddress.portable(key).flatMap { dates[$0] } ?? Date(timeIntervalSince1970: 0)
+        }.min()
+        do {
+            try FileManager.default.setAttributes(
+                [.modificationDate: oldest ?? Date(timeIntervalSince1970: 0)],
+                ofItemAtPath: path(store.data.appending(path: SyncCategory.positions.fileName))
+            )
+        } catch { throw DriveError.local }
     }
 
     // MARK: Files and Google Drive

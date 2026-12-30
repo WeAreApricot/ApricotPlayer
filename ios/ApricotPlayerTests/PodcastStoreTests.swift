@@ -196,6 +196,50 @@ final class PodcastStoreTests {
         #expect(try secrets.read(PodcastLogin.secretKey(feed.id)) == nil)
     }
 
+    @Test func aPodcastThatHadALoginStaysPrivateUntilItOpensWithoutOne() async throws {
+        await service.set(url, .success(document([1])))
+        let store = makeStore()
+        let login = PodcastLogin(user: "ana", password: "skrito")
+        let feed = try await store.subscribe(to: url.absoluteString, login: login)
+        let episode = try #require(feed.track(for: feed.episodes[0]))
+        let fixture = try PlaybackFixture()
+        defer { fixture.close() }
+        fixture.library.history = [episode]
+
+        /// Neither a backup nor a sync may take the episode along.
+        func isPrivate(_ store: PodcastStore) -> Bool {
+            var contents = PhoneContents(podcasts: store.library)
+            contents.library.history = [episode]
+            let phone = PhoneData(
+                library: fixture.library, feeds: store.feeds, formerLoginFeeds: store.library.formerLoginFeeds ?? []
+            )
+            let inBackup = contents.withoutPrivateItems().contents.library.history
+            let inSync = phone.snapshot(hiding: phone.privateAddresses).records[.history] ?? [:]
+            return inBackup.isEmpty && inSync.isEmpty
+        }
+
+        store.unsubscribe(feed.id)
+        await store.flush()
+        let restarted = makeStore()
+        await restarted.load()
+        #expect(isPrivate(restarted))
+
+        try await restarted.subscribe(to: url.absoluteString, login: login)
+        try restarted.removeLogin(feedID: feed.id)
+        #expect(isPrivate(restarted))
+        await service.set(url, .failure(PodcastError.invalidResponse))
+        _ = await restarted.refreshAll()
+        #expect(isPrivate(restarted))
+        // A restore from before the subscription keeps it private, too.
+        try await restarted.replace(with: PodcastLibrary())
+        #expect(isPrivate(restarted))
+
+        await service.set(url, .success(document([1])))
+        try await restarted.subscribe(to: url.absoluteString)
+        _ = await restarted.refreshAll()
+        #expect(!isPrivate(restarted))
+    }
+
     @Test func onlyThePodcastServerGetsTheLoginAndOnlyOnce() throws {
         let login = PodcastLogin(user: "ana", password: "skrito")
         func answer(_ host: String, port: Int = 443, scheme: String = "https", failures: Int = 0) -> URLCredential? {

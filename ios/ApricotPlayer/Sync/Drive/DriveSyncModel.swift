@@ -260,6 +260,13 @@ final class DriveSyncModel {
         defer { isWorking = false }
         status = try await engine.status()
         guard status != nil else { return false }
+        player.savePosition()
+        do {
+            try await engine.capture(try await phone(), beforeRestore: true)
+        } catch {
+            // The restore goes on: it can be the way out of unreadable data, and the restore point keeps the phone as it is.
+            ErrorLog.shared.record(.backup, error)
+        }
         // Also with automatic sync off: the user can start the next one.
         let wasAutomatic = try await engine.pauseForRestore()
         status?.isAutomatic = false

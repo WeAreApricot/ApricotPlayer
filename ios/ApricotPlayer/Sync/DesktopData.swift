@@ -123,10 +123,11 @@ struct DesktopData: Sendable {
 
     /// - Parameter source: tracks of the phone, for rows new to the computer.
     /// - Parameter played: when the phone last played an address.
+    /// - Parameter history: the phone's history, newest first.
     /// - Returns: the categories whose files have to be written.
     mutating func apply(
         _ changes: [SyncChange], source: [String: Track], hiding blocked: Set<String>, now: Date,
-        played: [String: Date] = [:]
+        played: [String: Date] = [:], history: [String] = []
     ) -> Set<SyncCategory> {
         let changes = Dictionary(grouping: changes.filter { $0.target == .computer }, by: \.category)
         // Rows already on the computer know more about the item than the phone does.
@@ -158,7 +159,9 @@ struct DesktopData: Sendable {
             }
             var rows = documents[category]?.items ?? []
             var added: [JSONValue] = []
-            var playedAt = time + 0.001
+            let playedAt = category == .history
+                ? Self.playTimes(of: history, rows: rows, played: played, hiding: blocked)
+                : [:]
             for change in list {
                 switch category {
                 case .positions:
@@ -174,10 +177,8 @@ struct DesktopData: Sendable {
                         if category == .later {
                             row = row.setting("apricot_saved_ms", to: .integer(Int64(time * 1000) - Int64(added.count)))
                         } else if category == .history {
-                            // Without a known time it stays behind the one it follows.
-                            playedAt = played[change.key]?.timeIntervalSince1970 ?? playedAt - 0.001
                             row = row.setting("action", to: .string("played"))
-                                .setting("timestamp", to: .number(playedAt))
+                                .setting("timestamp", to: .number(playedAt[change.key] ?? 0.001))
                         }
                         added.append(row)
                     }
@@ -189,6 +190,23 @@ struct DesktopData: Sendable {
             documents[category] = .array(rows)
         }
         return Set(changes.keys)
+    }
+
+    /// When each entry was played. One without a known time goes just above the next older one that has it,
+    /// or to the start of time: it must never count as newer than a real play on another device.
+    private static func playTimes(
+        of history: [String], rows: [JSONValue], played: [String: Date], hiding blocked: Set<String>
+    ) -> [String: Double] {
+        let written = rows.reduce(into: [String: Double]()) { result, row in
+            guard let address = DesktopRow.address(row, hiding: blocked), let time = row["timestamp"]?.seconds else { return }
+            result[address] = max(result[address] ?? 0, time)
+        }
+        var older = 0.0
+        return history.reversed().reduce(into: [:]) { result, address in
+            // Not zero: the desktop reads that as no time at all and asks which row to keep.
+            older = played[address]?.timeIntervalSince1970 ?? written[address] ?? older + 0.001
+            result[address] = older
+        }
     }
 
     private static let mediaFields: Set<String> = [

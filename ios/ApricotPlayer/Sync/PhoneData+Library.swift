@@ -2,11 +2,15 @@ import Foundation
 
 @MainActor
 extension PhoneData {
-    init(library: Library, feeds: [PodcastFeed] = PodcastStore.shared.feeds) {
+    init(
+        library: Library, feeds: [PodcastFeed] = PodcastStore.shared.feeds,
+        formerLoginFeeds: Set<String> = PodcastStore.shared.library.formerLoginFeeds ?? []
+    ) {
         tracks = library.tracks
         // Subscription-only episodes are absent from Library, even after playback
         // when history is disabled. Only the mapping is needed, never the audio.
         self.feeds = Dictionary(feeds.map { ($0.id, $0.hasLogin == true) }, uniquingKeysWith: { $0 || $1 })
+        for id in formerLoginFeeds { self.feeds[id] = true }
         for feed in feeds {
             tracks.append(contentsOf: feed.episodes.compactMap { feed.track(for: $0) })
         }
