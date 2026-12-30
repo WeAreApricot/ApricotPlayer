@@ -12,8 +12,8 @@ struct LibraryHome: View {
     @Environment(Player.self) private var player
     @Environment(ImportFlow.self) private var importer
     @AppStorage("pinned") private var pinned = "files,podcasts,radio,later"
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var visibleHistory: [Track]?
+    @State private var focusedRecent: String?
     let home: Bool
     private var shortcuts: [Destination] {
         pinned.split(separator: ",").compactMap { Destination(rawValue: String($0)) }
@@ -25,7 +25,10 @@ struct LibraryHome: View {
                 List {
                     if home { listening } else { catalog }
                 }
-                .onAppear { if home { visibleHistory = Array(library.history.prefix(6)) } }
+                .onDisappear {
+                    focusedRecent = nil
+                    visibleHistory = nil
+                }
                 .onChange(of: library.history.isEmpty) { _, empty in
                     if empty { visibleHistory = nil }
                 }
@@ -58,8 +61,7 @@ struct LibraryHome: View {
 
     @ViewBuilder private var listening: some View {
         // Keep the activated recent row mounted while VoiceOver is reading it.
-        let frozen = voiceOver && visibleHistory?.isEmpty == false ? visibleHistory : nil
-        let last = frozen?.first ?? library.last
+        let last = library.last
         if let track = last {
             Section("Nadaljuj") { TrackRow(track: track) }
         }
@@ -82,11 +84,19 @@ struct LibraryHome: View {
                     .swipeActions { Button("Odstrani", systemImage: "pin.slash") { toggle(destination) } }
             }
         }
-        let recent = (frozen ?? library.history).filter { $0.id != last?.id }.prefix(5)
+        let recent = visibleHistory ?? Array(library.history.filter { $0.id != last?.id }.prefix(5))
         if !recent.isEmpty {
             Section("Pred kratkim") {
                 ForEach(recent) { track in
-                    TrackRow(track: track)
+                    TrackRow(track: track, voiceOverFocusChanged: { focused in
+                        if focused {
+                            focusedRecent = track.id
+                            visibleHistory = recent
+                        } else if focusedRecent == track.id {
+                            focusedRecent = nil
+                            visibleHistory = nil
+                        }
+                    })
                 }
             }
         }

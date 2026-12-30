@@ -167,6 +167,17 @@ struct PlaylistFileTests {
         #expect(String(decoding: export.data, as: UTF8.self).contains("secret") == false)
     }
 
+    @Test func privateStationMetadataDoesNotLeaveThePhone() throws {
+        let file = try parse("""
+        {"version":1,"title":"Mix","items":[{"id":"s","source":"direct","kind":"live_stream","title":"Radio",
+          "url":"https://example.com/stream","metadata":{"radio_station_id":"https://example.com/a?token=secret"}}]}
+        """, "json")
+        let result = PlaylistImport.make(file, name: "Mix", resolver: resolver())
+        #expect(result.tracks.count == 1)
+        let export = try PlaylistExport(Playlist(name: "Mix", tracks: result.tracks), as: .json)
+        #expect(!String(decoding: export.data, as: UTF8.self).contains("secret"))
+    }
+
     @Test func jsonComesBackWithIdentitiesAndRepeats() throws {
         let export = try PlaylistExport(mixed, as: .json)
         let file = try PlaylistFileParser.parse(export.data, fileExtension: "json")

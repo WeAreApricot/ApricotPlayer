@@ -34,7 +34,10 @@ struct DesktopPlaylistItem: Codable {
         case .audioVault: (source, kind) = ("audiovault", "unknown")
         case .radio:
             (source, kind) = ("direct", "live_stream")
-            metadata?.radioStation = track.id.hasPrefix("radio:") ? String(track.id.dropFirst("radio:".count)) : track.id
+            let station = track.id.hasPrefix("radio:") ? String(track.id.dropFirst("radio:".count)) : track.id
+            if !station.contains("://"), !station.contains("?"), !station.contains("#") {
+                metadata?.radioStation = station
+            }
         case .iptv: return nil
         }
     }

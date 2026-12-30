@@ -277,7 +277,7 @@ final class Downloads {
         }
         let record = records[index]
         transport.start(DownloadRequest(
-            token: token, url: record.track.url, title: record.track.title, medium: record.medium,
+            token: token, url: record.track.requestURL, title: record.track.title, medium: record.medium,
             resumeData: record.medium == .file ? files.takeResumeData(for: id) : nil
         ))
         announce(String(localized: "Prenos se je začel."))

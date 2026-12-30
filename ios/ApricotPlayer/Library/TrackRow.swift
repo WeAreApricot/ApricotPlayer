@@ -4,6 +4,7 @@ struct TrackRow: View {
     let track: Track
     var context: [Track] = []
     var index: Int = 0
+    var voiceOverFocusChanged: ((Bool) -> Void)?
     @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
@@ -55,6 +56,7 @@ struct TrackRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityFocused($focused)
+            .onChange(of: focused) { _, value in voiceOverFocusChanged?(value) }
             .accessibilityActions { actions }
             .accessibilityHint("Predvaja posnetek")
             Menu { actions } label: {

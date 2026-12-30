@@ -161,20 +161,26 @@ struct SyncTests {
         #expect(conflict.joined == .playlist(["a", "b", "a"]))
     }
 
-    @MainActor @Test func subscribedEpisodeUsesImportedPositionBeforeFirstPlay() throws {
+    @MainActor @Test(arguments: ["http", "https"])
+    func subscribedEpisodeUsesImportedPositionBeforeFirstPlay(scheme: String) throws {
+        let key = "\(scheme)://media.example.com/a.mp3"
         let file = URL.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let library = Library(file: file)
         var feed = PodcastFeed(url: try #require(URL(string: "https://example.org/rss")))
-        let episode = PodcastEpisode(id: "podcast:feed#guid", title: "A", mediaURL: URL(string: address("a")))
+        let episode = PodcastEpisode(id: "podcast:feed#guid", title: "A", mediaURL: URL(string: key))
         feed.episodes = [episode]
+        let track = try #require(feed.track(for: episode))
+        #expect(track.url.absoluteString == key)
+        #expect(track.requestURL.absoluteString == address("a"))
+        #expect(try DownloadPolicy.medium(for: track) == .file)
         var phone = PhoneData(library: library, feeds: [feed])
-        phone.apply([SyncChange(target: .phone, category: .positions, key: address("a"), title: "A",
+        phone.apply([SyncChange(target: .phone, category: .positions, key: key, title: "A",
                                 old: nil, new: .position(100))], source: [:], hiding: [])
         #expect(phone.positions[episode.id] == 100)
-        phone.positions[address("a")] = 100
+        phone.positions[key] = 100
         phone.positions[episode.id] = 40
-        #expect(phone.snapshot(hiding: []).records[.positions]?[address("a")] == .position(40))
+        #expect(phone.snapshot(hiding: []).records[.positions]?[key] == .position(40))
     }
 
     @Test func playlistKeepsEntriesThePhoneCannotSee() throws {

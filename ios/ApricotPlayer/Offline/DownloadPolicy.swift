@@ -16,7 +16,7 @@ enum DownloadPolicy {
         case .direct, .episode: break
         }
         if track.url.isFileURL { throw .alreadyLocal }
-        guard permits(track.url) else { throw .unsupportedSource }
+        guard permits(track.requestURL) else { throw .unsupportedSource }
         return track.url.pathExtension.lowercased() == "m3u8" ? .hls : .file
     }
 

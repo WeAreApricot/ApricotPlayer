@@ -22,5 +22,11 @@ struct Track: Identifiable, Hashable, Codable, Sendable {
         self.artwork = artwork
     }
 
+    /// Keep the publisher's URL as the desktop sync key. Upgrade only the request.
+    var requestURL: URL {
+        if kind == .episode, let secure = PodcastClient.secureVariant(of: url) { return secure }
+        return url
+    }
+
     var isLive: Bool { kind == .radio || kind == .iptv }
 }
