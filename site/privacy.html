@@ -23,8 +23,16 @@
 
   <main id="content">
     <h1>Privacy policy</h1>
-    <p>Effective 16 December 2026.</p>
-    <p>WeAreApricot maintains ApricotPlayer for Windows and macOS and this website. You can play local files without an ApricotPlayer account. This policy covers stable and beta versions, including optional <a href="#google">Google Drive sync and backups</a>.</p>
+    <p>Effective 30 December 2026.</p>
+    <p>WeAreApricot maintains ApricotPlayer for Windows, macOS and iPhone and maintains this website. You can play local files without an ApricotPlayer account. This policy covers stable and beta versions, including optional <a href="#google">Google Drive sync and backups</a>.</p>
+
+    <h2 id="iphone">ApricotPlayer for iPhone</h2>
+    <p>The iPhone app stores your library, playback positions, preferences, downloads and subscriptions on your device. It copies imported media into its own storage. Recordings use the microphone only when you start recording. Documents, including recordings and exported audio, can be accessed through Files and file sharing. Device backups may include app data.</p>
+    <p>Online features contact Apple for podcast searches, Radio Browser for stations, AudioVault when you use its catalog or account, and the providers of feeds, streams and other content you choose. Subscriptions may refresh and download new episodes in the background. The app uses the iOS Keychain for saved sign-in information. You can turn off listening history and clear it in Settings.</p>
+    <p>When you choose a folder for desktop sync, the app reads and writes library data there after you review the changes. Anyone with access to that folder may be able to read titles, URLs and listening activity. The app keeps local recovery copies. A folder provider may sync these files according to its own policy. The iPhone app can import desktop backups locally. Spotify and YouTube integrations apply only to the desktop app.</p>
+
+    <p>When you connect <a href="#google">Google Drive</a> on iPhone, the app can sync favorites, Listen Later, playlists, bookmarks, playback positions and history with your computers. Other categories already in your Drive data are preserved. Automatic sync can run when you open or leave the app or stop listening. You can turn it off or disconnect in the sync settings.</p>
+    <p>Looking up lyrics sends the track title and any supplied artist, album and duration to LRCLIB. The share extension passes files and links you select to the app through a shared folder on the device. If you add the playback widget, the title and playback progress may appear on the Lock Screen. Local backup exports are readable JSON files. Choose a private location for them.</p>
 
     <h2>Data kept on your computer</h2>
     <p>ApricotPlayer saves your settings, favorites, playlists, history, bookmarks, playback positions, subscriptions, podcast feeds and similar data in your user profile: <code>%APPDATA%\ApricotPlayer</code> on Windows and <code>~/Library/Application Support/ApricotPlayer</code> on Mac. The app keeps the profile until you remove it. Exports, downloads and recordings remain in the folders you chose. Local logs and diagnostic reports can contain paths, URLs and media titles. Review them before sharing.</p>
@@ -36,7 +44,7 @@
     <h3>YouTube</h3>
     <p>ApricotPlayer uses YouTube API Services for features such as video details and comments. The <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and <a href="https://policies.google.com/privacy">Google Privacy Policy</a> apply. My YouTube uses your signed-in session to load account content. If you enable watch history reporting, the app sends playback activity to YouTube. Actions such as liking a video or adding it to a playlist change your YouTube account. Manage those changes on YouTube. Removing the local profile does not erase your online history.</p>
     <h3>Other providers</h3>
-    <p>Spotify receives playback requests and changes you make to your library and playlists. Optional listening-history reporting is off by default. AudioVault receives sign-in requests when you connect. SoundCloud, podcast hosts, radio stations, IPTV providers and other sources receive requests for the content you select. Each provider handles those requests under its own policy.</p>
+    <p>Spotify receives playback requests and changes you make to your library and playlists. Smart playlists by tempo and lists sorted by tempo load short song previews from Spotify and measure them on your computer. Playlists and Liked Songs that you sort are kept on your computer, so they open faster; removing the Spotify account from ApricotPlayer deletes them. Optional listening-history reporting is off by default. AudioVault receives sign-in requests when you connect. SoundCloud, podcast hosts, radio stations, IPTV providers and other sources receive requests for the content you select. Each provider handles those requests under its own policy.</p>
 
     <h2 id="google">Google Drive sync and backups</h2>
     <p>Available from the 2.3 beta, sync and backups through Google Drive are optional and off until you connect your Google account in the app.</p>
@@ -58,18 +66,18 @@
     <p>Your media files are never uploaded. Web addresses that contain a login, password or token, and local addresses such as <code>localhost</code>, IP addresses and <code>.local</code> names, stay on your computer. Settings sync only from a fixed list of ordinary preferences; passwords, sign-ins and cookies for other services are never synced.</p>
 
     <h3>Encryption</h3>
-    <p>Encryption is on by default. ApricotPlayer encrypts your data on your computer (Argon2id and XChaCha20-Poly1305) before uploading it, with a password and a recovery key that only you have. Keep the recovery key separate from your computer. WeAreApricot cannot reset your encryption password or recover your encrypted data. If you turn encryption off, your data is stored unencrypted in your own Google Drive, where it remains private to your Google account.</p>
+    <p>Encryption is on by default. ApricotPlayer encrypts your data on your device (Argon2id and XChaCha20-Poly1305) before uploading it, with a password and a recovery key that only you have. Keep the recovery key separate from your computer. WeAreApricot cannot reset your encryption password or recover your encrypted data. If you turn encryption off, your data is stored unencrypted in your own Google Drive, where it remains private to your Google account.</p>
 
     <h3>How your Google sign-in is kept</h3>
-    <p>ApricotPlayer signs in through Google's own sign-in page in your browser; it never sees your Google password. The sign-in it receives is stored protected on your computer: encrypted for your Windows user account on Windows, and in the Keychain on Mac. Your sync password is stored in the same way.</p>
+    <p>ApricotPlayer signs in through Google's own sign-in page in your browser; it never sees your Google password. The sign-in it receives is stored protected on your computer: encrypted for your Windows user account on Windows, and in the Keychain on Mac and iPhone. Your sync password is stored in the same way.</p>
 
     <h3>How Google data is used and shared</h3>
-    <p>ApricotPlayer uses the data it reads from your Google Drive only to sync and restore your own ApricotPlayer data on your own computers. Data goes directly between your computers and Google; it is not sent to the developer or any other party, not sold, not used for advertising, and not used to train AI or machine learning models.</p>
+    <p>ApricotPlayer uses the data it reads from your Google Drive only to sync and restore your own ApricotPlayer data on your own devices. Data goes directly between your devices and Google; it is not sent to the developer or any other party, not sold, not used for advertising, and not used to train AI or machine learning models.</p>
     <p>ApricotPlayer's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
 
     <h3>Removing your data</h3>
     <ul>
-      <li><strong>Sync data:</strong> choose <em>Disconnect from Google Drive</em> in the app's <em>Sync and backups (Google Drive)</em> on each of your computers, then in Google Drive open <em>Settings</em>, <em>Manage apps</em>, find ApricotPlayer and choose <em>Delete hidden app data</em>.</li>
+      <li><strong>Sync data:</strong> choose <em>Disconnect from Google Drive</em> in the app's <em>Sync and backups (Google Drive)</em> on each connected device, then in Google Drive open <em>Settings</em>, <em>Manage apps</em>, find ApricotPlayer and choose <em>Delete hidden app data</em>.</li>
       <li><strong>Backups:</strong> delete the folder <em>ApricotPlayer Backups</em> or any file in it in Google Drive.</li>
       <li><strong>Access:</strong> remove ApricotPlayer's access at any time on your <a href="https://myaccount.google.com/connections">Google account's third-party connections page</a>.</li>
       <li><strong>Your computer:</strong> use <em>Delete all ApricotPlayer data</em> in the app's settings, or delete the data folder named above.</li>
