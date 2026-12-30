@@ -124,7 +124,7 @@ struct IPTVStoreTests {
             }
         }
         let store = store(server)
-        try store.save(draft(.stalker, address: "http://portal.test/c/"), replacing: nil)
+        try store.save(draft(.stalker, address: "https://portal.test/c/"), replacing: nil)
         let source = try #require(store.sources.first)
         let session = store.session(for: source)
         await session.open()
@@ -170,7 +170,8 @@ struct IPTVStoreTests {
     @Test func incompleteForms() {
         #expect(throws: IPTVError.incomplete) { try IPTVDraft(name: " ").checked() }
         #expect(throws: IPTVError.needsWebAddress) { try draft(.playlist, address: "tv.test").checked() }
-        var portal = draft(.stalker, address: "http://portal.test")
+        #expect(throws: IPTVError.needsWebAddress) { try draft(.xtream, address: "http://portal.test").checked() }
+        var portal = draft(.stalker, address: "https://portal.test")
         portal.secret.mac = "00:1A:79"
         #expect(throws: IPTVError.invalidMAC) { try portal.checked() }
     }

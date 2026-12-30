@@ -151,6 +151,7 @@ final class SyncModel {
         isWorking = true
         defer { isWorking = false }
         do {
+            await PodcastStore.shared.load()
             try await task()
         } catch let error as CocoaError where error.code == .userCancelled {
             return

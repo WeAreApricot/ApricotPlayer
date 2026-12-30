@@ -70,7 +70,7 @@ final class CappedLoader: NSObject, URLSessionDataDelegate, Sendable {
             state.redirects += 1
             return state.redirects
         }
-        guard count <= 5, let target = request.url, target.isWebAddress else { return nil }
+        guard count <= 5, let target = request.url, target.isWebAddress, target.scheme?.lowercased() == "https" else { return nil }
         var next = request
         // iOS drops the authorization on every redirect, also within one server.
         let isSameServer = target.hasSameOrigin(as: task.originalRequest?.url)

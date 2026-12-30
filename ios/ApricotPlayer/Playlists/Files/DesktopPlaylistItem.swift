@@ -21,11 +21,11 @@ struct DesktopPlaylistItem: Codable {
     /// `nil` for a track that must not leave the device or has no address elsewhere.
     init?(_ track: Track) {
         guard let location = PlaylistLocation.shared(track) else { return nil }
-        id = track.id
+        id = SyncAddress.isShareable(name: track.id) ? track.id : location
         title = track.title
-        channel = track.subtitle
+        channel = SyncAddress.isShareable(name: track.subtitle) ? track.subtitle : nil
         duration = track.duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-        metadata = DesktopPlaylistMetadata(thumbnail: track.artwork.flatMap { $0.isFileURL ? nil : $0.absoluteString })
+        metadata = DesktopPlaylistMetadata(thumbnail: track.artwork.flatMap { SyncAddress.portable($0.absoluteString) })
         if track.url.isFileURL { localPath = location } else { url = location }
         switch track.kind {
         case .file: (source, kind) = ("local", "audio")

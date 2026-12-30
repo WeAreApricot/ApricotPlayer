@@ -27,7 +27,8 @@ final class NavigationTests: XCTestCase {
         let address = app.textFields["link.address"]
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         address.tap()
-        address.typeText("https://example.invalid/check.m4a")
+        let filename = "check-\(UUID().uuidString.prefix(8)).m4a"
+        address.typeText("https://example.invalid/" + filename)
         app.buttons["link.save"].tap()
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         app.terminate()
@@ -35,6 +36,6 @@ final class NavigationTests: XCTestCase {
         let later = app.buttons["open.later"]
         XCTAssertTrue(later.waitForExistence(timeout: 10))
         later.tap()
-        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "check.m4a")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", filename)).firstMatch.waitForExistence(timeout: 5))
     }
 }

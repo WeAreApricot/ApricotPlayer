@@ -111,7 +111,7 @@ struct SyncTests {
         }
     }
 
-    @Test func anotherCopyOfTheFolderDeletesNothing() async throws {
+    @Test func missingPairMarkerNeverPropagatesDeletions() async throws {
         try await withFolder { folder, engine in
             var phone = PhoneData()
             phone.favorites = [try track("a")]
@@ -153,6 +153,28 @@ struct SyncTests {
             #expect(saved[address("a")]?.seconds == 40)
             #expect(saved["C:\\a.mp3"]?.seconds == 9)
         }
+    }
+
+    @Test func playlistMergeKeepsRepeatedEntries() {
+        let conflict = SyncConflict(id: SyncKey(category: .playlists, key: "Mix"), title: "Mix",
+                                    phone: .playlist(["a", "a"]), computer: .playlist(["a", "b"]))
+        #expect(conflict.joined == .playlist(["a", "b", "a"]))
+    }
+
+    @MainActor @Test func subscribedEpisodeUsesImportedPositionBeforeFirstPlay() throws {
+        let file = URL.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let library = Library(file: file)
+        var feed = PodcastFeed(url: try #require(URL(string: "https://example.org/rss")))
+        let episode = PodcastEpisode(id: "podcast:feed#guid", title: "A", mediaURL: URL(string: address("a")))
+        feed.episodes = [episode]
+        var phone = PhoneData(library: library, feeds: [feed])
+        phone.apply([SyncChange(target: .phone, category: .positions, key: address("a"), title: "A",
+                                old: nil, new: .position(100))], source: [:], hiding: [])
+        #expect(phone.positions[episode.id] == 100)
+        phone.positions[address("a")] = 100
+        phone.positions[episode.id] = 40
+        #expect(phone.snapshot(hiding: []).records[.positions]?[address("a")] == .position(40))
     }
 
     @Test func playlistKeepsEntriesThePhoneCannotSee() throws {

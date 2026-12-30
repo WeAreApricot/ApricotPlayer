@@ -5,9 +5,9 @@ enum PlaylistLocation {
     /// A web address without a login, or the path inside this app's Documents.
     /// `nil` for private channels and stations, which stay on the device.
     static func shared(_ track: Track) -> String? {
-        guard track.kind != .iptv else { return nil }
+        guard track.kind != .iptv, track.kind != .audioVault, SyncAddress.isShareable(name: track.title) else { return nil }
         if track.url.isFileURL { return documentsPath(track.url) ?? track.url.lastPathComponent }
-        guard isPublicWeb(track.url) else { return nil }
+        guard SyncAddress.portable(track.url.absoluteString) != nil else { return nil }
         return track.url.absoluteString
     }
 

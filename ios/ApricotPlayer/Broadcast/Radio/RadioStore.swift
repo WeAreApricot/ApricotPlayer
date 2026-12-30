@@ -113,12 +113,13 @@ final class RadioStore {
     func saveStation(name: String, address: String, replacing old: Station?) async throws {
         let name = name.trimmed
         guard !name.isEmpty, !address.trimmed.isEmpty else { throw RadioError.incompleteStation }
-        guard let typed = URL.web(address) else { throw RadioError.badAddress }
+        guard let typed = URL.web(address), typed.scheme?.lowercased() == "https" else { throw RadioError.badAddress }
         var stream = typed
         if StationPlaylist.isPlaylist(typed) {
             do {
                 let data = try await client.http.fetch(BroadcastHTTP.request(typed, timeout: 10), 65_536)
                 guard let first = StationPlaylist.firstStream(in: String(decoding: data, as: UTF8.self)) else { throw RadioError.unreadableStation }
+                guard first.scheme?.lowercased() == "https" else { throw RadioError.badAddress }
                 stream = first
             } catch is HTTPFailure {
                 throw RadioError.unreadableStation

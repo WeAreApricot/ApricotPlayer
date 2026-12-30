@@ -21,7 +21,7 @@ enum DownloadPolicy {
     }
 
     static func permits(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+        guard let scheme = url.scheme?.lowercased(), scheme == "https",
               let host = url.host()?.lowercased(), host.isEmpty == false else { return false }
         return excludedDomains.contains { host == $0 || host.hasSuffix(".\($0)") } == false
     }

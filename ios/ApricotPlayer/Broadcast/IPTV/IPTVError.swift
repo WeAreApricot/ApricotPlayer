@@ -13,7 +13,7 @@ enum IPTVError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .incomplete: String(localized: "Vpiši ime vira in naslov seznama ali strežnika.")
-        case .needsWebAddress: String(localized: "Vpiši naslov, ki se začne s http:// ali https://.")
+        case .needsWebAddress: String(localized: "Vpiši naslov, ki se začne s https://.")
         case .invalidMAC: String(localized: "Vpiši naslov MAC portala kot šest parov, ločenih z dvopičji, na primer 00:1A:79:00:00:00.")
         case .cannotSave: String(localized: "Podatkov IPTV ni bilo mogoče varno shraniti na tem iPhonu.")
         case .credentialsLocked: String(localized: "Shranjene prijave na tem iPhonu ni mogoče odkleniti. Uredi vir in jo vpiši znova.")

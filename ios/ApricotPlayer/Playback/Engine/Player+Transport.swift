@@ -199,11 +199,20 @@ extension Player {
         guard let current, !isLive else { return }
         lastSavedAt = elapsed
         // The beginning is the same as having no position.
+        clearLegacyPosition(for: current)
         library.positions[current.id] = elapsed < 1 ? nil : elapsed
     }
 
+    func clearLegacyPosition(for track: Track) {
+        if track.kind == .episode, let url = SyncAddress.portable(track.url.absoluteString),
+           url != track.id, library.positions[url] != nil { library.positions[url] = nil }
+    }
+
     func startPosition(for track: Track) -> Double {
-        if preferences.remembersPosition, let saved = library.positions[track.id], saved.isFinite, saved > 0 { return saved }
+        let legacy = track.kind == .episode ? SyncAddress.portable(track.url.absoluteString) : nil
+        if preferences.remembersPosition,
+           let saved = library.positions[track.id] ?? legacy.flatMap({ library.positions[$0] }),
+           saved.isFinite, saved > 0 { return saved }
         return track.kind == .episode ? Double(preferences.skipIntro) : 0
     }
 }

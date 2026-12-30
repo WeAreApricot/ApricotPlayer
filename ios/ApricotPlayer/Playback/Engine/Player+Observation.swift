@@ -10,7 +10,7 @@ extension Player {
                 Task { @MainActor in self?.bufferingChanged() }
             }
         ]
-        _ = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] time in
+        timeObserver = engine.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.tick(time.seconds) }
         }
         outputs.onStreamTitle = { [weak self] title in

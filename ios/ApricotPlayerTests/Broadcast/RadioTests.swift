@@ -81,7 +81,7 @@ struct RadioTests {
         #expect(try first.toggleFavorite(station))
         first.played(station)
         first.played(station)
-        try first.setFilters(global: RadioFilters(httpsOnly: true), local: RadioFilters(codec: "AAC+"), for: .category(.trending))
+        try first.setFilters(global: RadioFilters(minimumBitrate: 64, onlyWorking: true), local: RadioFilters(codec: "AAC+"), for: .category(.trending))
         let second = store(server)
         #expect(second.library == first.library)
         #expect(second.library.recent.count == 1)

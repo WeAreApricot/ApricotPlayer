@@ -76,16 +76,19 @@ struct SyncFolder: Sendable {
         var done: [SyncFileChange] = []
         do {
             for file in files {
-                try write(file.after, to: file.name)
+                try write(file.after, to: file.name, replacing: file.before)
                 done.append(file)
             }
         } catch {
-            for file in done.reversed() { try? write(file.before, to: file.name) }
-            throw SyncError.writeFailed
+            // Never undo a change another writer made after our write.
+            for file in done.reversed() {
+                try? write(file.before, to: file.name, replacing: file.after)
+            }
+            throw (error as? SyncError) ?? .writeFailed
         }
     }
 
-    private func write(_ data: Data?, to name: String) throws {
+    private func write(_ data: Data?, to name: String, replacing expected: Data?) throws {
         let file = url.appending(path: name, directoryHint: .notDirectory)
         var coordination: NSError?
         var result: Result<Void, any Error> = .failure(SyncError.writeFailed)
@@ -93,6 +96,15 @@ struct SyncFolder: Sendable {
             writingItemAt: file, options: data == nil ? .forDeleting : .forReplacing, error: &coordination
         ) { file in
             result = Result {
+                // Check under the same coordination as the replacement.
+                if let expected {
+                    let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink != true,
+                          values.fileSize == expected.count,
+                          try Data(contentsOf: file) == expected else { throw SyncError.changed }
+                } else if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+                    throw SyncError.changed
+                }
                 if let data { try data.write(to: file, options: .atomic) } else {
                     try FileManager.default.removeItem(at: file)
                 }

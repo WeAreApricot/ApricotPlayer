@@ -14,12 +14,12 @@ final class AudioExporterTests {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    @Test(arguments: AudioExportFormat.allCases, AudioExportQuality.allCases)
-    func convertsWithoutTouchingTheSource(format: AudioExportFormat, quality: AudioExportQuality) async throws {
+    @Test(arguments: AudioExportFormat.allCases)
+    func convertsWithoutTouchingTheSource(format: AudioExportFormat) async throws {
         for (rate, channels) in [(8_000.0, 1), (44_100.0, 2), (96_000.0, 2)] {
             let source = try makeTone(name: "in-\(Int(rate))", seconds: 2, sampleRate: rate, channels: channels)
             let before = try Data(contentsOf: source)
-            let result = try await AudioExporter.export(request(source, format: format, quality: quality))
+            let result = try await AudioExporter.export(request(source, format: format))
             let samples = try read(result)
             #expect(result.pathExtension == format.fileExtension)
             #expect(abs(samples.seconds - 2) < 0.06)

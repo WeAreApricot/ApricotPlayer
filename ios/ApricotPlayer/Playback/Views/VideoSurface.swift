@@ -16,7 +16,9 @@ struct VideoSurface: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== engine { controller.player = engine }
+    }
 
     static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
         // Sound continues after the player screen closes.

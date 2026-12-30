@@ -11,8 +11,13 @@ struct SyncConflict: Identifiable, Sendable {
     /// Two versions of a playlist can be joined without losing an entry.
     var joined: SyncValue? {
         guard case .playlist(let here)? = phone, case .playlist(let there)? = computer else { return nil }
-        let known = Set(there)
-        return .playlist(there + here.filter { !known.contains($0) })
+        var remaining = there.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+        let extra = here.filter { address in
+            guard let count = remaining[address], count > 0 else { return true }
+            remaining[address] = count - 1
+            return false
+        }
+        return .playlist(there + extra)
     }
 
     /// Joining is only possible while both versions exist.

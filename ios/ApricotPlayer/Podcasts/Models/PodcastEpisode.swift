@@ -22,7 +22,7 @@ struct PodcastEpisode: Identifiable, Hashable, Codable, Sendable {
 
     func track(feedTitle: String, feedArtwork: URL? = nil) -> Track? {
         mediaURL.map {
-            Track(title: title, url: $0, subtitle: feedTitle, kind: .episode, id: id,
+            Track(title: title, url: PodcastClient.secureVariant(of: $0) ?? $0, subtitle: feedTitle, kind: .episode, id: id,
                   duration: duration, artwork: artwork ?? feedArtwork)
         }
     }

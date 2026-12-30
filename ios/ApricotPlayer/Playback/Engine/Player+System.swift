@@ -96,11 +96,20 @@ extension Player {
         if reason.flatMap(AVAudioSession.RouteChangeReason.init) == .oldDeviceUnavailable { pause() }
     }
 
-    private func mediaServicesReset() {
-        guard phase == .ready || phase == .loading else { return }
+    func mediaServicesReset() {
         let position = elapsed
+        let muted = engine.isMuted
         savePosition()
         closeItem()
+        engineObservations.removeAll()
+        if let timeObserver { engine.removeTimeObserver(timeObserver) }
+        outputs = PlaybackOutputs()
+        subtitleReader = SubtitleReader()
+        engine = AVPlayer()
+        engine.isMuted = muted
+        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        observeEngine()
+        resumesAfterInterruption = false
         isPlaying = false
         prepareIdle()
         if !isLive { elapsed = position }

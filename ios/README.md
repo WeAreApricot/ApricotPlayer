@@ -17,7 +17,7 @@ V Xcodu izberi shemo ApricotPlayer in simulator iPhona. Za preizkus na telefonu 
 
 - Na zavihku Poslušaj odpri datoteko ali neposredno povezavo HTTPS. V Knjižnici lahko uvoziš mapo brez začetka predvajanja. Zunanji posnetki se kopirajo v aplikacijo.
 - Na posnetku z VoiceOverjem podrsaj gor ali dol za dejanja. Izbira vrstice začne predvajanje. Nad zavihki odpreš predvajalnik z vrsto, poglavji, hitrostjo, časovnikom in zaznamki. Izenačevalnik in ReplayGain delujeta na lokalnih datotekah.
-- V Knjižnici so še podkasti, radio, IPTV, AudioVault in orodja za snemanje, izrezovanje, pretvorbo in branje uvoženih prepisov. Podpora za kodeke je odvisna od AVFoundation. Nekateri ponudniki zahtevajo prijavo ali HTTPS. Spotify in YouTube sta izpuščena.
+- V Knjižnici so še podkasti, radio, IPTV, AudioVault in orodja za snemanje, izrezovanje, pretvorbo in branje uvoženih prepisov. Podpora za kodeke je odvisna od AVFoundation. Za spletno predvajanje uporabi HTTPS. Pri prenosu iz AudioVaulta pusti aplikacijo odprto do konca prenosa. Spotify in YouTube sta izpuščena.
 - V Nastavitvah pripni najpogosteje uporabljene možnosti in spremeni njihov vrstni red.
 
 ## Prenos med računalnikom in iPhonom

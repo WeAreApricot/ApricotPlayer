@@ -9,7 +9,6 @@ struct RadioFilters: Codable, Equatable, Sendable {
     var minimumBitrate = 0
     var maximumBitrate = 0
     var onlyWorking = false
-    var httpsOnly = false
 
     static let initialForAllLists = RadioFilters(onlyWorking: true)
 
@@ -24,7 +23,7 @@ struct RadioFilters: Codable, Equatable, Sendable {
             && station.bitrate >= minimumBitrate
             && (maximumBitrate == 0 || station.bitrate <= maximumBitrate)
             && (!onlyWorking || station.lastcheckok == 1)
-            && (!httpsOnly || station.streamURL?.scheme?.lowercased() == "https")
+            && station.streamURL?.scheme?.lowercased() == "https"
     }
 
     /// Both filters at once in the query. Where they ask for different values
@@ -43,7 +42,7 @@ struct RadioFilters: Codable, Equatable, Sendable {
             items.append(URLQueryItem(name: "bitrateMax", value: String(maximum)))
         }
         if filters.contains(where: \.onlyWorking) { items.append(URLQueryItem(name: "hidebroken", value: "true")) }
-        if filters.contains(where: \.httpsOnly) { items.append(URLQueryItem(name: "is_https", value: "true")) }
+        items.append(URLQueryItem(name: "is_https", value: "true"))
         return items
     }
 

@@ -9,6 +9,8 @@ struct PlaylistExport: Sendable {
     let skippedCount: Int
 
     init(_ playlist: Playlist, as format: PlaylistFormat) throws {
+        var playlist = playlist
+        if !SyncAddress.isShareable(name: playlist.name) { playlist.name = "ApricotPlayer" }
         self.format = format
         filename = Self.safeName(playlist.name) + "." + format.fileExtension
         switch format {

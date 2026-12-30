@@ -78,6 +78,16 @@ struct PlayerTests {
         #expect(player.sleepTimer == .off)
     }
 
+    @Test func chapterTimerBelongsToOneQueueEntry() throws {
+        let fixture = try PlaybackFixture()
+        defer { fixture.close() }
+        let track = try fixture.recording("book", seconds: 5)
+        fixture.player.playAll([track, track])
+        fixture.player.setSleepTimer(.endOfChapter(stopAt: 3))
+        fixture.player.next()
+        #expect(fixture.player.sleepTimer == .off)
+    }
+
     @Test func timedSleepPausesAndRestoresVolume() async throws {
         let fixture = try PlaybackFixture { $0.fadesBeforeSleep = true }
         defer { fixture.close() }
@@ -157,6 +167,21 @@ struct PlayerTests {
         player.toggle()
         player.routeChanged(reason: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue)
         #expect(!player.isPlaying)
+    }
+
+    @Test func mediaResetWaitsForListenerAndResumesOnNewEngine() async throws {
+        let fixture = try PlaybackFixture()
+        defer { fixture.close() }
+        let player = fixture.player
+        let oldEngine = player.engine
+        player.play(try fixture.recording("book", seconds: 30), at: 10)
+        try await fixture.wait("playing") { player.elapsed > 10.1 }
+        player.mediaServicesReset()
+        #expect(!player.isPlaying)
+        #expect(player.engine !== oldEngine)
+        #expect(player.elapsed >= 10)
+        player.resume()
+        try await fixture.wait("playing on replacement engine") { player.phase == .ready && player.elapsed > 10.5 }
     }
 
     @Test func missingFileReportsErrorAndKeepsQueue() throws {

@@ -37,6 +37,9 @@ final class Player {
         didSet {
             guard queue != oldValue else { return }
             let track = queue.currentEntry?.track
+            if queue.currentEntry?.id != oldValue.currentEntry?.id, case .endOfChapter = sleepTimer {
+                setSleepTimer(.off)
+            }
             if track != current { current = track }
             persistQueue()
         }
@@ -59,13 +62,14 @@ final class Player {
 
     let library: Library
     let sound: SoundSettings
-    @ObservationIgnored let engine = AVPlayer()
+    var engine = AVPlayer()
+    @ObservationIgnored var timeObserver: Any?
     @ObservationIgnored let store: PlaybackSessionStore
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let nowPlaying = NowPlayingCenter()
     @ObservationIgnored let remote = RemoteCommands()
-    @ObservationIgnored let outputs = PlaybackOutputs()
-    @ObservationIgnored let subtitleReader = SubtitleReader()
+    @ObservationIgnored var outputs = PlaybackOutputs()
+    @ObservationIgnored var subtitleReader = SubtitleReader()
     @ObservationIgnored let backgroundTime = BackgroundTime()
 
     /// Changes with every opened item. Late callbacks from an older item compare it and stop.

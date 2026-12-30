@@ -6,6 +6,8 @@ struct TrackCollection: View {
     @Environment(ImportFlow.self) private var importer
     @Environment(Player.self) private var player
     @State private var query = ""
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var historyOrder: [String] = []
     @State private var alphabetical = false
     @State private var confirmClear = false
     @AccessibilityFocusState private var focused: String?
@@ -13,7 +15,11 @@ struct TrackCollection: View {
     private var tracks: [Track] {
         let list: [Track]
         switch source {
-        case .history: list = library.history
+        case .history:
+            if voiceOver && !historyOrder.isEmpty {
+                let current = Dictionary(library.history.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                list = historyOrder.compactMap { current[$0] }
+            } else { list = library.history }
         case .favorites: list = library.favorites
         case .later: list = library.later
         case .unfinished: list = library.allTracks.filter { !($0.isLive) && (library.positions[$0.id] ?? 0) > 0 }
@@ -57,6 +63,7 @@ struct TrackCollection: View {
             }
         }
         .navigationTitle(Text(source.name))
+        .onAppear { if source == .history { historyOrder = library.history.map(\.id) } }
         .searchable(text: $query)
         .toolbar {
             Button("Razvrsti po naslovu", systemImage: alphabetical ? "checkmark.circle" : "arrow.up.arrow.down") {

@@ -128,8 +128,9 @@ struct PlaylistFileTests {
         Playlist(name: "Pot/1", tracks: [
             .sample("Pesem", author: "Avtor", duration: 61.4),
             Track(title: "Epizoda\n2", url: URL(string: "https://example.com/2.mp3")!, subtitle: "Oddaja", kind: .episode, id: "podcast:f#2"),
-            Track(title: "Postaja", url: URL(string: "https://example.com/live")!, kind: .radio, id: "radio:abc"),
+            Track(title: "Postaja", url: URL(string: "https://example.com/stream")!, kind: .radio, id: "radio:abc"),
             Track(title: "Kanal", url: URL(string: "https://example.com/user/pass/1")!, kind: .iptv, id: "iptv:s/1"),
+            Track(title: "Žeton", url: URL(string: "https://example.com/media?token=secret")!),
             Track(title: "Prijava", url: URL(string: "https://user:secret@example.com/x")!, id: "login"),
             .sample("Pesem", author: "Avtor", duration: 61.4),
         ])
@@ -138,7 +139,7 @@ struct PlaylistFileTests {
     @Test func m3uLeavesOutPrivateAddresses() throws {
         let export = try PlaylistExport(mixed, as: .m3u8)
         #expect(export.filename == "Pot 1.m3u8")
-        #expect(export.skippedCount == 2)
+        #expect(export.skippedCount == 3)
         #expect(String(decoding: export.data, as: UTF8.self) == """
         #EXTM3U
         #PLAYLIST:Pot/1
@@ -147,7 +148,7 @@ struct PlaylistFileTests {
         #EXTINF:-1,Epizoda 2
         https://example.com/2.mp3
         #EXTINF:-1,Postaja
-        https://example.com/live
+        https://example.com/stream
         #EXTINF:61,Pesem
         Media/Pesem.mp3
 

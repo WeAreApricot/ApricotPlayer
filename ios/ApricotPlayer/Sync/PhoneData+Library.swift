@@ -2,8 +2,13 @@ import Foundation
 
 @MainActor
 extension PhoneData {
-    init(library: Library) {
+    init(library: Library, feeds: [PodcastFeed] = PodcastStore.shared.feeds) {
         tracks = library.tracks
+        // Subscription-only episodes are absent from Library, even after playback
+        // when history is disabled. Only the mapping is needed, never the audio.
+        for feed in feeds {
+            tracks.append(contentsOf: feed.episodes.compactMap { feed.track(for: $0) })
+        }
         favorites = library.favorites
         later = library.later
         history = library.history

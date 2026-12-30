@@ -85,7 +85,15 @@ struct PhoneData: Codable, Equatable, Sendable {
         }
 
         let known = Dictionary(everyTrack.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // A later subscription can give an old URL-only position a stable episode ID.
+        // Prefer that ID even after an intentional jump backwards.
+        let episodeAddresses = Set(known.values.compactMap { track -> String? in
+            guard track.kind == .episode, positions[track.id] != nil,
+                  let address = Self.address(of: track, hiding: blocked), track.id != address else { return nil }
+            return address
+        })
         for (id, seconds) in positions.sorted(by: { $0.key < $1.key }) {
+            if episodeAddresses.contains(id) { continue }
             // Like the desktop, the first seconds are not a saved position.
             guard seconds.isFinite, seconds >= 5 else { continue }
             let address: String? = if let track = known[id] {

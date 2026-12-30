@@ -32,7 +32,7 @@ struct Station: Codable, Equatable, Identifiable, Sendable {
     var isCustom: Bool { stationuuid.hasPrefix(Self.customPrefix) }
 
     var streamURL: URL? {
-        [urlResolved, url].lazy.compactMap(URL.web).first { $0.user() == nil && $0.password() == nil }
+        [urlResolved, url].lazy.compactMap(URL.web).first { $0.scheme?.lowercased() == "https" && $0.user() == nil && $0.password() == nil }
     }
 
     var quality: String {

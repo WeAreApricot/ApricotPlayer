@@ -46,6 +46,10 @@ extension Player {
     private func openItem(for track: Track) {
         let broadcast = IPTVResolver.handles(track) ? IPTVResolver.resolve(track) : nil
         let url = broadcast ?? library.resolvedURL(for: track)
+        if url.scheme?.lowercased() == "http" {
+            fail(text: String(localized: "Ta vir uporablja nezaščiteno povezavo HTTP. Za predvajanje uporabi naslov HTTPS."))
+            return
+        }
         if url.isFileURL {
             // Balanced only when this player really opened the access.
             if url.startAccessingSecurityScopedResource() { scopedURL = url }
@@ -181,6 +185,10 @@ extension Player {
 
     func fail(_ error: (any Error)?) {
         guard let current else { return }
+        if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
+            fail(text: String(localized: "Za predvajanje je potrebna varna povezava HTTPS."))
+            return
+        }
         if isLive, isPlaying, liveRetries < 3 {
             reconnect()
             return
@@ -249,6 +257,7 @@ extension Player {
         guard let current else { return }
         PodcastStore.shared.playbackFinished(current)
         elapsed = 0
+        clearLegacyPosition(for: current)
         library.positions[current.id] = nil
         let sleeps = switch sleepTimer {
         case .endOfTrack, .endOfChapter: true

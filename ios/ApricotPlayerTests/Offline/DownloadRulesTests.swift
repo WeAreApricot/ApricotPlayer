@@ -5,13 +5,13 @@ import Testing
 struct DownloadRulesTests {
     @Test(arguments: [
         "https://www.youtube.com/watch?v=1", "https://youtu.be/1", "https://r1.googlevideo.com/a.mp4",
-        "https://open.spotify.com/episode/1", "spotify:episode:1", "ftp://example.com/a.mp3", "app://a/b"
+        "https://open.spotify.com/episode/1", "spotify:episode:1", "ftp://example.com/a.mp3", "http://feeds.example.com/a", "app://a/b"
     ])
     func unsupportedAddressIsRejected(_ address: String) throws {
         #expect(DownloadPolicy.permits(try #require(URL(string: address))) == false)
     }
 
-    @Test(arguments: ["https://example.com/a.mp3", "http://feeds.example.com/a", "https://notyoutube.com/a.mp3"])
+    @Test(arguments: ["https://example.com/a.mp3", "https://notyoutube.com/a.mp3"])
     func ordinaryAddressIsPermitted(_ address: String) throws {
         #expect(DownloadPolicy.permits(try #require(URL(string: address))))
     }
