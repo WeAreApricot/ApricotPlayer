@@ -20,5 +20,11 @@ struct VaultTitleView: View {
         .navigationTitle(title.name)
         .navigationBarTitleDisplayMode(.inline)
         .vaultSignIn(model)
+        // One request at most: a failed list waits for the listener.
+        .task(id: model.email) {
+            guard title.category == .shows, model.email != nil, model.savedTitle(for: title) == nil,
+                  model.episodes[title.id] == nil, model.opensEpisodesByItself || model.cache.package(title.id) != nil else { return }
+            await model.loadEpisodes(of: title)
+        }
     }
 }

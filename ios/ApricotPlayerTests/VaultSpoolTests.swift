@@ -8,7 +8,9 @@ struct VaultSpoolTests {
     let client: VaultClient
     let folder: VaultTestFolder
     /// Never repeats, so a piece from the wrong place is noticed. The start makes it an MP3 file.
-    let sound = Data("ID3".utf8) + Data((0..<1_500_000).flatMap { value in withUnsafeBytes(of: UInt32(value).littleEndian) { Array($0) } })
+    static let sound = Data("ID3".utf8) + Data((0..<1_500_000).flatMap { value in withUnsafeBytes(of: UInt32(value).littleEndian) { Array($0) } })
+
+    var sound: Data { Self.sound }
 
     init() async throws {
         folder = try VaultTestFolder()
@@ -57,6 +59,20 @@ struct VaultSpoolTests {
         let start = Int64(5_500_000)
         #expect(try await content(of: spool, from: start, count: 1000) == sound.subdata(in: 5_500_000..<5_501_000))
         #expect(ranges == ["bytes=0-", "bytes=5500000-"])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func opensOneConnectionForSeveralQuickJumps() async throws {
+        transport.reply("GET", "/download/101", .init(type: "audio/mpeg", body: sound, pause: .milliseconds(20)))
+        let spool = spool()
+        _ = try await spool.prepare()
+        let abandoned = [3_000_000, 4_000_000, 5_000_000].enumerated().map { index, offset in
+            Task { try await spool.read(at: Int64(offset), upTo: 10, order: index + 1) }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        abandoned.forEach { $0.cancel() }
+        #expect(try await spool.read(at: 5_900_000, upTo: 10, order: 9) == sound.subdata(in: 5_900_000..<5_900_010))
+        #expect(ranges == ["bytes=0-", "bytes=5900000-"])
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -111,11 +127,6 @@ struct VaultSpoolTests {
         await #expect(throws: VaultError.cannotStream) { try await client.package("101") }
     }
 
-    @Test func reportsFilmInsidePackage() async throws {
-        transport.reply("GET", "/download/101", .init(type: "application/zip", body: VaultTestArchive(files: ["1.mp3": "one"]).data()))
-        await #expect(throws: VaultError.severalRecordings) { try await spool().prepare() }
-    }
-
     @Test(.timeLimit(.minutes(1)))
     func stopsWaitingWhenClosed() async throws {
         transport.reply("GET", "/download/101", .init(type: "audio/mpeg", body: sound, pause: .milliseconds(200)))
@@ -130,16 +141,56 @@ struct VaultSpoolTests {
 
     // MARK: Requests
 
-    @Test func goesStraightToStorageAfterFirstRequest() async throws {
-        let storage = "https://storage.example.com/file?signature=1"
-        transport.reply("GET", "/download/101", .init(url: storage, type: "audio/mpeg", body: sound))
-        transport.reply("GET", "/file", .init(type: "audio/mpeg", body: sound), .init(status: 403))
-        let counted = Mutex(0)
-        for expected in [1, 1, 2] {
-            _ = try await client.open("101", .from(5)) { counted.withLock { $0 += 1 } }
-            // The third answer refuses the old signature.
-            #expect(counted.withLock { $0 } == expected)
+    @Test(.timeLimit(.minutes(1)))
+    func countsOnlyRequestsThatReachAudioVault() async throws {
+        let count = Mutex(0)
+        let open = { [client] in
+            _ = try await client.open("101", .from(0)) { event in count.withLock { $0 += event == .sending ? 1 : -1 } }
         }
+        try await client.signIn(VaultSample.credentials)
+        // Without a reply the invented server is offline.
+        await #expect(throws: URLError.self) { try await open() }
+        #expect(count.withLock { $0 } == 0)
+        // The first answer is the login page of an expired session.
+        transport.reply("GET", "/download/101", .init(url: "https://direct.audiovault.net/login", body: Data("x".utf8)),
+                        .init(type: "audio/mpeg", body: sound))
+        try await open()
+        #expect(count.withLock { $0 } == 1)
+        #expect(transport.requests(to: "/download/101") == 3)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func reportsMissingConnectionAtOnce() async throws {
+        await #expect(throws: URLError.self) { try await spool().prepare() }
+        #expect(transport.requests(to: "/download/101") == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func servesEarlierRequestAfterNewerOneIsDone() async throws {
+        transport.reply("GET", "/download/101", .init(type: "audio/mpeg", body: sound, pause: .milliseconds(20)))
+        let spool = spool()
+        _ = try await spool.read(at: 0, upTo: 10, order: 1)
+        async let earlier = spool.read(at: 1_900_000, upTo: 10, order: 1)
+        _ = try await spool.read(at: 4_500_000, upTo: 10, order: 2)
+        // The end is about two seconds away, but only a new connection brings the earlier place.
+        #expect(try await earlier == sound.subdata(in: 1_900_000..<1_900_010))
+        #expect(ranges == ["bytes=0-", "bytes=4500000-", "bytes=1900000-"])
+    }
+
+    @Test func signOutWinsOverSignInOnTheWay() async throws {
+        transport.reply("GET", "/download/101", .init(type: "audio/mpeg", body: sound))
+        transport.pauseLogin = .milliseconds(100)
+        async let opening = client.open("101", .from(0))
+        try await Task.sleep(for: .milliseconds(30))
+        await client.signOut()
+        await #expect(throws: VaultError.loginRequired) { _ = try await client.open("101", .from(0)) }
+        _ = try? await opening
+        await #expect(throws: VaultError.loginRequired) { _ = try await client.open("101", .from(0)) }
+    }
+
+    @Test func refusesPositionsOutsidePackage() throws {
+        let entry = VaultArchiveEntry(name: "1.mp3", flags: 0, method: 0, crc: 0, compressedSize: 10, size: 10, headerOffset: .max, externalAttributes: 0)
+        #expect(throws: VaultError.damagedPackage) { try VaultPackage(number: "1", length: 100, entries: [entry]) }
     }
 
     @Test func signsInOnceForTwoRequests() async throws {
@@ -162,7 +213,7 @@ struct VaultSpoolTests {
         let transport = VaultURLSessionTransport(protocols: [VaultURLProtocol.self])
         var request = URLRequest(url: URL(string: "https://vault-redirect.example/file")!)
         request.setValue("bytes=3-", forHTTPHeaderField: "Range")
-        let (chunks, response) = try await transport.stream(for: request)
+        let (chunks, response) = try await transport.stream(for: request, isShort: false)
         #expect(response.url?.host() == "vault-storage.example")
         var data = Data()
         for try await chunk in chunks { data += chunk }
@@ -173,7 +224,7 @@ struct VaultSpoolTests {
     func endsTransferThatNobodyReads() async throws {
         let transport = VaultURLSessionTransport(protocols: [VaultURLProtocol.self])
         do {
-            let (chunks, _) = try await transport.stream(for: URLRequest(url: URL(string: "https://vault-endless.example/file")!))
+            let (chunks, _) = try await transport.stream(for: URLRequest(url: URL(string: "https://vault-endless.example/file")!), isShort: true)
             for try await _ in chunks { break }
         }
         while VaultURLProtocol.isStopped.withLock({ $0 }) == false { try await Task.sleep(for: .milliseconds(10)) }

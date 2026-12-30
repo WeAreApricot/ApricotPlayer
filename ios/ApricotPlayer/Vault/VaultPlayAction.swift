@@ -10,7 +10,13 @@ struct VaultPlayAction: View {
     var body: some View {
         if title.category == .movies {
             Button("Predvajaj", systemImage: "play.fill") {
-                if model.email == nil, model.savedTitle(for: title) == nil { model.requestSignIn(then: play) } else { play() }
+                if let saved = model.savedTitle(for: title) {
+                    player.playAll(model.tracks(of: saved))
+                } else if model.email == nil {
+                    model.requestSignIn(then: play)
+                } else {
+                    play()
+                }
             }
             .tint(.accentColor)
         }

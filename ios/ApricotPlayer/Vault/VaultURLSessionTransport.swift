@@ -1,26 +1,28 @@
 import Foundation
 
 struct VaultURLSessionTransport: VaultTransport {
-    private let session: URLSession
-    /// Listening does not wait for a long download, which keeps the only connection of its session busy.
+    // A long transfer keeps the only connection of its session busy, so each kind of work has its own.
+    private let pages: URLSession
+    private let downloads: URLSession
     private let listening: URLSession
 
     /// - Parameter protocols: Replace the network in tests.
     init(protocols: [AnyClass]? = nil) {
-        // Session cookies stay in memory. AudioVault asks download tools to use a single connection.
+        // Session cookies stay in memory. AudioVault asks download tools to fetch a file with a single connection.
         let configuration = URLSessionConfiguration.ephemeral
         if let protocols { configuration.protocolClasses = protocols }
         configuration.httpMaximumConnectionsPerHost = 1
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 6 * 60 * 60
         configuration.httpAdditionalHeaders = ["User-Agent": "ApricotPlayer/iOS"]
-        session = URLSession(configuration: configuration, delegate: VaultRedirectPolicy(), delegateQueue: nil)
-        // Both use the same cookies, so one sign-in is enough.
+        pages = URLSession(configuration: configuration, delegate: VaultRedirectPolicy(), delegateQueue: nil)
+        downloads = URLSession(configuration: configuration, delegate: VaultRedirectPolicy(), delegateQueue: nil)
+        // All use the same cookies, so one sign-in is enough.
         listening = URLSession(configuration: configuration, delegate: VaultRedirectPolicy(), delegateQueue: nil)
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await pages.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw VaultError.invalidPage }
         return (data, response)
     }
@@ -33,9 +35,9 @@ struct VaultURLSessionTransport: VaultTransport {
         let observer = VaultDownloadObserver(progress: progress)
         do {
             // A separate task, because cancelling the transfer directly would throw away what is already here.
-            let transfer = Task { [session] in
-                if let resuming { return try await session.download(resumeFrom: resuming, delegate: observer) }
-                return try await session.download(for: request, delegate: observer)
+            let transfer = Task { [downloads] in
+                if let resuming { return try await downloads.download(resumeFrom: resuming, delegate: observer) }
+                return try await downloads.download(for: request, delegate: observer)
             }
             let (file, response) = try await withTaskCancellationHandler {
                 try await transfer.value
@@ -54,11 +56,11 @@ struct VaultURLSessionTransport: VaultTransport {
         }
     }
 
-    func stream(for request: URLRequest) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
-        try await VaultStreamObserver.open(listening.dataTask(with: request))
+    func stream(for request: URLRequest, isShort: Bool) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
+        try await VaultStreamObserver.open((isShort ? pages : listening).dataTask(with: request))
     }
 
     func reset() async {
-        await session.reset()
+        await pages.reset()
     }
 }

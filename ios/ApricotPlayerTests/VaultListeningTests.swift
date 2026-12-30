@@ -69,6 +69,37 @@ struct VaultListeningTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func continuesUnfinishedFilmWithoutRequest() async throws {
+        defer { fixture.close() }
+        transport.reply("GET", "/download/101", .init(type: "audio/mpeg", body: silentMP3(minutes: 60), pause: .milliseconds(5)))
+        let player = fixture.player
+        player.play(movie, at: 3000)
+        try await fixture.wait("sound near the end") { player.elapsed > 3000.3 }
+        let count = transport.requests(to: "/download/101")
+        try await Task.sleep(for: .seconds(2))
+        player.stop()
+        try await fixture.wait("kept pieces") { hasPartial }
+        player.play(movie, at: 3005)
+        try await fixture.wait("sound again") { player.phase == .ready && player.elapsed > 3005.3 }
+        // The end may still be missing, but the listener does not wait for it.
+        #expect(transport.requests(to: "/download/101") <= count + 1)
+    }
+
+    private var hasPartial: Bool {
+        let files = FileManager.default.enumerator(at: model.cache.root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        return files.contains { $0.lastPathComponent.hasSuffix(".part.json") }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func playsFilmInsidePackage() async throws {
+        defer { fixture.close() }
+        let package = VaultTestArchive([.init(name: "A Film/film.wav", data: try tone(2))]).data()
+        transport.reply("GET", "/download/101", .init(type: "application/zip", body: package))
+        fixture.player.play(movie)
+        try await fixture.wait("sound") { fixture.player.elapsed > 0.2 }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func playsEpisodesInOrder() async throws {
         defer { fixture.close() }
         let package = VaultTestArchive([

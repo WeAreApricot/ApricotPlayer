@@ -88,7 +88,10 @@ extension Player {
             return (try await Self.asset(for: file), true)
         }
         // Opening it early would mean another request to AudioVault, perhaps in vain.
-        guard streamedVaultPart(of: track) == nil else { throw StandbyItem.Unsuitable() }
+        if let part = streamedVaultPart(of: track) {
+            guard let file = vault.cache.recording(part) else { throw StandbyItem.Unsuitable() }
+            return (mediaAsset(for: track, at: file), true)
+        }
         let url = library.resolvedURL(for: track)
         // An address with a login or without HTTPS is first checked by `StreamOpener`.
         let isPublic = url.isSecure && !url.holdsCredentials && !IPTVResolver.handles(track)
@@ -197,7 +200,10 @@ extension Player {
     func fadesOver(to id: UUID) -> Bool {
         guard preferences.crossfades, preferences.crossfadesManually, phase == .ready, isPlaying, !isLive, !isVideo,
               let index = queue.index(of: id) else { return false }
-        return !queue.entries[index].track.isLive
+        let track = queue.entries[index].track
+        // Two recordings from AudioVault do not arrive at the same time.
+        if let part = streamedVaultPart(of: track), vault.cache.recording(part) == nil { return false }
+        return !track.isLive
     }
 
     /// Hands the current engine to the fade, or closes it.

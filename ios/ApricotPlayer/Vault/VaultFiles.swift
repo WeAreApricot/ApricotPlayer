@@ -37,7 +37,9 @@ struct VaultFiles: Sendable {
     func file(of part: VaultPart) -> URL? {
         let folder = folder(for: part.number)
         guard let saved = Self.info(in: folder),
-              let recording = saved.recordings.first(where: { $0.member == part.member ?? "" }) else { return nil }
+              // A film that came in a package is still one recording.
+              let recording = saved.recordings.first(where: { $0.member == part.member ?? "" })
+                ?? (part.member == nil && saved.recordings.count == 1 ? saved.recordings.first : nil) else { return nil }
         let file = folder.appending(path: recording.file)
         return FileManager.default.isReadableFile(atPath: file.path(percentEncoded: false)) ? file : nil
     }

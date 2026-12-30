@@ -11,6 +11,8 @@ struct VaultOpening: Sendable {
     var isPartial = false
     /// AudioVault answers a request for everything with the whole file and says only here that parts work too.
     var acceptsRanges = false
+    /// Changes when AudioVault replaces the file.
+    var version: String?
     var suggestedName: String?
     var contentType: String?
     var chunks: Chunks

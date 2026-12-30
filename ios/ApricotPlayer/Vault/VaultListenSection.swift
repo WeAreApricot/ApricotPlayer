@@ -5,12 +5,18 @@ struct VaultListenSection: View {
     let title: VaultTitle
     let model: VaultModel
 
+    @Environment(Player.self) private var player
+    /// The first thing that replaces a button the listener has just used.
+    @AccessibilityFocusState private var focusesResult: Bool
+
     var body: some View {
         Section {
             if model.email == nil {
-                Button("Prijavi se za poslušanje", systemImage: "person.crop.circle") { model.requestSignIn() }
+                Button("Prijavi se za poslušanje", systemImage: "person.crop.circle") {
+                    model.requestSignIn { if title.category == .movies { player.play(film) } }
+                }
             } else if title.category == .movies {
-                TrackRow(track: VaultPart(number: title.id).track(name: title.name, title: title))
+                TrackRow(track: film)
             } else {
                 episodes
             }
@@ -24,20 +30,18 @@ struct VaultListenSection: View {
                 Text("Posnetek se predvaja takoj prek spleta. Prenos ni potreben.")
             }
         }
-        .task(id: model.email) {
-            guard title.category == .shows, model.email != nil, model.opensEpisodesByItself else { return }
-            await model.loadEpisodes(of: title)
-        }
     }
+
+    private var film: Track { VaultPart(number: title.id).track(name: title.name, title: title) }
 
     @ViewBuilder private var episodes: some View {
         switch model.episodes[title.id] {
         case .loading:
             ProgressView("Nalaganje epizod")
         case .ready(let package):
-            VaultTrackRows(tracks: package.tracks(of: title))
+            VaultTrackRows(tracks: package.tracks(of: title), focus: $focusesResult)
         case .failed(let error):
-            Text(error.localizedDescription)
+            Text(error.localizedDescription).accessibilityFocused($focusesResult)
             Button("Poskusi znova", systemImage: "arrow.clockwise", action: load)
         case nil:
             Button("Prikaži epizode", systemImage: "list.bullet", action: load)
@@ -45,6 +49,11 @@ struct VaultListenSection: View {
     }
 
     private func load() {
-        Task { await model.loadEpisodes(of: title) }
+        Task {
+            await model.loadEpisodes(of: title)
+            // The new rows must be on the screen first.
+            try? await Task.sleep(for: .milliseconds(300))
+            focusesResult = true
+        }
     }
 }

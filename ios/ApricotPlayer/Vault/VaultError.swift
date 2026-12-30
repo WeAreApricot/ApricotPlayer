@@ -74,9 +74,17 @@ enum VaultError: LocalizedError, Equatable, Sendable {
         }
     }
 
+    /// True when nothing was sent, so AudioVault cannot count it.
+    static func neverArrived(_ error: any Error) -> Bool {
+        let codes: Set<URLError.Code> = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+                                         .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost]
+        return (error as? URLError).map { codes.contains($0.code) } ?? false
+    }
+
     static func from(_ error: any Error) -> VaultError {
         if let error = error as? VaultError { return error }
         if let error = error as? VaultInterruption { return from(error.reason) }
+        if error is VaultSpool.PackageChanged { return .invalidPage }
         if let error = error as? URLError {
             return switch error.code {
             case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: .offline

@@ -16,6 +16,11 @@ struct VaultDownloadLedger: Codable, Equatable, Sendable {
         starts.append(now)
     }
 
+    /// The last request turned out not to count.
+    mutating func giveBack() {
+        if starts.isEmpty == false { starts.removeLast() }
+    }
+
     private static func isRecent(_ date: Date, _ now: Date) -> Bool {
         date > now.addingTimeInterval(-24 * 60 * 60)
     }

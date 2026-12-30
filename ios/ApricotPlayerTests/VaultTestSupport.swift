@@ -38,9 +38,15 @@ final class VaultFakeTransport: VaultTransport {
     private struct State {
         var replies: [String: [Reply]] = [:]
         var requests: [URLRequest] = []
+        var pauseLogin = Duration.zero
     }
 
     private let state = Mutex(State())
+    /// How long the login form takes.
+    var pauseLogin: Duration {
+        get { state.withLock { $0.pauseLogin } }
+        set { state.withLock { $0.pauseLogin = newValue } }
+    }
     var requests: [URLRequest] { state.withLock { $0.requests } }
 
     func requests(to path: String) -> Int {
@@ -59,10 +65,11 @@ final class VaultFakeTransport: VaultTransport {
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (reply, response) = try answer(request)
+        if pauseLogin > .zero { try await Task.sleep(for: pauseLogin) }
         return (reply.body, response)
     }
 
-    func stream(for request: URLRequest) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
+    func stream(for request: URLRequest, isShort: Bool) async throws -> (VaultOpening.Chunks, HTTPURLResponse) {
         let (reply, whole) = try answer(request)
         var body = reply.body
         var response = whole

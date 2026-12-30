@@ -12,9 +12,16 @@ struct VaultPackage: Codable, Equatable, Sendable {
 
     init(number: VaultTitle.ID, length: Int64, entries: [VaultArchiveEntry]) throws {
         try VaultArchiveEntry.validate(entries)
+        let (playable, skipped) = try Self.audio(in: entries)
+        for entry in playable {
+            // Positions from the list are only trusted when they fit into the file.
+            guard length > 0, entry.headerOffset < UInt64(length), entry.compressedSize < UInt64(length) - entry.headerOffset,
+                  entry.method == 8 || (entry.method == 0 && entry.size == entry.compressedSize) else { throw VaultError.damagedPackage }
+        }
         self.number = number
         self.length = length
-        (self.entries, skipped) = try Self.audio(in: entries)
+        self.entries = playable
+        self.skipped = skipped
     }
 
     static func audio(in entries: [VaultArchiveEntry]) throws -> (playable: [VaultArchiveEntry], skipped: Int) {

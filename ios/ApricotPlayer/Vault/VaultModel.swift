@@ -32,6 +32,7 @@ final class VaultModel {
     private(set) var jobs: [VaultTitle.ID: VaultJob] = [:]
     private(set) var recentDownloads = 0
     var episodes: [VaultTitle.ID: VaultEpisodes] = [:]
+    @ObservationIgnored var episodeTasks: [VaultTitle.ID: Task<Void, Never>] = [:]
 
     @ObservationIgnored private var queue: [VaultTitle] = []
     @ObservationIgnored private var running: (title: VaultTitle, task: Task<Void, Never>)?
@@ -41,6 +42,8 @@ final class VaultModel {
     @ObservationIgnored private var ledger: VaultDownloadLedger
     @ObservationIgnored private var loaded: Request?
     @ObservationIgnored private var nextPage: URL?
+    /// The listener signed out, or the password was refused. Only a new sign-in changes that.
+    @ObservationIgnored private var isSignedOut = false
     @ObservationIgnored private var preparation: Task<Void, Never>?
 
     let client: VaultClient
@@ -73,7 +76,12 @@ final class VaultModel {
     var request: Request { Request(category: category, query: query) }
 
     func prepare() async {
-        if let preparation { return await preparation.value }
+        if let preparation {
+            await preparation.value
+            // The Keychain is closed until the first unlock, for example after a start from the lock screen.
+            if email == nil, isSignedOut == false { await loadLogin() }
+            return
+        }
         let task = Task { await load() }
         preparation = task
         await task.value
@@ -87,8 +95,12 @@ final class VaultModel {
             jobs[entry.title.id] = VaultJob(title: entry.title, phase: .paused(received: entry.received, expected: entry.expected))
         }
         recentDownloads = ledger.count()
-        let credentials = store.load()
-        email = credentials?.email
+        await loadLogin()
+    }
+
+    private func loadLogin() async {
+        guard let credentials = store.load() else { return }
+        email = credentials.email
         await client.use(credentials)
     }
 
@@ -167,6 +179,7 @@ final class VaultModel {
             throw VaultError.from(error)
         }
         self.email = credentials.email
+        isSignedOut = false
         // The session already works, so a Keychain failure only affects the next launch.
         do {
             if remember { try store.save(credentials) } else { try store.delete() }
@@ -191,6 +204,7 @@ final class VaultModel {
 
     func signOut() async throws {
         try store.delete()
+        isSignedOut = true
         queue = []
         jobs = jobs.filter { $0.key == running?.title.id }
         resumes.removeAll()
@@ -280,8 +294,8 @@ final class VaultModel {
         let resume = resumes.entry(for: title)
         do {
             update(title, .downloading(received: resume?.received ?? 0, expected: resume?.expected ?? 0))
-            let payload = try await client.download(title, resuming: resume?.data) { [weak self] in
-                try await self?.countDownload()
+            let payload = try await client.download(title, resuming: resume?.data) { [weak self] event in
+                try await self?.meter(event)
             } progress: { [weak self] received, expected in
                 Task { @MainActor in self?.update(title, .downloading(received: received, expected: expected)) }
             }
@@ -322,13 +336,19 @@ final class VaultModel {
     /// A remembered password that no longer works is not used again. The next attempt asks for a new one.
     func forgetLogin(after failure: VaultError) {
         guard failure == .loginFailed || failure == .loginRequired else { return }
-        try? store.delete()
         email = nil
+        guard failure == .loginFailed else { return }
+        try? store.delete()
+        isSignedOut = true
+        Task { await client.use(nil) }
     }
 
-    func countDownload() throws {
+    func meter(_ event: VaultMeterEvent) throws {
         defer { recentDownloads = ledger.count() }
-        try ledger.record()
+        switch event {
+        case .sending: try ledger.record()
+        case .returned: ledger.giveBack()
+        }
         ledger.save(to: defaults)
     }
 

@@ -5,7 +5,11 @@ import Synchronization
 final class VaultStreamObserver: VaultRedirectPolicy, URLSessionDataDelegate, @unchecked Sendable {
     // Unchecked because NSObject subclasses cannot prove it. The mutable state is inside the mutex.
     private let content: VaultOpening.Chunks.Continuation
-    private let answer = Mutex<CheckedContinuation<HTTPURLResponse, any Error>?>(nil)
+    /// The response can come before anybody waits for it, for example when the task was cancelled at once.
+    private enum Answer {
+        case none, waiting(CheckedContinuation<HTTPURLResponse, any Error>), ready(Result<HTTPURLResponse, any Error>), used
+    }
+    private let answer = Mutex(Answer.none)
 
     private init(_ content: VaultOpening.Chunks.Continuation) {
         self.content = content
@@ -25,8 +29,15 @@ final class VaultStreamObserver: VaultRedirectPolicy, URLSessionDataDelegate, @u
     private func response(to task: URLSessionDataTask) async throws -> HTTPURLResponse {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                answer.withLock { $0 = continuation }
-                task.resume()
+                let early = answer.withLock { answer -> Result<HTTPURLResponse, any Error>? in
+                    if case .ready(let result) = answer {
+                        answer = .used
+                        return result
+                    }
+                    answer = .waiting(continuation)
+                    return nil
+                }
+                if let early { continuation.resume(with: early) } else { task.resume() }
             }
         } onCancel: {
             task.cancel()
@@ -34,9 +45,15 @@ final class VaultStreamObserver: VaultRedirectPolicy, URLSessionDataDelegate, @u
     }
 
     private func finish(_ result: Result<HTTPURLResponse, any Error>) {
-        let continuation = answer.withLock { answer in
-            defer { answer = nil }
-            return answer
+        let continuation = answer.withLock { answer -> CheckedContinuation<HTTPURLResponse, any Error>? in
+            switch answer {
+            case .none: answer = .ready(result)
+            case .waiting(let continuation):
+                answer = .used
+                return continuation
+            case .ready, .used: break
+            }
+            return nil
         }
         continuation?.resume(with: result)
     }

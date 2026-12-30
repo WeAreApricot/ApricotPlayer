@@ -5,22 +5,29 @@ extension VaultModel {
     /// The list opens by itself while there is enough room under the daily limit. Later the listener decides.
     var opensEpisodesByItself: Bool { recentDownloads < VaultLimits.downloadsPerDay - 10 }
 
+    /// Leaving the screen does not stop the request, because it already counts.
     func loadEpisodes(of title: VaultTitle) async {
-        if case .loading = episodes[title.id] { return }
-        if let package = cache.package(title.id) {
-            if episodes[title.id] != .ready(package) { episodes[title.id] = .ready(package) }
-            return
+        if let task = episodeTasks[title.id] { return await task.value }
+        let task = Task { await updateEpisodes(of: title) }
+        episodeTasks[title.id] = task
+        await task.value
+        episodeTasks[title.id] = nil
+    }
+
+    private func updateEpisodes(of title: VaultTitle) async {
+        let known = cache.package(title.id)
+        if let known {
+            if episodes[title.id] != .ready(known.list) { episodes[title.id] = .ready(known.list) }
+            guard known.isFresh == false, opensEpisodesByItself else { return }
+        } else {
+            episodes[title.id] = .loading
         }
-        episodes[title.id] = .loading
         do {
-            let package = try await package(title.id)
-            episodes[title.id] = .ready(package)
-            announce(String(localized: "Število naloženih epizod: \(package.entries.count)"))
+            let package = try await requestPackage(title.id)
+            if known == nil { announce(String(localized: "Število naloženih epizod: \(package.entries.count)")) }
         } catch {
-            guard VaultError.isCancellation(error) == false else {
-                episodes[title.id] = nil
-                return
-            }
+            // The earlier list stays when a newer one does not come.
+            guard known == nil else { return }
             let failure = VaultError.from(error)
             episodes[title.id] = .failed(failure)
             forgetLogin(after: failure)
@@ -43,40 +50,49 @@ extension VaultModel {
 
     private func stream(_ part: VaultPart) async throws -> AVURLAsset {
         guard let member = part.member else {
+            if let known = cache.package(part.number) { return try await openOnly(of: known.list, as: part) }
             do {
                 return try await open(part, entry: nil, length: nil)
             } catch VaultError.severalRecordings {
-                // A film inside a package with nothing else is still one recording.
-                let package = try await package(part.number)
-                guard package.entries.count == 1 else { throw VaultError.severalRecordings }
-                return try await open(part, entry: package.entries[0], length: package.length)
+                return try await openOnly(of: requestPackage(part.number), as: part)
             }
         }
-        for isFresh in [false, true] {
-            if isFresh { cache.forgetPackage(part.number) }
-            let package = try await package(part.number)
-            guard let entry = package.entries.first(where: { $0.name == member }) else { continue }
+        if let known = cache.package(part.number)?.list, let entry = known.entries.first(where: { $0.name == member }) {
             do {
-                return try await open(part, entry: entry, length: package.length)
+                return try await open(part, entry: entry, length: known.length)
             } catch is VaultSpool.PackageChanged {
-                continue
+                // The list is old. A new one shows whether the episode is still there.
             }
         }
-        throw VaultError.notFound
+        let package = try await requestPackage(part.number)
+        guard let entry = package.entries.first(where: { $0.name == member }) else { throw VaultError.notFound }
+        return try await open(part, entry: entry, length: package.length)
     }
 
-    private func package(_ number: VaultTitle.ID) async throws -> VaultPackage {
-        if let package = cache.package(number) { return package }
-        let package = try await client.package(number) { [weak self] in try await self?.countDownload() }
+    /// A film inside a package with nothing else is still one recording.
+    private func openOnly(of package: VaultPackage, as part: VaultPart) async throws -> AVURLAsset {
+        guard package.entries.count == 1 else { throw VaultError.severalRecordings }
+        return try await open(part, entry: package.entries[0], length: package.length)
+    }
+
+    private func requestPackage(_ number: VaultTitle.ID) async throws -> VaultPackage {
+        let package = try await client.package(number) { [weak self] event in try await self?.meter(event) }
         cache.save(package)
+        // A screen with the old list shows the new one.
+        episodes[number] = .ready(package)
         return package
     }
 
     private func open(_ part: VaultPart, entry: VaultArchiveEntry?, length: Int64?) async throws -> AVURLAsset {
-        let spool = VaultSpool(file: cache.newPartial(), entry: entry, packageLength: length) { [client, weak self] range in
-            try await client.open(part.number, range) { [weak self] in try await self?.countDownload() }
+        let partial = entry == nil ? cache.takePartial(part) : nil
+        let spool = VaultSpool(
+            file: partial?.file ?? cache.newPartial(), entry: entry, packageLength: length, partial: partial?.partial
+        ) { [client, weak self] range in
+            try await client.open(part.number, range) { [weak self] event in try await self?.meter(event) }
         } completed: { [cache] file, info in
             cache.keep(file, as: part, fileExtension: info.fileExtension)
+        } interrupted: { [cache] file, partial in
+            cache.keep(file, as: part, partial: partial)
         }
         do {
             let info = try await spool.prepare()
