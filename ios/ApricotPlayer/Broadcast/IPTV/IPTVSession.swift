@@ -15,6 +15,9 @@ final class IPTVSession: Identifiable {
     /// The time programmes are shown for.
     private(set) var now = Date.now
 
+    /// The channels of a list have a login in HTTP links and nobody answered yet.
+    var needsHTTPAnswer = false
+
     @ObservationIgnored private let client: IPTVClient
     @ObservationIgnored private let vault: IPTVVault
     @ObservationIgnored private let secret: @MainActor () throws -> IPTVSecret
@@ -33,6 +36,14 @@ final class IPTVSession: Identifiable {
 
     /// Shows the saved catalog at once and reads an older one again quietly.
     func open() async {
+        await openSaved()
+        now = .now
+        let isFresh = loadedAt.map { now.timeIntervalSince($0) < 4 * 3600 } ?? false
+        if work != nil || !isFresh { await refresh() }
+    }
+
+    /// Reads what is saved on this iPhone, without the network.
+    func openSaved() async {
         if channels.isEmpty, phase == .idle {
             phase = .loading
             let catalog = await vault.catalog(of: source.id)
@@ -42,13 +53,11 @@ final class IPTVSession: Identifiable {
                 channels = catalog.channels
                 loadedAt = catalog.date
                 revision += 1
+                checkLinks()
             }
             if let saved { guide = saved.guide }
             phase = catalog == nil ? .idle : .loaded
         }
-        now = .now
-        let isFresh = loadedAt.map { now.timeIntervalSince($0) < 4 * 3600 } ?? false
-        if work != nil || !isFresh { await refresh() }
     }
 
     /// Reads the channels and the guide again. Leaving the screen does not
@@ -88,6 +97,7 @@ final class IPTVSession: Identifiable {
             loadedAt = .now
             now = .now
             phase = .loaded
+            checkLinks()
             try? await vault.save(IPTVCatalog(date: .now, channels: loaded), of: source)
             guard !isClosed else { return }
             do {
@@ -100,15 +110,19 @@ final class IPTVSession: Identifiable {
                 }
                 guideMessage = nil
             } catch {
-                guideMessage = String(localized: "Programskega vodnika ni bilo mogoče naložiti: \(Self.text(error))")
+                guideMessage = String(localized: "Programskega vodnika ni bilo mogoče naložiti: \(IPTVError.text(error))")
             }
         } catch {
             guard !isClosed else { return }
-            phase = .failed(Self.text(error))
+            phase = .failed(IPTVError.text(error))
         }
     }
 
-    private static func text(_ error: any Error) -> String {
-        (error as? IPTVError ?? .connection).localizedDescription
+    /// Lists use one kind of links, so the first few hundred tell enough.
+    private func checkLinks() {
+        guard source.kind == .playlist, let secret = try? secret(), !secret.isHTTPAnswered else { return }
+        needsHTTPAnswer = channels.prefix(300).contains { channel in
+            PlaylistLink(channel.link).map { $0.url.isWebAddress && !secret.rule(for: $0.url).permits($0.url) } ?? false
+        }
     }
 }

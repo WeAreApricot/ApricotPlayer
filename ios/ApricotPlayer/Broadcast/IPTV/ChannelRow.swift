@@ -3,7 +3,7 @@ import SwiftUI
 struct ChannelRow: View {
     let channel: IPTVChannel
     let source: IPTVSource
-    let programme: Programme?
+    let programmes: (now: Programme?, next: Programme?)
     let open: (ChannelDestination) -> Void
 
     var body: some View {
@@ -17,16 +17,22 @@ struct ChannelRow: View {
                 // channel must not keep yesterday's programme.
                 TrackRow(track: channel.track(in: source)).accessibilityValue(nowText)
             }
-            if programme != nil {
+            if programmes.now != nil {
                 Text(nowText).font(.subheadline).foregroundStyle(.secondary).accessibilityHidden(true)
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             Button("Podrobnosti oddaje", systemImage: "info.circle") { open(.details(channel)) }.tint(.blue)
+            if channel.kind == .live {
+                Button("Povej, kaj je na sporedu", systemImage: "text.bubble") {
+                    BroadcastAnnouncement.post(BroadcastNow.text(programmes))
+                }
+                .tint(.indigo)
+            }
         }
     }
 
     private var nowText: String {
-        programme.map { String(localized: "Zdaj: \($0.title)") } ?? ""
+        programmes.now.map { String(localized: "Zdaj: \($0.title)") } ?? ""
     }
 }

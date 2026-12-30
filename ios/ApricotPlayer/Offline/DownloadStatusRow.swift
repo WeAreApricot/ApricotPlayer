@@ -6,6 +6,7 @@ struct DownloadStatusRow: View {
     let progress: DownloadProgress?
     let cancel: () -> Void
     let retry: () -> Void
+    let allowCellular: () -> Void
     let authorize: () -> Void
     let remove: () -> Void
 
@@ -29,19 +30,22 @@ struct DownloadStatusRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityActions {
                 DownloadRowActions(
-                    record: record, cancel: cancel, retry: retry, authorize: authorize, remove: remove
+                    record: record, cancel: cancel, retry: retry, allowCellular: allowCellular,
+                        authorize: authorize, remove: remove
                 )
             }
 
             ViewThatFits(in: .horizontal) {
                 HStack {
                     DownloadRowActions(
-                        record: record, cancel: cancel, retry: retry, authorize: authorize, remove: remove
+                        record: record, cancel: cancel, retry: retry, allowCellular: allowCellular,
+                        authorize: authorize, remove: remove
                     )
                 }
                 VStack(alignment: .leading) {
                     DownloadRowActions(
-                        record: record, cancel: cancel, retry: retry, authorize: authorize, remove: remove
+                        record: record, cancel: cancel, retry: retry, allowCellular: allowCellular,
+                        authorize: authorize, remove: remove
                     )
                 }
             }

@@ -24,6 +24,14 @@ enum AudioExportFormat: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The system writes no usual tags into WAV and AIFF.
+    var keepsTags: Bool {
+        switch self {
+        case .aac, .alac, .flac: true
+        case .wav, .aiff: false
+        }
+    }
+
     /// WAV and AIFF store their size in 32 bits.
     var maximumByteCount: Double? {
         switch self {

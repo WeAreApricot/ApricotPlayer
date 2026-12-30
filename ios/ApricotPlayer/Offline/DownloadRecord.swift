@@ -15,6 +15,9 @@ struct DownloadRecord: Identifiable, Codable, Equatable, Sendable {
     var assetPath: String?
     var byteCount: Int64?
     var completedAt: Date?
+    /// Started by a podcast's own rule, which may later remove it again. Optional for older lists.
+    var isAutomatic: Bool?
+    var wifiOnly: Bool?
 
     init(id: UUID = UUID(), track: Track, medium: DownloadMedium, state: DownloadState) {
         self.id = id

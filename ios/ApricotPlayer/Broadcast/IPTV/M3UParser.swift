@@ -12,6 +12,7 @@ enum M3UParser {
         var seen: [String: Int] = [:]
         var info = ""
         var group = ""
+        var agent: String?
         for part in decode(data).utf8.split(whereSeparator: { $0 == 10 || $0 == 13 }) {
             let line = String(Substring(part)).trimmed
             if line.isEmpty { continue }
@@ -20,13 +21,16 @@ enum M3UParser {
                     info = String(line.dropFirst(8))
                 } else if line.hasPrefix("#EXTGRP:") {
                     group = String(line.dropFirst(8)).trimmed
+                } else if line.lowercased().hasPrefix("#extvlcopt:http-user-agent=") {
+                    agent = String(line.dropFirst(27)).trimmed
                 } else if line.hasPrefix("#EXT-X-TARGETDURATION") || line.hasPrefix("#EXT-X-STREAM-INF") {
                     throw IPTVError.hlsStream
                 }
                 continue
             }
-            guard let url = address(line, base: base) else { continue }
+            guard var link = PlaylistLink(line, relativeTo: base), isPlayable(link.url) else { continue }
             let (attributes, title) = fields(info)
+            link.userAgent = link.userAgent ?? agent ?? attributes["user-agent"]
             let guideID = attributes["tvg-id"] ?? ""
             let name = IPTVChannel.shown(title.isEmpty ? attributes["tvg-name"] ?? "" : title)
             // The guide id or the name lasts when a channel is added above;
@@ -37,22 +41,19 @@ enum M3UParser {
             channels.append(
                 IPTVChannel(
                     id: count == 1 ? lasting : "\(lasting)#\(count)", name: name, group: attributes["group-title"] ?? group,
-                    number: attributes["tvg-chno"] ?? "", guideID: guideID, link: url.absoluteString))
+                    number: attributes["tvg-chno"] ?? "", guideID: guideID, link: link.text))
             guard channels.count <= maximumCount else { throw IPTVError.playlistTooLarge }
             info = ""
             group = ""
+            agent = nil
         }
         guard !channels.isEmpty else { throw IPTVError.noChannels }
         return channels
     }
 
-    private static func address(_ line: String, base: URL?) -> URL? {
-        // Some lists add player options after a bar.
-        let text = line.split(separator: "|", maxSplits: 1).first.map(String.init) ?? line
-        guard let url = URL(string: text, relativeTo: base)?.absoluteURL, let scheme = url.scheme?.lowercased(),
-            schemes.contains(scheme), url.host()?.isEmpty == false
-        else { return nil }
-        return url
+    private static func isPlayable(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return schemes.contains(scheme) && url.host()?.isEmpty == false
     }
 
     static func decode(_ data: Data) -> String {

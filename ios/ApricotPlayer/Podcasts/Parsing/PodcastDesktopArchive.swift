@@ -67,7 +67,9 @@ enum PodcastDesktopArchive {
         value["title"] = .string(feed.title)
         value["url"] = .string(feed.url.absoluteString)
         value["site_url"] = .string(feed.siteURL?.absoluteString ?? "")
-        value["items"] = .array(feed.episodes.compactMap { object($0, channel: feed.title).map(PodcastJSONValue.object) })
+        // Episodes of a private feed often have personal addresses, which must not leave the phone.
+        let episodes = feed.hasLogin == true ? [] : feed.episodes
+        value["items"] = .array(episodes.compactMap { object($0, channel: feed.title).map(PodcastJSONValue.object) })
         if !feed.category.isEmpty { value["category"] = .string(feed.category) }
         if !feed.lastError.isEmpty { value["last_error"] = .string(feed.lastError) }
         value["last_checked"] = feed.lastChecked.map { .double($0.timeIntervalSince1970) }

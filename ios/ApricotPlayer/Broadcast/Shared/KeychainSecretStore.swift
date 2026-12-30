@@ -4,7 +4,7 @@ import Security
 /// Secrets of Radio and IPTV. They stay on this iPhone and are readable while
 /// it is locked, so listening in the background can continue.
 struct KeychainSecretStore: SecretStore {
-    private let service = "ApricotPlayer.Broadcast"
+    var service = "ApricotPlayer.Broadcast"
 
     private func query(_ key: String) -> [CFString: Any] {
         [

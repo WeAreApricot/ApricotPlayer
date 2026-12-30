@@ -39,6 +39,7 @@ struct PodcastEpisodeView: View {
                     ShareLink("Deli epizodo", item: page)
                 }
             }
+            if let track = context.track { PodcastChaptersSection(episode: episode, track: track, store: store) }
             if !episode.summary.isEmpty {
                 Section("Opis epizode") {
                     Text(PodcastHTML.linked(episode.summary)).textSelection(.enabled)
@@ -47,7 +48,10 @@ struct PodcastEpisodeView: View {
         }
         .navigationTitle("Epizoda")
         .navigationBarTitleDisplayMode(.inline)
-        .task { store.clearNew(context.id) }
+        .task {
+            store.clearNew(context.id)
+            NoticeCenter.shared.markRead(episodeID: context.id)
+        }
     }
 
     /// Stored state, or the preview when the podcast is not subscribed.

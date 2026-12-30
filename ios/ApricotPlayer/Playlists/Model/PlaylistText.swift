@@ -3,12 +3,22 @@ import Foundation
 /// Slovenian wording with the right number form.
 enum PlaylistText {
     static func tracks(_ count: Int) -> String {
-        "\(count) " + form(count, "posnetek", "posnetka", "posnetki", "posnetkov")
+        switch form(count) {
+        case .one: String(localized: "\(count) posnetek")
+        case .two: String(localized: "\(count) posnetka")
+        case .few: String(localized: "\(count) posnetki")
+        case .many: String(localized: "\(count) posnetkov")
+        }
     }
 
     /// The same words as the object of a sentence, as in "Dodaj 1 posnetek".
     static func tracksObject(_ count: Int) -> String {
-        "\(count) " + form(count, "posnetek", "posnetka", "posnetke", "posnetkov")
+        switch form(count) {
+        case .one: String(localized: "\(count) posnetek")
+        case .two: String(localized: "\(count) posnetka")
+        case .few: String(localized: "\(count) posnetke")
+        case .many: String(localized: "\(count) posnetkov")
+        }
     }
 
     /// How many tracks there are and how long they last, when that is known.
@@ -20,19 +30,22 @@ enum PlaylistText {
             .units(allowed: [.hours, .minutes], width: .wide).locale(Locale(identifier: "sl"))
         )
         let isComplete = durations.count == tracks.count
-        return "\(self.tracks(tracks.count)), \(isComplete ? "" : "najmanj ")\(text)"
+        let count = self.tracks(tracks.count)
+        return isComplete ? String(localized: "\(count), \(text)") : String(localized: "\(count), najmanj \(text)")
     }
 
     static func moved(to index: Int, of count: Int) -> String {
-        "Premaknjeno na mesto \(index + 1) od \(count)"
+        String(localized: "Premaknjeno na mesto \(index + 1) od \(count)")
     }
 
-    private static func form(_ count: Int, _ one: String, _ two: String, _ few: String, _ many: String) -> String {
+    private enum Form { case one, two, few, many }
+
+    private static func form(_ count: Int) -> Form {
         switch count % 100 {
-        case 1: one
-        case 2: two
-        case 3, 4: few
-        default: many
+        case 1: .one
+        case 2: .two
+        case 3, 4: .few
+        default: .many
         }
     }
 }

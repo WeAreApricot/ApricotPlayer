@@ -34,6 +34,9 @@ final class VaultModel {
 
     @ObservationIgnored private var queue: [VaultTitle] = []
     @ObservationIgnored private var running: (title: VaultTitle, task: Task<Void, Never>)?
+    /// The running download should keep its part after it is stopped.
+    @ObservationIgnored private var isPausing = false
+    @ObservationIgnored private var background: ContinuedWork?
     @ObservationIgnored private var ledger: VaultDownloadLedger
     @ObservationIgnored private var loaded: Request?
     @ObservationIgnored private var nextPage: URL?
@@ -42,6 +45,7 @@ final class VaultModel {
     private let client: VaultClient
     private let store: any VaultCredentialStoring
     private let files: VaultFiles
+    private let resumes: VaultResumeStore
     private let defaults: UserDefaults
     private let announce: @MainActor (String) -> Void
 
@@ -49,12 +53,14 @@ final class VaultModel {
         client: VaultClient = VaultClient(),
         store: any VaultCredentialStoring = VaultCredentialStore(),
         files: VaultFiles = VaultFiles(),
+        resumes: VaultResumeStore = VaultResumeStore(),
         defaults: UserDefaults = .standard,
         announce: @escaping @MainActor (String) -> Void = VaultAnnouncement.post
     ) {
         self.client = client
         self.store = store
         self.files = files
+        self.resumes = resumes
         self.defaults = defaults
         self.announce = announce
         ledger = .load(from: defaults)
@@ -67,6 +73,9 @@ final class VaultModel {
         isPrepared = true
         files.removePartial()
         saved = files.savedTitles()
+        for entry in resumes.entries() where jobs[entry.title.id] == nil && savedTitle(for: entry.title) == nil {
+            jobs[entry.title.id] = VaultJob(title: entry.title, phase: .paused(received: entry.received, expected: entry.expected))
+        }
         recentDownloads = ledger.count()
         let credentials = store.load()
         email = credentials?.email
@@ -167,8 +176,10 @@ final class VaultModel {
 
     func signOut() async throws {
         try store.delete()
-        queue.forEach { jobs[$0.id] = nil }
         queue = []
+        jobs = jobs.filter { $0.key == running?.title.id }
+        resumes.removeAll()
+        isPausing = false
         running?.task.cancel()
         email = nil
         await client.signOut()
@@ -186,7 +197,7 @@ final class VaultModel {
 
     func download(_ title: VaultTitle) {
         guard savedTitle(for: title) == nil else { return }
-        if let job = jobs[title.id], job.isFailed == false { return }
+        if let job = jobs[title.id], job.isStopped == false { return }
         guard email != nil else {
             titleAfterSignIn = title
             isSigningIn = true
@@ -197,8 +208,17 @@ final class VaultModel {
         startNext()
     }
 
+    /// Keeps the part that is already here.
+    func pause(_ title: VaultTitle) {
+        guard running?.title.id == title.id, case .downloading = jobs[title.id]?.phase else { return }
+        isPausing = true
+        running?.task.cancel()
+    }
+
     func cancel(_ title: VaultTitle) {
+        resumes.remove(title)
         if running?.title.id == title.id {
+            isPausing = false
             running?.task.cancel()
         } else {
             queue.removeAll { $0.id == title.id }
@@ -213,8 +233,20 @@ final class VaultModel {
 
     /// AudioVault asks for one connection, so only one download runs at a time.
     private func startNext() {
-        guard running == nil, queue.isEmpty == false else { return }
+        guard running == nil else { return }
+        guard queue.isEmpty == false else {
+            background?.end()
+            background = nil
+            return
+        }
         let title = queue.removeFirst()
+        isPausing = false
+        if background == nil {
+            background = ContinuedWork(title: String(localized: "Prenos iz AudioVaulta"), subtitle: title.name) { [weak self] in
+                self?.backgroundExpired()
+            }
+        }
+        background?.report(0, subtitle: title.name)
         running = (title, Task {
             await run(title)
             running = nil
@@ -222,14 +254,24 @@ final class VaultModel {
         })
     }
 
+    /// The system takes the time in the background away. Unpacking simply waits until the app is opened again.
+    private func backgroundExpired() {
+        background = nil
+        for title in queue { jobs[title.id]?.phase = .paused(received: 0, expected: 0) }
+        queue = []
+        if let title = running?.title { pause(title) }
+    }
+
     private func run(_ title: VaultTitle) async {
+        let resume = resumes.entry(for: title)
         do {
-            update(title, .downloading(received: 0, expected: 0))
-            let payload = try await client.download(title) { [weak self] in
+            update(title, .downloading(received: resume?.received ?? 0, expected: resume?.expected ?? 0))
+            let payload = try await client.download(title, resuming: resume?.data) { [weak self] in
                 try await self?.countDownload()
             } progress: { [weak self] received, expected in
                 Task { @MainActor in self?.update(title, .downloading(received: received, expected: expected)) }
             }
+            resumes.remove(title)
             update(title, .unpacking(0))
             _ = try await files.install(payload, as: title) { [weak self] fraction in
                 Task { @MainActor in self?.update(title, .unpacking(fraction)) }
@@ -243,8 +285,18 @@ final class VaultModel {
     }
 
     private func finish(_ title: VaultTitle, with error: any Error) {
-        guard VaultError.isCancellation(error) == false, Task.isCancelled == false else {
-            jobs[title.id] = nil
+        var amount: (received: Int64, expected: Int64) = (0, 0)
+        if case .downloading(let received, let expected) = jobs[title.id]?.phase { amount = (received, expected) }
+        let isStopped = VaultError.isCancellation(error) || Task.isCancelled
+        if let interruption = error as? VaultInterruption, isStopped == false || isPausing {
+            try? resumes.save(.init(title: title, data: interruption.resumeData, received: amount.received, expected: amount.expected))
+        } else {
+            resumes.remove(title)
+            amount = (0, 0)
+        }
+        guard isStopped == false else {
+            jobs[title.id]?.phase = .paused(received: amount.received, expected: amount.expected)
+            if isPausing { announce(String(localized: "Prenos je začasno ustavljen: \(title.name)")) } else { jobs[title.id] = nil }
             return
         }
         let failure = VaultError.from(error)
@@ -267,7 +319,7 @@ final class VaultModel {
     private func update(_ title: VaultTitle, _ phase: VaultJob.Phase) {
         guard let job = jobs[title.id] else { return }
         switch (job.phase, phase) {
-        case (.failed, _), (.unpacking, .downloading):
+        case (.failed, _), (.paused, _), (.unpacking, .downloading):
             return
         case (.downloading(let old, _), .downloading(let new, _)) where new < old:
             return
@@ -275,6 +327,11 @@ final class VaultModel {
             return
         default:
             jobs[title.id]?.phase = phase
+        }
+        switch phase {
+        case .downloading(let received, let expected) where expected > 0: background?.report(Double(received) / Double(expected) * 0.9)
+        case .unpacking(let fraction): background?.report(0.9 + fraction * 0.1)
+        default: break
         }
     }
 }

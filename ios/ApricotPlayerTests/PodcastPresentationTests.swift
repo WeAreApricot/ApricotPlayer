@@ -32,6 +32,9 @@ struct PodcastPresentationTests {
         let episodes = [PodcastEpisode(id: "1", title: "Čebele", isPlayed: true), PodcastEpisode(id: "2", title: "Čebele znova"),
                         PodcastEpisode(id: "3", title: "Gozd")]
         #expect(PodcastEpisodeFilter.unplayed.apply(to: episodes, downloaded: [], query: "cebele").map(\.id) == ["2"])
+        #expect(PodcastEpisodeFilter.inProgress.apply(to: episodes, downloaded: [], started: ["1", "3"], query: "").map(\.id) == ["3"])
+        // A row that stops matching stays until the filter changes.
+        #expect(PodcastEpisodeFilter.unplayed.apply(to: episodes, downloaded: [], query: "", kept: ["1"]).map(\.id) == ["1", "2", "3"])
         #expect(PodcastEpisodeFilter.downloaded.apply(to: episodes, downloaded: ["3"], query: "").map(\.id) == ["3"])
     }
 }

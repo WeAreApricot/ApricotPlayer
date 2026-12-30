@@ -1,6 +1,6 @@
 import Foundation
 
-/// An order known from the tracks alone. Tracks without a duration come last.
+/// An order known from the tracks alone. Tracks without the needed fact come last.
 enum TrackOrder: String, CaseIterable, Codable, Identifiable, Sendable {
     case title, titleDescending, author, shortest, longest
 
@@ -8,11 +8,11 @@ enum TrackOrder: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .title: "Naslov, od A do Ž"
-        case .titleDescending: "Naslov, od Ž do A"
-        case .author: "Avtor ali vir"
-        case .shortest: "Najkrajši najprej"
-        case .longest: "Najdaljši najprej"
+        case .title: String(localized: "Naslov, od A do Ž")
+        case .titleDescending: String(localized: "Naslov, od Ž do A")
+        case .author: String(localized: "Avtor ali vir")
+        case .shortest: String(localized: "Najkrajši najprej")
+        case .longest: String(localized: "Najdaljši najprej")
         }
     }
 
@@ -31,10 +31,19 @@ enum TrackOrder: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .title: left.title.localizedStandardCompare(right.title)
         case .titleDescending: right.title.localizedStandardCompare(left.title)
-        case .author: left.subtitle.localizedStandardCompare(right.subtitle)
+        case .author: compareAuthors(author(left), author(right))
         case .shortest: compare(left.duration ?? .infinity, right.duration ?? .infinity)
         case .longest: compare(right.duration ?? -.infinity, left.duration ?? -.infinity)
         }
+    }
+
+    private func author(_ track: Track) -> String { track.tags?.artist ?? track.subtitle }
+
+    private func compareAuthors(_ left: String, _ right: String) -> ComparisonResult {
+        if left.isEmpty || right.isEmpty {
+            return left.isEmpty == right.isEmpty ? .orderedSame : left.isEmpty ? .orderedDescending : .orderedAscending
+        }
+        return left.localizedStandardCompare(right)
     }
 
     private func compare(_ left: Double, _ right: Double) -> ComparisonResult {

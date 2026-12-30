@@ -14,8 +14,8 @@ enum PlaylistNaming: Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .create: "Nov seznam"
-        case .rename: "Preimenuj seznam"
+        case .create: String(localized: "Nov seznam")
+        case .rename: String(localized: "Preimenuj seznam")
         }
     }
 

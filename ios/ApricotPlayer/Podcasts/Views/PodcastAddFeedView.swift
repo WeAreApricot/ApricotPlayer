@@ -6,6 +6,9 @@ struct PodcastAddFeedView: View {
     @State private var address = ""
     @State private var category = ""
     @State private var errorMessage: String?
+    @State private var needsLogin = false
+    @State private var user = ""
+    @State private var password = ""
     @State private var work: Task<Void, Never>?
     @FocusState private var isAddressFocused: Bool
     @AccessibilityFocusState private var isErrorFocused: Bool
@@ -24,6 +27,15 @@ struct PodcastAddFeedView: View {
                         .onSubmit(add)
                 } footer: {
                     Text("Prilepi naslov RSS ali Atom oziroma povezavo do oddaje v Apple Podcasts.")
+                }
+                if needsLogin {
+                    Section {
+                        PodcastLoginFields(user: $user, password: $password)
+                    } header: {
+                        Text("Prijava v zasebni vir")
+                    } footer: {
+                        Text("Prijava ostane v Keychainu tega iPhona.")
+                    }
                 }
                 Section {
                     TextField("Kategorija, neobvezno", text: $category)
@@ -54,15 +66,17 @@ struct PodcastAddFeedView: View {
     private func add() {
         guard work == nil, !address.isEmpty else { return }
         errorMessage = nil
+        let login = needsLogin && !user.isEmpty ? PodcastLogin(user: user, password: password) : nil
         work = Task {
             defer { work = nil }
             do {
-                let feed = try await store.subscribe(to: address, category: category)
+                let feed = try await store.subscribe(to: address, category: category, login: login)
                 PodcastSpeech.announce(String(localized: "Naročeno: \(feed.title)"))
                 dismiss()
             } catch is CancellationError {
                 return
             } catch {
+                if error as? PodcastError == .loginRequired { needsLogin = true }
                 errorMessage = error.localizedDescription
                 await Task.yield()
                 isErrorFocused = true

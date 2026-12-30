@@ -1,99 +1,134 @@
 import SwiftUI
 
+/// The search tab. Results on this iPhone come while typing, those online after Search is pressed.
 struct GlobalSearch: View {
-    @Environment(Player.self) private var player
     @Environment(Library.self) private var library
     @Environment(Downloads.self) private var downloads
+    @State private var text = ""
+    @State private var model: SearchModel?
+    @State private var recent = RecentSearches()
     private let podcasts = PodcastStore.shared
-    @State private var query = ""
 
     var body: some View {
         NavigationStack {
-            List {
-                if query.isEmpty {
-                    Section("Išči po viru") {
-                        NavigationLink("Podkasti") { PodcastsView() }
-                        NavigationLink("Radio") { RadioView() }
-                        NavigationLink("AudioVault") { AudioVaultView() }
-                    }
-                } else {
-                    let feeds = podcasts.feeds.filter {
-                        $0.title.localizedStandardContains(query) || $0.author.localizedStandardContains(query)
-                    }
-                    if !feeds.isEmpty {
-                        Section("Naročnine") {
-                            ForEach(feeds) { feed in
-                                NavigationLink(feed.title) { PodcastFeedView(feedID: feed.id, store: podcasts) }
-                            }
-                        }
-                    }
-                    let lists = library.playlists.filter { $0.name.localizedStandardContains(query) }
-                    if !lists.isEmpty {
-                        Section("Seznami predvajanja") {
-                            ForEach(lists) { list in
-                                NavigationLink(list.name) { PlaylistView(playlist: list) }
-                            }
-                        }
-                    }
-                    let marks = library.bookmarks.filter { $0.name.localizedStandardContains(query) || $0.track.matches(query) }
-                    if !marks.isEmpty {
-                        Section("Zaznamki") {
-                            ForEach(marks) { mark in
-                                Button {
-                                    player.play(mark.track, at: mark.seconds)
-                                } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(mark.name)
-                                        if mark.name != mark.track.title { Text(mark.track.title).font(.subheadline) }
-                                        Text(PlaybackTime.clock(mark.seconds))
-                                            .accessibilityLabel(PlaybackTime.spoken(mark.seconds))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Section("Posnetki in epizode") {
-                        let found = matches
-                        if found.isEmpty { Text("Ni zadetkov med posnetki.").foregroundStyle(.secondary) }
-                        ForEach(Array(found.enumerated()), id: \.element.id) { index, track in
-                            TrackRow(track: track, context: found, index: index)
-                        }
-                    }
-                    Section {
-                        NavigationLink("Išči po uvoženih prepisih") {
-                            TranscriptSearchView(query: query, tracks: { transcriptSources })
-                        }
-                    }
-                    Section("Na spletu") {
-                        NavigationLink("Poišči med podkasti") { PodcastSearchView(query: query) }
-                        NavigationLink("Poišči med radijskimi postajami") { RadioView(query: query) }
-                        Link(destination: URL(string: "https://soundcloud.com/search")!.appending(queryItems: [URLQueryItem(name: "q", value: query)])) {
-                            Label("Odpri iskanje na SoundCloudu", systemImage: "arrow.up.right.square")
-                        }
-                    }
-                }
+            Group {
+                if let model { list(SearchResults(model: model, library: library, downloads: downloads)) }
             }
             .navigationTitle("Iskanje")
-            .task { await podcasts.load() }
-            .searchable(text: $query, prompt: "Naslov, avtor, zaznamek ali prepis")
+            .searchable(text: $text, prompt: "Naslov, avtor ali postaja")
+            .onSubmit(of: .search, submit)
+            .onChange(of: text) { model?.type(text) }
+        }
+        .task {
+            if model == nil { model = makeModel() }
+            await podcasts.load()
         }
     }
 
-    private var transcriptSources: [Track] {
-        library.allTracks + downloads.items + podcasts.feeds.flatMap { feed in
-            feed.episodes.compactMap { feed.track(for: $0) }
+    private func list(_ results: SearchResults) -> some View {
+        let model = results.model
+        let sections = model.scope.sections
+        let hasQuery = !model.query.isEmpty || !model.onlineQuery.isEmpty
+        let shown = sections.map { (section: $0, hits: results.hits(in: $0)) }
+        let ids = hasQuery ? shown.flatMap { SearchSectionRows.rowIDs($0.section, $0.hits) } + ["transcripts"] : recent.items.map(recentID)
+        return ReturningList(rowIDs: ids) { (navigator: ListNavigator<SearchRoute>) in
+            @Bindable var model = model
+            Picker("Kje iščem", selection: $model.scope) {
+                ForEach(SearchScope.allCases) { Text($0.name).tag($0) }
+            }
+            if hasQuery {
+                if shown.allSatisfy({ $0.section.isOnline || $0.hits.isEmpty }), sections.contains(where: { !$0.isOnline }) {
+                    Text(model.isSearching ? "Iščem na tem iPhonu" : "Na tem iPhonu ni zadetkov").foregroundStyle(.secondary)
+                }
+                ForEach(shown.filter { !$0.section.isOnline }, id: \.section) { entry in
+                    SearchSectionRows(section: entry.section, hits: entry.hits, model: model, navigator: navigator)
+                }
+                if model.onlineQuery.isEmpty {
+                    if sections.contains(where: \.isOnline), !text.contains("://") {
+                        Section { Button("Poišči na spletu", systemImage: "globe", action: submit) }
+                    }
+                } else {
+                    ForEach(shown.filter { $0.section.isOnline }, id: \.section) { entry in
+                        SearchSectionRows(section: entry.section, hits: entry.hits, model: model, navigator: navigator)
+                    }
+                }
+                elsewhere(model.query, navigator)
+            } else {
+                recentSection(navigator)
+            }
+        } screen: { route in
+            SearchRouteView(route: route, results: results)
         }
+        .recordsStations(results.stations(in: [.stations, .onlineStations]))
+        // A wider scope after a search also asks the services that were not asked yet.
+        .onChange(of: model.scope) { if !model.onlineQuery.isEmpty { submit() } }
     }
 
-    private var matches: [Track] {
-        var seen = Set<String>()
-        var results = (library.allTracks + downloads.items).filter { $0.matches(query) && seen.insert($0.id).inserted }
-        for feed in podcasts.feeds {
-            for episode in feed.episodes where episode.title.localizedStandardContains(query) {
-                if let track = feed.track(for: episode), seen.insert(track.id).inserted { results.append(track) }
+    private func elsewhere(_ query: String, _ navigator: ListNavigator<SearchRoute>) -> some View {
+        Section("Drugje") {
+            OpenRow(title: String(localized: "Išči po uvoženih prepisih"), symbol: "text.magnifyingglass") {
+                navigator.open(.transcripts(query), from: "transcripts")
+            }
+            .frame(minHeight: 44)
+            .accessibilityFocused(navigator.focus, equals: "transcripts")
+            .id("transcripts")
+            if !query.contains("://") {
+                Link(destination: URL(string: "https://soundcloud.com/search")!.appending(queryItems: [URLQueryItem(name: "q", value: query)])) {
+                    Label("Odpri iskanje na SoundCloudu", systemImage: "arrow.up.right.square")
+                }
             }
         }
-        return results
+    }
+
+    @ViewBuilder private func recentSection(_ navigator: ListNavigator<SearchRoute>) -> some View {
+        if recent.items.isEmpty {
+            Text("Vpiši iskanje. Zadetki s tega iPhona se pokažejo med tipkanjem, s spleta pa, ko pritisneš Išči.")
+                .foregroundStyle(.secondary)
+        } else {
+            Section("Zadnja iskanja") {
+                ForEach(recent.items, id: \.self) { item in
+                    Button(item, systemImage: "clock.arrow.circlepath") {
+                        text = item
+                        submit()
+                    }
+                    .frame(minHeight: 44)
+                    .swipeActions {
+                        Button("Odstrani iskanje", systemImage: "trash", role: .destructive) {
+                            navigator.willRemove(recentID(item))
+                            recent.remove(item)
+                        }
+                    }
+                    .accessibilityFocused(navigator.focus, equals: recentID(item))
+                    .id(recentID(item))
+                }
+                Button("Počisti zadnja iskanja", systemImage: "trash", role: .destructive, action: recent.removeAll)
+            }
+        }
+    }
+
+    private func recentID(_ item: String) -> String { "recent:\(item)" }
+
+    private func submit() {
+        if library.keepsHistory { recent.add(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        model?.submit(text)
+    }
+
+    private func makeModel() -> SearchModel {
+        // Reads only the saved catalogs; opening IPTV itself is what refreshes them.
+        let vault = IPTVVault(directory: .broadcastDirectory, secrets: KeychainSecretStore())
+        return SearchModel {
+            let radio = RadioStore.shared.library
+            return SearchCorpus(
+                tracks: library.allTracks + downloads.items, playlists: library.playlists.map { ($0.id, $0.name) },
+                bookmarks: library.bookmarks, feeds: podcasts.feeds,
+                stations: radio.favorites + radio.myStations + radio.recent
+            )
+        } catalogs: {
+            var catalogs: [(source: IPTVSource, channels: [IPTVChannel])] = []
+            for source in IPTVStore.shared.sources {
+                if let catalog = await vault.catalog(of: source.id) { catalogs.append((source, catalog.channels)) }
+            }
+            return catalogs
+        }
     }
 }

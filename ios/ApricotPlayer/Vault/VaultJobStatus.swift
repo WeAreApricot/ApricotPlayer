@@ -19,6 +19,10 @@ struct VaultJobStatus: View {
             }
         case .unpacking(let fraction):
             ProgressView("Priprava posnetkov", value: fraction)
+        case .paused(let received, _) where received > 0:
+            Text("Začasno ustavljeno, preneseno: \(received.formatted(.byteCount(style: .file)))")
+        case .paused:
+            Text("Začasno ustavljeno. Prenos se bo začel od začetka.")
         case .failed(let error):
             Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
         }

@@ -2,9 +2,10 @@ import Foundation
 
 protocol VaultTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
-    /// Returns a temporary file that the caller owns.
+    /// Returns a temporary file that the caller owns. A stop in the middle throws `VaultInterruption` when it can continue.
     func download(
         for request: URLRequest,
+        resuming: Data?,
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64) -> Void
     ) async throws -> (URL, HTTPURLResponse)
     /// Forgets the cookies of the signed-in session.

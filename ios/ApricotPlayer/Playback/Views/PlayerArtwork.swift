@@ -13,7 +13,7 @@ struct PlayerArtwork: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 12))
         } else if !dynamicTypeSize.isAccessibilitySize, verticalSizeClass != .compact {
-            AsyncImage(url: track.artwork) { image in
+            AsyncImage(url: track.cover) { image in
                 image.resizable().scaledToFit()
                     .clipShape(.rect(cornerRadius: 20))
             } placeholder: {

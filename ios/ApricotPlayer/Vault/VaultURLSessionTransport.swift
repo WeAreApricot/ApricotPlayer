@@ -21,18 +21,30 @@ struct VaultURLSessionTransport: VaultTransport {
 
     func download(
         for request: URLRequest,
+        resuming: Data?,
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64) -> Void
     ) async throws -> (URL, HTTPURLResponse) {
         let observer = VaultDownloadObserver(progress: progress)
         do {
-            let (file, response) = try await session.download(for: request, delegate: observer)
+            // A separate task, because cancelling the transfer directly would throw away what is already here.
+            let transfer = Task { [session] in
+                if let resuming { return try await session.download(resumeFrom: resuming, delegate: observer) }
+                return try await session.download(for: request, delegate: observer)
+            }
+            let (file, response) = try await withTaskCancellationHandler {
+                try await transfer.value
+            } onCancel: {
+                observer.interrupt()
+            }
             guard let response = response as? HTTPURLResponse else {
                 try? FileManager.default.removeItem(at: file)
                 throw VaultError.invalidPage
             }
             return (file, response)
         } catch {
-            throw observer.failure ?? error
+            if let failure = observer.failure { throw failure }
+            if let data = (error as? URLError)?.downloadTaskResumeData { throw VaultInterruption(resumeData: data, reason: error) }
+            throw error
         }
     }
 

@@ -3,16 +3,31 @@ import SwiftUI
 struct TrackCollection: View {
     let source: Destination
     @Environment(Library.self) private var library
-    @Environment(ImportFlow.self) private var importer
     @Environment(Player.self) private var player
     @State private var query = ""
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var historyOrder: [String] = []
-    @State private var alphabetical = false
+    @Environment(Downloads.self) private var downloads
+    @State private var sorting: ListSorting
     @State private var confirmClear = false
     @AccessibilityFocusState private var focused: String?
 
+    init(source: Destination) {
+        self.source = source
+        _sorting = State(initialValue: ListSorting(list: source.rawValue))
+    }
+
+    /// The history and unfinished recordings are already in the order of listening.
+    private var orders: [ListOrder] {
+        source == .favorites || source == .later ? ListOrder.allCases : ListOrder.allCases.filter { !$0.isByDate }
+    }
+
+    /// Every track in the order the listener sees and hears.
     private var tracks: [Track] {
+        sorting.sorted(storedTracks, track: \.self).filter { query.isEmpty || $0.matches(query) }
+    }
+
+    private var storedTracks: [Track] {
         let list: [Track]
         switch source {
         case .history:
@@ -25,21 +40,12 @@ struct TrackCollection: View {
         case .unfinished: list = library.allTracks.filter { !($0.isLive) && (library.positions[$0.id] ?? 0) > 0 }
         default: list = library.tracks
         }
-        let filtered = list.filter { query.isEmpty || $0.matches(query) }
-        return alphabetical ? filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } : filtered
+        return list
     }
 
     var body: some View {
         let items = tracks
-        List {
-            if source == .files {
-                Section {
-                    Button("Uvozi datoteke", systemImage: "doc.badge.plus") { importer.open(.media) }
-                    Button("Uvozi mapo", systemImage: "folder.badge.plus") { importer.open(.folder) }
-                } footer: {
-                    Text("Izbrane datoteke se kopirajo v ApricotPlayer. Izvirniki ostanejo na svojem mestu.")
-                }
-            }
+        ScrollViewReader { proxy in List {
             if items.isEmpty {
                 if query.isEmpty {
                     ContentUnavailableView("Ni posnetkov", systemImage: source.symbol)
@@ -48,10 +54,12 @@ struct TrackCollection: View {
                 Section {
                     Button("Predvajaj vse", systemImage: "play.fill") { player.playAll(items) }
                     Button("Premešaj", systemImage: "shuffle") { player.playAll(items.shuffled()) }
+                    PreviewListButton(tracks: items)
                 }
+                TempoStatusSection(sorting: sorting, finished: sorting.announceOrder)
                 Section {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, track in
-                        TrackRow(track: track, context: items, index: index)
+                        TrackRow(track: track, context: items, index: index, tempo: sorting.rowTempo(track, row: track.id))
                             .accessibilityFocused($focused, equals: track.id)
                             .swipeActions {
                                 Button("Odstrani", systemImage: "minus.circle", role: .destructive) {
@@ -62,14 +70,19 @@ struct TrackCollection: View {
                 }
             }
         }
+        .onChange(of: sorting.moved) { _, moved in
+            guard let id = moved?.id.base as? Track.ID else { return }
+            proxy.scrollTo(id)
+            focused = id
+        } }
+        .onChange(of: storedTracks, initial: true) { _, tracks in
+            sorting.refresh(tracks, library: library, downloads: downloads)
+        }
         .navigationTitle(Text(source.name))
         .onAppear { if source == .history { historyOrder = library.history.map(\.id) } }
         .searchable(text: $query)
         .toolbar {
-            Button("Razvrsti po naslovu", systemImage: alphabetical ? "checkmark.circle" : "arrow.up.arrow.down") {
-                alphabetical.toggle()
-            }
-            .accessibilityValue(alphabetical ? "Po naslovu" : "Izvirni vrstni red")
+            SortMenu(sorting: sorting, choices: orders)
             if source == .history && !library.history.isEmpty {
                 Button("Počisti zgodovino", systemImage: "trash") { confirmClear = true }
                     .confirmationDialog("Počistim zgodovino poslušanja?", isPresented: $confirmClear) {

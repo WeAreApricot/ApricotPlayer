@@ -31,7 +31,7 @@ extension Player {
     }
 
     func toggle() {
-        if isPlaying { pause() } else { resume() }
+        if isPlaying { pauseSoftly() } else { resume() }
     }
 
     func resume() {
@@ -43,6 +43,7 @@ extension Player {
         case .loading:
             guard activateSession() else { return }
             isPlaying = true
+            outgoing?.engine.play()
         case .ready:
             guard !isPlaying else { return }
             let pause = pausedAt.map { Date.now.timeIntervalSince($0) } ?? 0
@@ -52,9 +53,10 @@ extension Player {
                 return
             }
             guard activateSession() else { return }
-            if pause > 5 { rewindAfterPause() }
+            // A pause in the middle of an overlap continues exactly there.
+            if pause > 5, outgoing == nil { rewindAfterPause() }
             isPlaying = true
-            startEngine()
+            startEngine(fading: true)
         }
         updateNowPlaying()
     }
@@ -62,10 +64,17 @@ extension Player {
     func pause() {
         resumesAfterInterruption = false
         retryTask?.cancel()
-        guard isPlaying else { return }
+        guard isPlaying else {
+            // Only its fade is still running.
+            if pauseFade != nil {
+                pauseEngines()
+                endPauseFade()
+            }
+            return
+        }
         isPlaying = false
         isBuffering = false
-        engine.pause()
+        pauseEngines()
         if phase != .loading { backgroundTime.end() }
         didPause()
     }
@@ -86,12 +95,14 @@ extension Player {
     }
 
     func next() {
+        if moveToNextChapter() { return }
         guard let id = queue.nextID(wrapping: preferences.repeatMode == .all) else { return }
         change(to: id, autoplay: isPlaying)
     }
 
     /// Returns to the beginning first, then to the preceding entry.
     func previous() {
+        if moveToPreviousChapter() { return }
         if canSeek, elapsed > 3 {
             seek(to: 0)
         } else if let id = queue.previousID(wrapping: preferences.repeatMode == .all) {
@@ -103,8 +114,12 @@ extension Player {
 
     func change(to id: UUID, autoplay: Bool) {
         savePosition()
-        queue.select(id)
         liveRetries = 0
+        if autoplay, fadesOver(to: id) {
+            fadeOver(to: id)
+            return
+        }
+        queue.select(id)
         open(autoplay: autoplay)
     }
 
@@ -147,6 +162,7 @@ extension Player {
             }
             lastJump = .now
         }
+        endCrossfade()
         if let active = loop.active, !active.contains(target) { clearLoop() }
         elapsed = target
         updateCurrentChapter()
@@ -157,8 +173,10 @@ extension Player {
     }
 
     /// Runs one seek at a time and always finishes at the newest target.
-    func performSeek(to seconds: Double) {
+    func performSeek(to seconds: Double, restarting: Bool = false) {
+        cancelScheduledStart()
         seekTarget = seconds
+        if restarting { restartsAfterSeek = true }
         guard !isSeeking else { return }
         isSeeking = true
         let generation = generation
@@ -169,6 +187,9 @@ extension Player {
                 guard generation == self.generation else { return }
             }
             isSeeking = false
+            // AVPlayer can still be stopped at the end until the seek completes.
+            if restartsAfterSeek, isPlaying { startEngine() }
+            restartsAfterSeek = false
             updateNowPlaying()
         }
     }
@@ -213,6 +234,6 @@ extension Player {
         if preferences.remembersPosition,
            let saved = library.positions[track.id] ?? legacy.flatMap({ library.positions[$0] }),
            saved.isFinite, saved > 0 { return saved }
-        return track.kind == .episode ? Double(preferences.skipIntro) : 0
+        return introEnd(for: track)
     }
 }

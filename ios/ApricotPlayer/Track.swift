@@ -11,6 +11,12 @@ struct Track: Identifiable, Hashable, Codable, Sendable {
     var kind: Kind
     var duration: Double?
     var artwork: URL?
+    /// Read from the file when it is imported.
+    var tags: MediaTags?
+    /// The part of the file this track plays, for a track of a CUE sheet.
+    var segment: MediaSegment?
+    /// The listener's own folder in the library. The file itself never moves.
+    var folder: String?
 
     init(title: String, url: URL, subtitle: String = "", kind: Kind = .direct, id: String? = nil, duration: Double? = nil, artwork: URL? = nil) {
         self.id = id ?? url.absoluteString
@@ -22,11 +28,20 @@ struct Track: Identifiable, Hashable, Codable, Sendable {
         self.artwork = artwork
     }
 
-    /// Keep the publisher's URL as the desktop sync key. Upgrade only the request.
+    /// Keep the publisher's URL as the desktop sync key. Only the request is upgraded to HTTPS,
+    /// unless the server is known to offer nothing but HTTP.
     var requestURL: URL {
-        if kind == .episode, let secure = PodcastClient.secureVariant(of: url) { return secure }
-        return url
+        switch kind {
+        case .episode, .radio, .direct: TransportMemory.shared.preferred(url)
+        case .file, .iptv, .audioVault: url
+        }
     }
 
-    var isLive: Bool { kind == .radio || kind == .iptv }
+    /// `artwork` that stays valid when an app update moves the container.
+    var cover: URL? { artwork.map(CoverStore.current) }
+
+    var isAudiobook: Bool { kind == .file && url.pathExtension.lowercased() == "m4b" }
+
+    /// Films and episodes of an IPTV source have a length and a position.
+    var isLive: Bool { kind == .radio || (kind == .iptv && !BroadcastReference.isOnDemand(url)) }
 }

@@ -7,6 +7,7 @@ struct StationEditor: View {
     @State private var address: String
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var isAskingForHTTP = false
 
     init(station: Station?) {
         self.station = station
@@ -33,20 +34,23 @@ struct StationEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Prekliči") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Shrani", action: save).disabled(isSaving) }
+                ToolbarItem(placement: .confirmationAction) { Button("Shrani") { save(allowsHTTP: false) }.disabled(isSaving) }
             }
             .errorAlert($errorMessage)
+            .httpConsentAlert(isPresented: $isAskingForHTTP) { if $0 { save(allowsHTTP: true) } }
         }
     }
 
-    private func save() {
+    private func save(allowsHTTP: Bool) {
         isSaving = true
         Task {
             defer { isSaving = false }
             do {
-                try await RadioStore.shared.saveStation(name: name, address: address, replacing: station)
+                try await RadioStore.shared.saveStation(name: name, address: address, replacing: station, allowsHTTP: allowsHTTP)
                 BroadcastAnnouncement.post(String(localized: "Postaja je shranjena."))
                 dismiss()
+            } catch StreamError.insecure {
+                isAskingForHTTP = true
             } catch {
                 errorMessage = error.localizedDescription
             }

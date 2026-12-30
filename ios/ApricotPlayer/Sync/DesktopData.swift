@@ -11,7 +11,7 @@ struct DesktopData: Sendable {
     init(files: [SyncCategory: Data]) throws {
         for (category, data) in files {
             guard data.count <= Self.sizeLimit else { throw SyncError.tooLarge(category.fileName) }
-            guard let document = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            guard let document = try? JSONText.parse(data) else {
                 throw SyncError.damaged(category.fileName)
             }
             try insert(document, for: category)
@@ -245,9 +245,7 @@ struct DesktopData: Sendable {
         if let index { rows[index] = row } else { rows.append(row) }
     }
 
-    func encoded(_ category: SyncCategory) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(documents[category])
+    func encoded(_ category: SyncCategory) -> Data {
+        JSONText.data(documents[category] ?? .null)
     }
 }

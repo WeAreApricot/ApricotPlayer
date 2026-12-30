@@ -99,8 +99,8 @@ struct SyncEngine: Sendable {
 
         var desktop = preview.desktop
         let written = desktop.apply(changes, source: plan.phone.tracks, hiding: preview.blocked, now: now)
-        var files = try SyncCategory.allCases.filter(written.contains).map {
-            SyncFileChange(name: $0.fileName, before: preview.contents.files[$0], after: try desktop.encoded($0))
+        var files = SyncCategory.allCases.filter(written.contains).map {
+            SyncFileChange(name: $0.fileName, before: preview.contents.files[$0], after: desktop.encoded($0))
         }
         let marker = SyncFolder.Marker(pair: preview.contents.marker?.pair ?? UUID(), generation: UUID())
         // Last, so an interrupted sync never looks finished.

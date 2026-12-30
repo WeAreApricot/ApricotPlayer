@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Desktop sync through a folder in Files. Pushed inside the settings stack.
+/// Desktop sync through Google Drive or a folder in Files. Pushed inside the settings stack.
 struct SyncView: View {
     @Environment(Library.self) private var library
     @State private var model = SyncModel()
 
     var body: some View {
         List {
+            DriveEntrySection()
             SyncFolderSection(model: model)
             SyncImportSection(model: model)
             if model.hasBackup { SyncUndoSection(model: model) }
@@ -33,6 +34,8 @@ struct SyncView: View {
 }
 
 #Preview {
+    @Previewable @State var library = Library()
     NavigationStack { SyncView() }
-        .environment(Library())
+        .environment(library)
+        .environment(DriveSyncModel(library: library, player: Player(library: library), configuration: nil))
 }

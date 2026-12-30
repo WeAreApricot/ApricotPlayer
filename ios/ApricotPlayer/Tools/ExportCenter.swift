@@ -17,6 +17,8 @@ final class ExportCenter {
     /// Moving focus from the cancel button to the summary already reads the result aloud.
     @ObservationIgnored var isCancelFocused = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var background: ContinuedWork?
+    @ObservationIgnored private var wasExpired = false
 
     /// `prepare` finds the files to export, which for a folder can take a while.
     func start(
@@ -30,6 +32,11 @@ final class ExportCenter {
         results = []
         failures = []
         summary = ""
+        wasExpired = false
+        background = ContinuedWork(title: String(localized: "Izvoz zvoka")) { [weak self] in
+            self?.wasExpired = true
+            self?.cancel()
+        }
         task = Task {
             do {
                 let requests = try await prepare()
@@ -52,10 +59,12 @@ final class ExportCenter {
         for (index, request) in requests.enumerated() {
             try Task.checkCancellation()
             currentTitle = request.title
+            background?.report(Double(index) / Double(requests.count), subtitle: request.title)
             let (updates, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
             let watcher = Task {
                 for await fraction in updates {
                     progress = (Double(index) + fraction) / Double(requests.count)
+                    background?.report(progress)
                 }
             }
             defer {
@@ -63,9 +72,12 @@ final class ExportCenter {
                 watcher.cancel()
             }
             do {
-                let url = try await AudioExporter.export(request) { continuation.yield($0) }
+                let url = try await AudioExporter.export(request.resolved(in: library)) { continuation.yield($0) }
+                let metadata = await MediaMetadata.read(url)
                 let duration = try? await AudioExporter.duration(of: url)
-                let track = ToolStorage.track(at: url, subtitle: request.subtitle, duration: duration)
+                var track = ToolStorage.track(at: url, subtitle: request.subtitle, duration: duration ?? metadata.duration)
+                track.tags = metadata.tags
+                track.artwork = metadata.cover.flatMap { CoverStore.save($0) }
                 library.add(track)
                 results.append(track)
             } catch is CancellationError {
@@ -81,13 +93,18 @@ final class ExportCenter {
         progress = 0
         currentTitle = ""
         task = nil
-        summary = Self.summary(completed: results.count, failed: failures.count, cancelled: cancelled)
+        background?.end(success: !cancelled)
+        background = nil
+        summary = Self.summary(completed: results.count, failed: failures.count, cancelled: cancelled, expired: wasExpired)
         // Several open screens show this export. Announcing here says the result once.
         if !isCancelFocused { AccessibilityNotification.Announcement(summary).post() }
     }
 
-    static func summary(completed: Int, failed: Int, cancelled: Bool) -> String {
-        var parts = [cancelled ? String(localized: "Izvoz je preklican.") : String(localized: "Izvoz je končan.")]
+    static func summary(completed: Int, failed: Int, cancelled: Bool, expired: Bool = false) -> String {
+        var parts = [
+            expired ? String(localized: "iOS je ustavil izvoz v ozadju. Odpri ApricotPlayer in ga začni znova.")
+                : cancelled ? String(localized: "Izvoz je preklican.") : String(localized: "Izvoz je končan.")
+        ]
         parts.append(String(localized: "Uspešno: \(ToolText.files(completed))."))
         if failed > 0 { parts.append(String(localized: "Neuspešno: \(ToolText.files(failed)).")) }
         return parts.joined(separator: " ")

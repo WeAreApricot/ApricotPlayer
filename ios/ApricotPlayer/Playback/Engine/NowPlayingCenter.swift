@@ -11,7 +11,7 @@ final class NowPlayingCenter {
         track: Track, detail: String?, elapsed: Double, duration: Double?,
         rate: Double, isRunning: Bool, isLive: Bool, isVideo: Bool
     ) {
-        loadArtwork(from: track.artwork)
+        loadArtwork(from: track.cover)
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: detail ?? track.title,
             MPMediaItemPropertyArtist: detail == nil ? track.subtitle : track.title,

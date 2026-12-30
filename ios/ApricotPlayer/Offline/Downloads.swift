@@ -7,6 +7,8 @@ import Observation
 @Observable
 final class Downloads {
     static let shared = Downloads()
+    /// Counted toward the limit until the server tells the size.
+    private static let assumedSize: Int64 = 60_000_000
 
     /// Space left free for the system and for the library itself.
     static let reservedCapacity: Int64 = 100_000_000
@@ -22,6 +24,9 @@ final class Downloads {
     @ObservationIgnored private let capacity: @MainActor () -> Int64?
     @ObservationIgnored private let validate: @Sendable (URL, DownloadMedium) async -> DownloadValidation
     @ObservationIgnored private let announce: @MainActor (String) -> Void
+    @ObservationIgnored private let authorization: @MainActor (Track) -> String?
+    /// Called once when a transfer ends with a saved copy or a failure.
+    @ObservationIgnored private let report: @MainActor (DownloadRecord) -> Void
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var backgroundCompletions: [String: [() -> Void]] = [:]
     @ObservationIgnored private var finishedSessions: Set<String> = []
@@ -31,7 +36,8 @@ final class Downloads {
         self.init(
             files: files, transport: URLSessionDownloadTransport(files: files),
             capacity: { files.availableCapacity() }, validate: DownloadValidator.validate,
-            announce: { AccessibilityNotification.Announcement($0).post() }
+            announce: { AccessibilityNotification.Announcement($0).post() },
+            authorization: { PodcastStore.shared.authorization(for: $0) }, report: DownloadNotices.report
         )
     }
 
@@ -39,13 +45,17 @@ final class Downloads {
         files: DownloadFiles, transport: any DownloadTransport,
         capacity: @escaping @MainActor () -> Int64?,
         validate: @escaping @Sendable (URL, DownloadMedium) async -> DownloadValidation,
-        announce: @escaping @MainActor (String) -> Void
+        announce: @escaping @MainActor (String) -> Void,
+        authorization: @escaping @MainActor (Track) -> String? = { _ in nil },
+        report: @escaping @MainActor (DownloadRecord) -> Void = { _ in }
     ) {
         self.files = files
         self.transport = transport
         self.capacity = capacity
         self.validate = validate
         self.announce = announce
+        self.authorization = authorization
+        self.report = report
         load()
         let events = transport.events
         Task { [weak self] in
@@ -82,7 +92,7 @@ final class Downloads {
             medium = try DownloadPolicy.medium(for: track)
         } catch {
             // Rejected addresses are not saved, because live sources can contain private credentials.
-            report(error.explanation)
+            show(error.explanation)
             return
         }
         guard let index = records.firstIndex(where: { $0.track.id == track.id }) else {
@@ -103,8 +113,55 @@ final class Downloads {
                 records[index].hasAuthorizedHLS = false
             }
             records[index].track = track
+            records[index].isAutomatic = nil
+            dropWifiRule(at: index)
             begin(at: index)
         }
+    }
+
+    /// Starts a copy requested by a podcast's rule, without speaking. Returns `false` when the list
+    /// could not be saved, so the caller keeps the episode and tries again later.
+    func startAutomatically(_ track: Track, wifiOnly: Bool) -> Bool {
+        guard loadQuietly() else { return false }
+        guard records.contains(where: { $0.track.id == track.id }) == false,
+              let medium = try? DownloadPolicy.medium(for: track) else { return true }
+        var record = DownloadRecord(track: track, medium: medium, state: .cancelled)
+        record.isAutomatic = true
+        record.wifiOnly = wifiOnly ? true : nil
+        records.append(record)
+        begin(at: records.count - 1, isQuiet: true)
+        guard records.last?.state == .cancelled else { return true }
+        records.removeLast()
+        return false
+    }
+
+    /// Restarts a transfer that waits for Wi-Fi so it may also use mobile data.
+    func allowCellular(_ id: UUID) async {
+        guard let index = index(of: id), records[index].state == .downloading, records[index].wifiOnly == true,
+              let token = records[index].token else { return }
+        records[index].state = .cancelled
+        records[index].token = nil
+        dropWifiRule(at: index)
+        // The received part belongs to a request limited to Wi-Fi.
+        _ = await transport.cancel(token)
+        guard let index = self.index(of: id), records[index].state == .cancelled else { return }
+        begin(at: index)
+    }
+
+    /// Space used or expected by automatic downloads, for their limit.
+    var automaticCapacity: Int64 {
+        records.filter { $0.isAutomatic == true }.reduce(0) { total, record in
+            switch record.state {
+            case .completed: total + (record.byteCount ?? 0)
+            case .downloading: total + (progress[record.id]?.expected ?? Self.expectedSize(of: record.track))
+            default: total
+            }
+        }
+    }
+
+    /// About 128 kbit/s, which is common for speech.
+    static func expectedSize(of track: Track) -> Int64 {
+        track.duration.map { Int64(min(max($0, 0), 360_000) * 16_000) } ?? assumedSize
     }
 
     func retry(_ id: UUID) {
@@ -149,16 +206,27 @@ final class Downloads {
         deleteFiles(of: record)
     }
 
-    func removeCompleted() {
-        guard ensureLoaded() else { return }
-        let removed = completed
+    func removeCompleted() { remove(Set(completed.map(\.id))) }
+
+    /// Removes several local copies with one saved change. Returns how many were removed.
+    @discardableResult
+    func remove(_ ids: Set<UUID>) -> Int {
+        guard ids.isEmpty == false, ensureLoaded() else { return 0 }
+        let removed = records.filter { ids.contains($0.id) }
         let previous = records
-        records.removeAll { $0.state == .completed }
+        records.removeAll { ids.contains($0.id) }
         guard persist() else {
             records = previous
-            return
+            return 0
         }
-        removed.forEach(deleteFiles)
+        for record in removed {
+            progress[record.id] = nil
+            if record.state == .downloading, let token = record.token {
+                Task { _ = await transport.cancel(token) }
+            }
+            deleteFiles(of: record)
+        }
+        return removed.count
     }
 
     /// Checks that saved copies still exist, for example when the list appears.
@@ -247,17 +315,23 @@ final class Downloads {
         }
     }
 
-    private func begin(at index: Int) {
+    private func dropWifiRule(at index: Int) {
+        guard records[index].wifiOnly == true else { return }
+        records[index].wifiOnly = nil
+        files.removeResumeData(for: records[index].id)
+    }
+
+    private func begin(at index: Int, isQuiet: Bool = false) {
         let id = records[index].id
         progress[id] = nil
         if records[index].medium == .hls, records[index].hasAuthorizedHLS == false {
             records[index].state = .awaitingAuthorization
-            if persist() { announce(String(localized: "Prenos čaka na tvojo potrditev med prenosi.")) }
+            if persist(), isQuiet == false { announce(String(localized: "Prenos čaka na tvojo potrditev med prenosi.")) }
             return
         }
         if let available = capacity(), available < Self.reservedCapacity {
             fail(at: index, .insufficientSpace)
-            announce(String(localized: DownloadFailure.insufficientSpace.explanation))
+            if isQuiet == false { announce(String(localized: DownloadFailure.insufficientSpace.explanation)) }
             return
         }
         let previous = records[index]
@@ -278,9 +352,10 @@ final class Downloads {
         let record = records[index]
         transport.start(DownloadRequest(
             token: token, url: record.track.requestURL, title: record.track.title, medium: record.medium,
-            resumeData: record.medium == .file ? files.takeResumeData(for: id) : nil
+            resumeData: record.medium == .file ? files.takeResumeData(for: id) : nil,
+            allowsCellular: record.wifiOnly != true, authorization: authorization(record.track)
         ))
-        announce(String(localized: "Prenos se je začel."))
+        if isQuiet == false { announce(String(localized: "Prenos se je začel.")) }
     }
 
     private func update(_ value: DownloadProgress, for token: UUID) {
@@ -321,6 +396,7 @@ final class Downloads {
             progress[id] = nil
             files.removeResumeData(for: id)
             persist()
+            report(records[index])
         case .hlsPlaylist:
             files.removeStagedFile(for: token)
             records[index].medium = .hls
@@ -343,13 +419,14 @@ final class Downloads {
         records[index].state = .failed(failure)
         progress[records[index].id] = nil
         persist()
+        report(records[index])
     }
 
     private func deleteFiles(of record: DownloadRecord) {
         do {
             try files.removeMedia(of: record)
         } catch {
-            report("Prenos je odstranjen s seznama, datoteke pa ni bilo mogoče izbrisati.")
+            show("Prenos je odstranjen s seznama, datoteke pa ni bilo mogoče izbrisati.")
         }
     }
 
@@ -368,12 +445,15 @@ final class Downloads {
 
     /// The list is protected until the first unlock after a restart, so reading is repeated later.
     private func ensureLoaded() -> Bool {
+        if loadQuietly() { return true }
+        show("Seznam prenosov trenutno ni dostopen. Poskusi znova.")
+        return false
+    }
+
+    private func loadQuietly() -> Bool {
         if isLoaded { return true }
         load()
-        guard isLoaded else {
-            report("Seznam prenosov trenutno ni dostopen. Poskusi znova.")
-            return false
-        }
+        guard isLoaded else { return false }
         Task { await reconcile() }
         return true
     }
@@ -384,12 +464,12 @@ final class Downloads {
             try files.save(records)
             return true
         } catch {
-            report("Seznama prenosov ni bilo mogoče shraniti. Preveri prostor na napravi.")
+            show("Seznama prenosov ni bilo mogoče shraniti. Preveri prostor na napravi.")
             return false
         }
     }
 
-    private func report(_ text: LocalizedStringResource) {
+    private func show(_ text: LocalizedStringResource) {
         let text = String(localized: text)
         message = text
         announce(text)

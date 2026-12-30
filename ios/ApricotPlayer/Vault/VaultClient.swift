@@ -80,12 +80,13 @@ actor VaultClient {
     /// `willRequest` runs before each request that may count toward that limit.
     func download(
         _ title: VaultTitle,
+        resuming: Data? = nil,
         willRequest: @Sendable () async throws -> Void = {},
         progress: @escaping @Sendable (_ received: Int64, _ expected: Int64) -> Void
     ) async throws -> Payload {
         if isSignedIn {
             do {
-                return try await requestDownload(title, willRequest: willRequest, progress: progress)
+                return try await requestDownload(title, resuming: resuming, willRequest: willRequest, progress: progress)
             } catch VaultError.loginRequired {
                 // The session expired since the last sign-in. One new attempt is enough.
             }
@@ -93,7 +94,7 @@ actor VaultClient {
         guard let credentials else { throw VaultError.loginRequired }
         try await signIn(credentials)
         do {
-            return try await requestDownload(title, willRequest: willRequest, progress: progress)
+            return try await requestDownload(title, resuming: resuming, willRequest: willRequest, progress: progress)
         } catch VaultError.loginRequired {
             // The account is right, but AudioVault still refuses the download.
             throw VaultError.accessDenied
@@ -102,11 +103,20 @@ actor VaultClient {
 
     private func requestDownload(
         _ title: VaultTitle,
+        resuming: Data?,
         willRequest: @Sendable () async throws -> Void,
         progress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> Payload {
         try await willRequest()
-        let (file, response) = try await transport.download(for: URLRequest(url: title.downloadURL), progress: progress)
+        let file: URL
+        let response: HTTPURLResponse
+        do {
+            (file, response) = try await transport.download(for: URLRequest(url: title.downloadURL), resuming: resuming, progress: progress)
+        } catch let error as URLError where resuming != nil && VaultError.isCancellation(error) == false {
+            // Without a connection the earlier part is still good. Any other error means that it is gone.
+            guard VaultError.from(error) == .offline, let resuming else { throw VaultError.cannotResume }
+            throw VaultInterruption(resumeData: resuming, reason: error)
+        }
         do {
             try Self.check(response)
             guard let url = response.url, VaultAddress.isSecure(url) else { throw VaultError.untrustedAddress }

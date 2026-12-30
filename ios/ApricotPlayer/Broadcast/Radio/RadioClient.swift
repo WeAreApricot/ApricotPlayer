@@ -107,7 +107,7 @@ struct RadioClient: Sendable {
         for server in Self.servers.prefix(isMutation ? 1 : 2) {
             guard let url = BroadcastHTTP.address(path.reduce(server) { $0.appending(component: $1) }, query: query) else { throw RadioError.invalidData }
             do {
-                return try await http.fetch(BroadcastHTTP.request(url, timeout: 15), Self.limit)
+                return try await http.fetch(BroadcastHTTP.request(url, timeout: 15), Self.limit, .fixed)
             } catch let failure as HTTPFailure {
                 last = RadioError(failure)
                 switch failure {

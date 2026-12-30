@@ -20,6 +20,15 @@ enum PodcastText {
         plural(count, one: "nova epizoda", two: "novi epizodi", few: "nove epizode", many: "novih epizod")
     }
 
+    static func lastEpisodes(_ count: Int) -> String {
+        switch count % 100 {
+        case 1: String(localized: "Zadnjo \(count) epizodo")
+        case 2: String(localized: "Zadnji \(count) epizodi")
+        case 3, 4: String(localized: "Zadnje \(count) epizode")
+        default: String(localized: "Zadnjih \(count) epizod")
+        }
+    }
+
     static func unplayed(_ count: Int) -> String {
         plural(count, one: "neposlušana", two: "neposlušani", few: "neposlušane", many: "neposlušanih")
     }

@@ -76,6 +76,7 @@ final class VaultFakeTransport: VaultTransport {
 
     func download(
         for request: URLRequest,
+        resuming: Data?,
         progress: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> (URL, HTTPURLResponse) {
         let (data, response) = try await data(for: request)

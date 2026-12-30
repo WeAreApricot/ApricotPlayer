@@ -9,9 +9,17 @@ struct IPTVView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        ReturningList(rowIDs: store.sources.map(\.id)) { navigator in
+        ReturningList(rowIDs: SavedChannels.allCases.map(\.rawValue) + store.sources.map(\.id)) { navigator in
             if let message = store.message {
                 Section { Label(message, systemImage: "exclamationmark.triangle") }
+            }
+            if !store.sources.isEmpty {
+                Section {
+                    ForEach(SavedChannels.allCases, id: \.self) { list in
+                        OpenRow(title: list.title, symbol: list.symbol) { navigator.open(.saved(list), from: list.rawValue) }
+                            .accessibilityFocused(navigator.focus, equals: list.rawValue)
+                    }
+                }
             }
             ForEach(store.sources) { source in
                 OpenRow(title: source.name, symbol: "tv", detail: detail(source)) { navigator.open(.open(source), from: source.id) }
@@ -41,6 +49,7 @@ struct IPTVView: View {
             switch destination {
             case .open(let source): IPTVSourceView(session: store.session(for: source))
             case .edit(let source): IPTVSourceEditor(source: source)
+            case .saved(let list): SavedChannelsView(list: list)
             }
         }
         .navigationTitle("IPTV")

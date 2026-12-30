@@ -27,6 +27,12 @@ struct PodcastEpisode: Identifiable, Hashable, Codable, Sendable {
         }
     }
 
+    /// Feed keys have no fragment, so the first "#" ends the key.
+    static func feedID(of episodeID: String) -> String? {
+        guard episodeID.hasPrefix("podcast:"), let end = episodeID.firstIndex(of: "#") else { return nil }
+        return String(episodeID[episodeID.index(episodeID.startIndex, offsetBy: 8)..<end])
+    }
+
     static func makeID(feedID: String, guid: String, url: URL?, title: String) -> String {
         "podcast:\(feedID)#\(guid.isEmpty ? url?.absoluteString ?? title : guid)"
     }

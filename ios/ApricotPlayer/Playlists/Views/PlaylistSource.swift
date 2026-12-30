@@ -8,12 +8,12 @@ enum PlaylistSource: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .all: "Vse"
-        case .files: "Datoteke"
-        case .favorites: "Priljubljene"
-        case .later: "Poslušaj pozneje"
-        case .history: "Zgodovina"
-        case .downloads: "Prenosi"
+        case .all: String(localized: "Vse")
+        case .files: String(localized: "Datoteke")
+        case .favorites: String(localized: "Priljubljene")
+        case .later: String(localized: "Poslušaj pozneje")
+        case .history: String(localized: "Zgodovina")
+        case .downloads: String(localized: "Prenosi")
         }
     }
 

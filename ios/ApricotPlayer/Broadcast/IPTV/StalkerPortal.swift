@@ -46,6 +46,10 @@ struct StalkerPortal {
         return ["localhost", "127.0.0.1"].contains(host) ? nil : url
     }
 
+    static func cookie(for mac: String) -> String {
+        "mac=\(mac.replacing(":", with: "%3A")); stb_lang=en; timezone=UTC"
+    }
+
     private func start() async throws -> String {
         guard Self.isValidMAC(secret.mac) else { throw IPTVError.invalidMAC }
         guard let answer = try await ask("stb", "handshake", token: nil) as? [String: Any],
@@ -68,10 +72,10 @@ struct StalkerPortal {
             parts.path += "/server/load.php"
         }
         guard let address = parts.url else { throw IPTVError.needsWebAddress }
-        var headers = ["Cookie": "mac=\(secret.mac.replacing(":", with: "%3A")); stb_lang=en; timezone=UTC"]
+        var headers = ["Cookie": Self.cookie(for: secret.mac)]
         if let token { headers["Authorization"] = "Bearer \(token)" }
         let query = [URLQueryItem(name: "type", value: type), URLQueryItem(name: "action", value: action), URLQueryItem(name: "JsHttpRequest", value: "1-xml")]
-        let answer = try await client.json(BroadcastHTTP.address(address, query: query + extra), headers: headers)
+        let answer = try await client.json(BroadcastHTTP.address(address, query: query + extra), secret, headers: headers)
         return (answer as? [String: Any])?["js"] ?? answer
     }
 }

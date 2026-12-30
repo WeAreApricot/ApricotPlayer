@@ -5,10 +5,11 @@ enum PodcastError: LocalizedError, Equatable {
     case http(Int)
     case invalidResponse, noFeedForPodcast, alreadySubscribed(String)
     case unreadableFile, noFeedsInFile, notificationsDenied
+    case loginRequired, loginNotSaved, invalidChapters
 
     var errorDescription: String? {
         switch self {
-        case .invalidAddress: String(localized: "Naslov ni veljaven. Vnesi naslov vira RSS ali Atom, ki se začne s https.")
+        case .invalidAddress: String(localized: "Naslov ni veljaven. Vnesi naslov vira RSS ali Atom, ki se začne s https:// ali http://.")
         case .notAFeed: String(localized: "Na tem naslovu ni vira RSS ali Atom.")
         case .invalidXML: String(localized: "Vira ni bilo mogoče prebrati, ker je njegova vsebina poškodovana.")
         case .tooLarge: String(localized: "Vir je prevelik za varno odpiranje.")
@@ -22,6 +23,9 @@ enum PodcastError: LocalizedError, Equatable {
         case .alreadySubscribed(let title): String(localized: "Podkast \(title) je že med naročninami.")
         case .unreadableFile: String(localized: "Datoteke ni bilo mogoče prebrati. Izberi OPML ali rss_feeds.json.")
         case .noFeedsInFile: String(localized: "V datoteki ni veljavnih naročnin.")
+        case .loginRequired: String(localized: "Ta vir zahteva veljavno uporabniško ime in geslo.")
+        case .loginNotSaved: String(localized: "Prijave ni bilo mogoče shraniti v Keychain. Prejšnje stanje je ostalo nespremenjeno.")
+        case .invalidChapters: String(localized: "Poglavij te epizode ni bilo mogoče prebrati.")
         case .notificationsDenied: String(localized: "Obvestila so izklopljena. Omogoči jih v aplikaciji Nastavitve pri ApricotPlayerju.")
         }
     }

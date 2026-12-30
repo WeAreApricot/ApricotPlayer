@@ -22,6 +22,7 @@ struct VaultTitleLabel: View {
         return switch model.jobs[title.id]?.phase {
         case .waiting: "Čaka na prenos"
         case .downloading: "Prenašanje"
+        case .paused: "Prenos je začasno ustavljen"
         case .unpacking: "Priprava posnetkov"
         case .failed: "Prenos ni uspel"
         case nil: nil

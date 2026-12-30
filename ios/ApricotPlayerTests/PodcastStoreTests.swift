@@ -8,13 +8,14 @@ final class PodcastStoreTests {
     private let folder = URL.temporaryDirectory.appending(path: "PodcastStoreTests-\(UUID().uuidString)")
     private let service = PodcastTestService()
     private let notifier = PodcastTestNotifier()
+    private let secrets = MemorySecretStore()
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     private var fileURL: URL { folder.appending(path: "podcasts.json") }
 
     private func makeStore() -> PodcastStore {
-        PodcastStore(service: service, file: PodcastLibraryFile(url: fileURL), notifier: notifier)
+        PodcastStore(service: service, file: PodcastLibraryFile(url: fileURL), notifier: notifier, secrets: secrets)
     }
 
     private func document(_ days: [Int], title: String = "Oddaja") -> PodcastFetchResult {
@@ -50,7 +51,7 @@ final class PodcastStoreTests {
         let feed = try await store.subscribe(to: url.absoluteString)
         store.setPlayed(true, episodeID: feed.episodes[0].id, feedID: feed.id)
         try await store.setNotificationsEnabled(true)
-        store.updateFeed(feed.id, category: "", notifies: true, downloadsAutomatically: true)
+        store.configure(feed.id) { $0.downloadsAutomatically = true }
 
         // Episode 1 is an extended back catalogue; episode 4 left the feed.
         await service.set(url, .success(document([6, 5, 1])))
@@ -61,8 +62,7 @@ final class PodcastStoreTests {
         #expect(refreshed.episodes.map(\.isNew) == [true, false, false, false])
         #expect(refreshed.episodes[1].isPlayed)
         #expect(await notifier.delivered == [["E6"]])
-        #expect(store.takePendingDownloads().map(\.title) == ["E6"])
-        #expect(store.takePendingDownloads().isEmpty)
+        #expect(store.pendingDownloads.map(\.episode.title) == ["E6"])
 
         _ = await store.refreshAll()
         #expect(await notifier.delivered.count == 1)
@@ -170,6 +170,37 @@ final class PodcastStoreTests {
         await #expect(throws: PodcastStorageError.self) { try await store.subscribe(to: "https://example.com/feed") }
         await store.flush()
         #expect(try Data(contentsOf: fileURL) == original)
+    }
+
+    @Test func loginStaysOutOfTheLibraryAndTheAddress() async throws {
+        await service.set(url, .success(document([1])))
+        let store = makeStore()
+        let feed = try await store.subscribe(to: "https://ana:skrito@example.com/feed")
+        await store.flush()
+        let saved = String(decoding: try Data(contentsOf: fileURL), as: UTF8.self)
+        #expect(feed.url == url)
+        #expect(!saved.contains("skrito"))
+        #expect(!saved.contains("ana"))
+
+        let restarted = makeStore()
+        _ = await restarted.refreshAll()
+        #expect(await service.logins.last == PodcastLogin(user: "ana", password: "skrito"))
+        let own = try #require(feed.track(for: feed.episodes[0]))
+        #expect(restarted.authorization(for: own) != nil)
+        var foreign = feed.episodes[0]
+        foreign.mediaURL = URL(string: "https://elsewhere.example/1.mp3")
+        let elsewhere = try #require(feed.track(for: foreign))
+        #expect(restarted.authorization(for: elsewhere) == nil)
+        restarted.unsubscribe(feed.id)
+        #expect(try secrets.read(PodcastLogin.secretKey(feed.id)) == nil)
+    }
+
+    @Test func olderEpisodesAreMarkedWithoutTheChosenOne() async throws {
+        await service.set(url, .success(document([1, 2, 3, 4])))
+        let store = makeStore()
+        let feed = try await store.subscribe(to: url.absoluteString)
+        #expect(store.markOlderPlayed(than: feed.episodes[1].id, feedID: feed.id) == 2)
+        #expect(store.feeds[0].episodes.map(\.isPlayed) == [false, false, true, true])
     }
 
     @Test func deniedPermissionLeavesNotificationsOff() async {

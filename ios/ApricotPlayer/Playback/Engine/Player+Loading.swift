@@ -9,86 +9,96 @@ extension Player {
         isLive = current?.isLive ?? false
     }
 
-    func load(autoplay: Bool, at seconds: Double?) {
-        closeItem()
+    /// - Parameter keepsOutgoing: The previous item still sounds and fades out once this one is open.
+    func load(autoplay: Bool, at seconds: Double?, keepsOutgoing: Bool = false) {
+        if keepsOutgoing { resetItem() } else { closeItem() }
         guard let track = current else { return }
         prepareIdle()
         if let seconds, seconds.isFinite { elapsed = max(seconds, 0) }
         isPlaying = false
-        if autoplay, !activateSession() { return }
+        if autoplay, !activateSession() {
+            endCrossfade()
+            return
+        }
+        loadPodcastRules()
         phase = .loading
         isPlaying = autoplay
         backgroundTime.begin()
 
-        if IPTVResolver.handles(track), IPTVResolver.resolve(track) == nil {
-            prepareBroadcast(track)
+        if IPTVResolver.handles(track) {
+            openStream(track)
+        } else if track.needsPreparedFile {
+            prepareFile(track)
         } else {
             openItem(for: track)
         }
         updateNowPlaying()
     }
 
-    /// Some portals issue a fresh address for every playback.
-    private func prepareBroadcast(_ track: Track) {
-        let generation = generation
-        prepareTask = Task {
-            do {
-                try await IPTVResolver.prepare(track)
-                guard !Task.isCancelled, generation == self.generation else { return }
-                openItem(for: track)
-            } catch {
-                guard !Task.isCancelled, generation == self.generation else { return }
-                fail(text: error.localizedDescription)
-            }
-        }
-    }
-
     private func openItem(for track: Track) {
-        let broadcast = IPTVResolver.handles(track) ? IPTVResolver.resolve(track) : nil
-        let url = broadcast ?? library.resolvedURL(for: track)
-        if url.scheme?.lowercased() == "http" {
-            fail(text: String(localized: "Ta vir uporablja nezaščiteno povezavo HTTP. Za predvajanje uporabi naslov HTTPS."))
+        let url = library.resolvedURL(for: track)
+        guard url.isFileURL else {
+            openStream(track)
             return
         }
-        if url.isFileURL {
-            // Balanced only when this player really opened the access.
-            if url.startAccessingSecurityScopedResource() { scopedURL = url }
-            guard FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else {
-                fail(text: String(localized: "Datoteka »\(track.title)« ni več dosegljiva. Ponovno jo izberi v knjižnici."))
-                return
-            }
+        // Balanced only when this player really opened the access.
+        if url.startAccessingSecurityScopedResource() { scopedURL = url }
+        guard FileManager.default.isReadableFile(atPath: url.path(percentEncoded: false)) else {
+            fail(text: String(localized: "Datoteka »\(track.title)« ni več dosegljiva. Ponovno jo izberi v knjižnici."))
+            return
         }
+        openAsset(mediaAsset(for: track, at: url), isLocal: true)
+    }
 
+    /// The only place that decides how media is requested. An item opened early uses it too.
+    func mediaAsset(for track: Track, at url: URL, request: StreamRequest? = nil) -> AVURLAsset {
+        var options = request?.assetOptions ?? [:]
         // Exact timing matters for bookmarks in long local files. Remote media opens without extra reading.
-        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: url.isFileURL])
+        options[AVURLAssetPreferPreciseDurationAndTimingKey] = url.isFileURL
+        return AVURLAsset(url: url, options: options)
+    }
+
+    func openAsset(_ asset: AVAsset, isLocal: Bool) {
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = preferences.pitch.algorithm
         observe(item)
         outputs.attach(to: item, readsSubtitles: preferences.readsSubtitles)
-        isLocalFile = url.isFileURL
+        isLocalFile = isLocal
         engine.replaceCurrentItem(with: item)
     }
 
     func closeItem() {
-        generation += 1
-        retryTask?.cancel()
-        prepareTask?.cancel()
-        detailsTask?.cancel()
-        silenceTask?.cancel()
-        itemObservations.removeAll()
-        clearLoop()
-        subtitleReader.stop()
+        endCrossfade()
+        discardStandby()
+        resetItem()
         if engine.currentItem != nil {
             engine.pause()
             engine.replaceCurrentItem(with: nil)
         }
         scopedURL?.stopAccessingSecurityScopedResource()
         scopedURL = nil
+    }
+
+    /// Forgets everything known about the item, but leaves its engine alone.
+    func resetItem() {
+        generation += 1
+        retryTask?.cancel()
+        prepareTask?.cancel()
+        stream = nil
+        isStreamChecked = false
+        detailsTask?.cancel()
+        silenceTask?.cancel()
+        itemObservations.removeAll()
+        clearLoop()
+        subtitleReader.stop()
+        endPauseFade()
+        rejectedEntry = nil
         processor = nil
         audibleGroup = nil
         legibleGroup = nil
         isPreparing = false
         isSeeking = false
+        restartsAfterSeek = false
         seekTarget = nil
         pausedAt = nil
         undoPosition = nil
@@ -135,11 +145,18 @@ extension Player {
         } else {
             elapsed = 0
         }
-        guard generation == self.generation, let current else { return }
+        guard generation == self.generation, current != nil else { return }
         phase = .ready
         lastSavedAt = elapsed
-        library.record(current)
         if isPlaying { startEngine() } else { pausedAt = .now }
+        opened()
+    }
+
+    /// The media is open and, when wanted, already playing.
+    func opened() {
+        if let current { library.record(current) }
+        streamOpened()
+        let generation = generation
         backgroundTime.end()
         updateNowPlaying()
         installProcessorIfNeeded()
@@ -160,17 +177,21 @@ extension Player {
         updateNowPlaying()
     }
 
-    func startEngine() {
+    func startEngine(fading: Bool = false) {
         guard phase == .ready else { return }
         pausedAt = nil
         startedAt = .now
         engine.defaultRate = Float(effectiveRate)
-        engine.play()
+        if fading { fadeIn() } else { endPauseFade() }
+        // An item that followed without a pause is already running.
+        if engine.rate != engine.defaultRate { engine.play() }
+        outgoing?.engine.play()
         startSilenceMonitor()
         updateNowPlaying()
     }
 
     func didPause() {
+        cancelScheduledStart()
         pausedAt = .now
         silenceTask?.cancel()
         subtitleReader.stop()
@@ -185,6 +206,7 @@ extension Player {
 
     func fail(_ error: (any Error)?) {
         guard let current else { return }
+        if recoverStream(after: error) { return }
         if (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection {
             fail(text: String(localized: "Za predvajanje je potrebna varna povezava HTTPS."))
             return
@@ -210,6 +232,8 @@ extension Player {
 
     func fail(text: String) {
         savePosition()
+        endCrossfade()
+        discardStandby()
         engine.pause()
         silenceTask?.cancel()
         phase = .failed
@@ -252,10 +276,11 @@ extension Player {
         finishTrack()
     }
 
-    /// Completes the current entry and decides what follows.
-    func finishTrack() {
+    /// Completes the current entry and decides what follows. With a fade its last seconds still sound over the next one.
+    func finishTrack(fading seconds: Double = 0) {
         guard let current else { return }
-        PodcastStore.shared.playbackFinished(current)
+        podcasts.playbackFinished(current)
+        library.finishedListening(to: current)
         elapsed = 0
         clearLegacyPosition(for: current)
         library.positions[current.id] = nil
@@ -271,6 +296,10 @@ extension Player {
         } else if let id = queue.nextID(wrapping: preferences.repeatMode == .all) {
             // The finished position is already cleared and must not be saved again.
             phase = .idle
+            if continues, let standby = takeStandby(for: id) {
+                adopt(standby, fading: seconds)
+                return
+            }
             queue.select(id)
             open(autoplay: continues)
         } else {
@@ -282,11 +311,9 @@ extension Player {
         isPlaying = playing
         undoPosition = nil
         if !playing { engine.pause() }
-        performSeek(to: 0)
+        performSeek(to: 0, restarting: playing)
         updateCurrentChapter()
-        if playing {
-            startEngine()
-        } else {
+        if !playing {
             silenceTask?.cancel()
             pausedAt = .now
             updateNowPlaying()

@@ -6,6 +6,8 @@ final class VaultDownloadObserver: VaultRedirectPolicy, @unchecked Sendable {
     // Unchecked because NSObject subclasses cannot prove it. All mutable state is inside the mutex.
     private struct State {
         var observation: NSKeyValueObservation?
+        var task: URLSessionDownloadTask?
+        var isInterrupted = false
         var failure: VaultError?
         var reported: Int64 = 0
         var hasCheckedSize = false
@@ -25,7 +27,21 @@ final class VaultDownloadObserver: VaultRedirectPolicy, @unchecked Sendable {
         let observation = task.observe(\.countOfBytesReceived) { [weak self] task, _ in
             self?.update(task)
         }
-        state.withLock { $0.observation = observation }
+        let isInterrupted = state.withLock { state in
+            state.observation = observation
+            state.task = task as? URLSessionDownloadTask
+            return state.isInterrupted
+        }
+        if isInterrupted { task.cancel() }
+    }
+
+    /// Stops the transfer and keeps what is already here. The data to continue arrives with the error.
+    func interrupt() {
+        let task = state.withLock { state in
+            state.isInterrupted = true
+            return state.task
+        }
+        task?.cancel { _ in }
     }
 
     private func update(_ task: URLSessionTask) {

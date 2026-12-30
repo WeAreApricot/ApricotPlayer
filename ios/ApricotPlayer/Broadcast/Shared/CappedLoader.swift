@@ -1,7 +1,8 @@
 import Foundation
 import Synchronization
 
-/// Loads one answer and stops as soon as it grows over the limit.
+/// Loads one answer and stops as soon as it grows over the limit. The first
+/// address and every redirect must pass the rule of the source.
 final class CappedLoader: NSObject, URLSessionDataDelegate, Sendable {
     private struct State {
         var data = Data()
@@ -11,14 +12,21 @@ final class CappedLoader: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     private let limit: Int
+    private let rule: TransportRule
+    private let protocols: [AnyClass]
     private let state = Mutex(State())
 
-    init(limit: Int) {
+    /// `protocols` replace the network in tests.
+    init(limit: Int, rule: TransportRule, protocols: [AnyClass] = []) {
         self.limit = limit
+        self.rule = rule
+        self.protocols = protocols
     }
 
     func load(_ request: URLRequest) async throws -> Data {
+        guard let url = request.url, rule.permits(url) else { throw HTTPFailure.insecure }
         let configuration = URLSessionConfiguration.ephemeral
+        if !protocols.isEmpty { configuration.protocolClasses = protocols }
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -38,7 +46,8 @@ final class CappedLoader: NSObject, URLSessionDataDelegate, Sendable {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
         if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
-            state.withLock { $0.failure = .status(status) }
+            // A refused redirect also arrives here and keeps its own reason.
+            state.withLock { $0.failure = $0.failure ?? .status(status) }
             return .cancel
         }
         if response.expectedContentLength > Int64(limit) {
@@ -70,14 +79,13 @@ final class CappedLoader: NSObject, URLSessionDataDelegate, Sendable {
             state.redirects += 1
             return state.redirects
         }
-        guard count <= 5, let target = request.url, target.isWebAddress, target.scheme?.lowercased() == "https" else { return nil }
-        var next = request
-        // iOS drops the authorization on every redirect, also within one server.
-        let isSameServer = target.hasSameOrigin(as: task.originalRequest?.url)
-        for header in ["Authorization", "Cookie"] {
-            next.setValue(isSameServer ? task.originalRequest?.value(forHTTPHeaderField: header) : nil, forHTTPHeaderField: header)
+        guard count <= 5, let target = request.url, let hop = response.url else { return nil }
+        guard rule.permitsRedirect(from: hop, to: target) else {
+            state.withLock { $0.failure = .insecureRedirect }
+            task.cancel()
+            return nil
         }
-        return next
+        return RedirectGuard.next(request, after: task.originalRequest)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {

@@ -67,7 +67,8 @@ enum PodcastFeedParser {
             pageURL: page,
             published: dates.date(item.childText("pubdate", "published", "updated", "date")),
             duration: seconds(item.childText("duration")),
-            artwork: image(of: item, base: base)
+            artwork: image(of: item, base: base),
+            extra: PodcastChapters.extra(of: item, base: base)
         )
     }
 

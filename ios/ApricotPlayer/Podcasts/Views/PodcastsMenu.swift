@@ -6,7 +6,6 @@ struct PodcastsMenu: View {
     let refresh: () -> Void
     let importFile: () -> Void
     let exportFile: (PodcastExchangeFormat) -> Void
-    @Binding var failure: String?
 
     var body: some View {
         Menu("Možnosti podkastov", systemImage: "ellipsis") {
@@ -19,8 +18,7 @@ struct PodcastsMenu: View {
                 }
                 .pickerStyle(.menu)
             }
-            Button(store.library.notificationsEnabled ? "Izklopi obvestila o novih epizodah" : "Vklopi obvestila o novih epizodah",
-                   systemImage: store.library.notificationsEnabled ? "bell.slash" : "bell", action: toggleNotifications)
+            Toggle("Osveži ob zagonu aplikacije", systemImage: "power", isOn: refreshesOnLaunch)
             Section("Prenos naročnin") {
                 Button("Uvozi naročnine", systemImage: "square.and.arrow.down", action: importFile)
                 Button("Izvozi OPML", systemImage: "square.and.arrow.up") { exportFile(.opml) }
@@ -31,15 +29,7 @@ struct PodcastsMenu: View {
         }
     }
 
-    private func toggleNotifications() {
-        Task {
-            let enable = !store.library.notificationsEnabled
-            do {
-                try await store.setNotificationsEnabled(enable)
-                PodcastSpeech.announce(enable ? String(localized: "Obvestila so vklopljena") : String(localized: "Obvestila so izklopljena"))
-            } catch {
-                failure = error.localizedDescription
-            }
-        }
+    private var refreshesOnLaunch: Binding<Bool> {
+        Binding { store.library.refreshesOnLaunch ?? false } set: { store.setRefreshesOnLaunch($0) }
     }
 }

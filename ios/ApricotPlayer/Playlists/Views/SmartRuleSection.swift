@@ -16,6 +16,15 @@ struct SmartRuleSection: View {
             switch rule.field {
             case .daysSince:
                 Stepper("Dni: \(rule.number)", value: $rule.number, in: 0...3650)
+            case .downloadDays:
+                Stepper("Dni od prenosa: \(rule.number)", value: $rule.number, in: 0...3650)
+            case .tempo:
+                if rule.comparison == .between {
+                    bpmField("Od BPM", value: $rule.number)
+                    bpmField("Do BPM", value: Binding(get: { rule.upper ?? rule.number }, set: { rule.upper = $0 }))
+                } else {
+                    bpmField("BPM", value: $rule.number)
+                }
             case .playCount, .monthCount:
                 Stepper("Predvajanja: \(rule.number)", value: $rule.number, in: 0...1000)
             case .minutes:
@@ -30,10 +39,18 @@ struct SmartRuleSection: View {
                 Picker("Vrsta", selection: $rule.kind) {
                     ForEach(Track.Kind.smartChoices, id: \.self) { Text($0.smartName).tag($0) }
                 }
-            case .favorite, .later, .downloaded, .started:
+            case .favorite, .later, .downloaded, .started, .episodePlayed:
                 EmptyView()
             }
             Button("Odstrani pravilo \(number)", systemImage: "minus.circle", role: .destructive, action: remove)
+        }
+    }
+
+    private func bpmField(_ title: LocalizedStringKey, value: Binding<Int>) -> some View {
+        LabeledContent(title) {
+            TextField(title, value: value, format: .number)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
         }
     }
 }

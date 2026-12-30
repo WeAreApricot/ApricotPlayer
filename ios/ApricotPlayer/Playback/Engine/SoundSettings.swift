@@ -13,6 +13,9 @@ final class SoundSettings {
         }
     }
     var status = SoundStatus.idle
+    /// False when the system gives no access to the sound of the opened item. Nil until it is known.
+    var canProcess: Bool?
+    var isStereo = false
     /// Tags of the opened file. Nil until they are read.
     var tags: ReplayGain?
 

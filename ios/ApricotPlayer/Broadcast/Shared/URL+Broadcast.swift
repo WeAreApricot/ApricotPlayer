@@ -6,15 +6,12 @@ extension URL {
         return scheme == "http" || scheme == "https"
     }
 
-    /// An address with a login or a token: a user name, a query, or the
-    /// Xtream form `/live/USER/PASS/123.ts`. The rule of the desktop player.
+    /// An address that may hold a login or a token: a user name, any query, or
+    /// the Xtream form of the path. Wider than `holdsCredentials`, because it
+    /// decides what stays out of history and files.
     var carriesLogin: Bool {
-        if user() != nil || password() != nil { return true }
         if let query = query(), !query.isEmpty { return true }
-        let segments = path(percentEncoded: true).split(separator: "/", omittingEmptySubsequences: false).dropFirst()
-        return segments.enumerated().contains { index, segment in
-            ["live", "movie", "series", "timeshift"].contains(segment) && segments.count >= index + 4
-        }
+        return holdsCredentials
     }
 
     /// Only where the address goes, for showing.

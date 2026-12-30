@@ -1,77 +1,96 @@
 import SwiftUI
 
+/// Settings by what the listener wants to change. Single choices are here; the rest is one level deeper.
 struct SettingsView: View {
     @Environment(Library.self) private var library
-    @AppStorage("pinned") private var pinned = "files,podcasts,radio,later"
-    @State private var clearing = false
+    @AppStorage(Announcer.shortKey) private var usesShortAnnouncements = false
+    @State private var isClearing = false
+
+    private static let groups: [(title: LocalizedStringResource, pages: [SettingsPage])] = [
+        ("Predvajanje", [.playback, .sound, .music]),
+        ("Podkasti in prenosi", [.podcasts, .notices]),
+        ("Začetni zaslon in iPhone", [.shortcuts, .siri]),
+    ]
+
     var body: some View {
-        @Bindable var library = library
-        Form {
-            Section {
-                NavigationLink("Predvajanje in govor") { PlaybackSettingsView() }
-                NavigationLink("Bližnjice na začetnem zaslonu") { ShortcutEditor(pinned: $pinned) }
-                NavigationLink("Sinhronizacija z računalnikom") { SyncView() }
+        ReturningList(rowIDs: rowIDs) { (navigator: ListNavigator<SettingsPage>) in
+            ForEach(Self.groups, id: \.pages) { group in
+                Section { rows(group.pages, navigator) } header: { Text(group.title) }
             }
-            Section("Zasebnost") {
-                Toggle("Shranjuj zgodovino poslušanja", isOn: $library.keepsHistory)
-                Button("Počisti zgodovino", role: .destructive) { clearing = true }
-                    .confirmationDialog("Počistim zgodovino?", isPresented: $clearing) {
-                        Button("Počisti", role: .destructive) { library.clearHistory() }
-                    }
-            }
-            Section("O aplikaciji") {
-                LabeledContent("ApricotPlayer", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                Link("Spletna stran projekta", destination: URL(string: "https://weareapricot.github.io/ApricotPlayer/")!)
-                Link("Zasebnost", destination: URL(string: "https://weareapricot.github.io/ApricotPlayer/privacy.html")!)
-                ShareLink(item: report) { Label("Deli diagnostiko", systemImage: "square.and.arrow.up") }
-            }
+            announcements
+            privacy
+            Section("Podatki") { rows([.sync, .backup, .storage, .erase], navigator) }
+            about(navigator)
+        } screen: { page in
+            page.screen
         }
         .navigationTitle("Nastavitve")
     }
 
-    private var report: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        return "ApricotPlayer \(version) • iOS \(UIDevice.current.systemVersion) • \(Locale.current.identifier)"
+    private var rowIDs: [String] {
+        (Self.groups.flatMap(\.pages) + [.sync, .backup, .storage, .erase, .diagnostics, .licenses]).map(\.rawValue)
     }
-}
 
-private struct ShortcutEditor: View {
-    @Binding var pinned: String
-    private var items: [Destination] {
-        pinned.split(separator: ",").compactMap { Destination(rawValue: String($0)) }
-    }
-    var body: some View {
-        List {
-            Section("Pripeto") {
-                ForEach(items) { entry in
-                    Button(entry.name, systemImage: "minus.circle") { save(items.filter { $0 != entry }) }
-                        .accessibilityHint("Odstrani bližnjico")
-                        .accessibilityActions {
-                            if entry != items.first { Button("Premakni višje") { move(entry, by: -1) } }
-                            if entry != items.last { Button("Premakni nižje") { move(entry, by: 1) } }
-                        }
-                }
-                .onMove { indices, offset in
-                    var ordered = items
-                    ordered.move(fromOffsets: indices, toOffset: offset)
-                    save(ordered)
-                }
+    private func rows(_ pages: [SettingsPage], _ navigator: ListNavigator<SettingsPage>) -> some View {
+        ForEach(pages, id: \.self) { page in
+            OpenRow(title: String(localized: page.title), symbol: page.symbol) {
+                // This one also opens from Obvestila and brings its own bar.
+                if page == .notices { navigator.present(page, from: page.rawValue) } else { navigator.open(page, from: page.rawValue) }
             }
-            Section("Dodaj bližnjico") {
-                ForEach(Destination.allCases.filter { $0 != .settings && !items.contains($0) }) { entry in
-                    Button(entry.name, systemImage: "plus.circle") { save(items + [entry]) }
-                }
-            }
+            .frame(minHeight: 44)
+            .accessibilityFocused(navigator.focus, equals: page.rawValue)
+            .accessibilityIdentifier("settings." + page.rawValue)
+            .id(page.rawValue)
         }
-        .toolbar { EditButton() }
-        .navigationTitle("Bližnjice")
     }
-    private func move(_ entry: Destination, by amount: Int) {
-        var list = items
-        guard let index = list.firstIndex(of: entry), list.indices.contains(index + amount) else { return }
-        list.swapAt(index, index + amount)
-        save(list)
-        AccessibilityNotification.Announcement("Mesto \(index + amount + 1) od \(list.count)").post()
+
+    private var announcements: some View {
+        Section {
+            Picker("Obvestila VoiceOverja", selection: $usesShortAnnouncements) {
+                Text("Polna").tag(false)
+                Text("Kratka").tag(true)
+            }
+        } header: {
+            Text("Dostopnost")
+        } footer: {
+            Text("Kratka obvestila povedo samo rezultat, na primer Dodano namesto Dodano v vrsto. Napake so vedno cele.")
+        }
     }
-    private func save(_ items: [Destination]) { pinned = items.map(\.rawValue).joined(separator: ",") }
+
+    private var privacy: some View {
+        @Bindable var library = library
+        return Section {
+            Toggle("Shranjuj zgodovino poslušanja", isOn: $library.keepsHistory)
+            Button("Počisti zgodovino", role: .destructive) { isClearing = true }
+                .confirmationDialog("Počistim zgodovino?", isPresented: $isClearing, titleVisibility: .visible) {
+                    Button("Počisti", role: .destructive, action: clearHistory)
+                } message: {
+                    Text("Izbrišejo se zgodovina, števci poslušanj ter nazadnje predvajane postaje in kanali. Shranjeni položaji ostanejo.")
+                }
+        } header: {
+            Text("Zasebnost")
+        } footer: {
+            Text("Zgodovina ostane na iPhonu, razen če jo izbereš za sinhronizacijo.")
+        }
+    }
+
+    private func about(_ navigator: ListNavigator<SettingsPage>) -> some View {
+        Section("O aplikaciji") {
+            LabeledContent("ApricotPlayer", value: AppVersion.current)
+            rows([.diagnostics, .licenses], navigator)
+            if let website = URL(string: "https://weareapricot.github.io/ApricotPlayer/") { Link("Spletna stran projekta", destination: website) }
+            if let policy = URL(string: "https://weareapricot.github.io/ApricotPlayer/privacy.html") { Link("Pravilnik o zasebnosti", destination: policy) }
+        }
+    }
+
+    private func clearHistory() {
+        library.clearHistory()
+        RecentChannels.shared.clear()
+        do {
+            try RadioStore.shared.clearRecent()
+            Announcer.post(String(localized: "Zgodovina je počiščena"), short: String(localized: "Počiščeno"), isUrgent: true)
+        } catch {
+            library.message = error.localizedDescription
+        }
+    }
 }

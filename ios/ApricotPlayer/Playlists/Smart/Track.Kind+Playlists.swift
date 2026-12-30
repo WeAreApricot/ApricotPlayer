@@ -6,12 +6,12 @@ extension Track.Kind {
 
     var smartName: String {
         switch self {
-        case .file: "datoteka"
-        case .direct: "spletna povezava"
-        case .episode: "epizoda podkasta"
-        case .radio: "radijska postaja"
-        case .iptv: "kanal IPTV"
-        case .audioVault: "vsebina AudioVault"
+        case .file: String(localized: "datoteka")
+        case .direct: String(localized: "spletna povezava")
+        case .episode: String(localized: "epizoda podkasta")
+        case .radio: String(localized: "radijska postaja")
+        case .iptv: String(localized: "kanal IPTV")
+        case .audioVault: String(localized: "vsebina AudioVault")
         }
     }
 }

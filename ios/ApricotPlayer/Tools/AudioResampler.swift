@@ -11,11 +11,13 @@ final class AudioResampler {
     private let converter: AVAudioConverter
     private let output: AVAudioPCMBuffer
 
-    init(from source: AVAudioFormat, to target: AVAudioFormat) throws {
+    /// - Parameter mixesChannels: Without it a smaller number of channels keeps only the first ones.
+    init(from source: AVAudioFormat, to target: AVAudioFormat, mixesChannels: Bool = false) throws {
         guard let converter = AVAudioConverter(from: source, to: target),
               let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 8_192)
         else { throw AudioToolError.renderFailed }
         converter.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+        converter.downmix = mixesChannels
         self.converter = converter
         self.output = output
     }

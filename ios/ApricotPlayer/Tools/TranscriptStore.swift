@@ -31,10 +31,12 @@ struct TranscriptStore: Sendable {
         let cues = try TranscriptParser.parse(data)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: file(for: trackID), options: .atomic)
+        removeProgress(trackID: trackID)
         return cues
     }
 
     func remove(trackID: String) throws {
+        removeProgress(trackID: trackID)
         let url = file(for: trackID)
         if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
             try FileManager.default.removeItem(at: url)

@@ -14,7 +14,7 @@ struct PlaylistMenu: View {
                 .disabled(!editor.canUndo)
             Button("Izberi in premakni", systemImage: "checkmark.circle", action: select)
                 .disabled(editor.entries.isEmpty)
-            Menu("Razvrsti", systemImage: "arrow.up.arrow.down") {
+            Menu("Trajno preuredi", systemImage: "arrow.up.and.down.text.horizontal") {
                 ForEach(PlaylistArrangement.all) { arrangement in
                     Button(arrangement.title) { sort(arrangement) }
                 }

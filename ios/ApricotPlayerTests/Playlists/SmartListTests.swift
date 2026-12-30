@@ -64,4 +64,26 @@ struct SmartListTests {
         rule.text = "a"
         #expect(rule.isComplete)
     }
+
+    @Test func tempoRulesCompareTheNumbersThatListsShow() {
+        var facts = SmartFacts(tracks: [.sample("a"), .sample("b"), .sample("c"), .sample("unknown")])
+        facts.tempos = ["a": 130.4, "b": 119.6, "c": 130.6]
+        let list = SmartList(rules: [SmartRule(field: .tempo, comparison: .between, number: 120, upper: 130)], order: .slowest)
+        #expect(list.usesTempo)
+        #expect(list.select(from: facts).map(\.id) == ["b", "a"])
+        #expect(SmartRule(field: .tempo, comparison: .between, number: 130, upper: 120).isComplete == false)
+    }
+
+    @Test func episodeRulesLeaveOutEverythingElse() {
+        var facts = SmartFacts(tracks: [.sample("new", kind: .episode), .sample("old", kind: .episode), .sample("song")])
+        facts.episodes = ["new": false, "old": true]
+        #expect(SmartList(rules: [SmartRule(field: .episodePlayed, comparison: .no)], order: .library).select(from: facts).map(\.id) == ["new"])
+    }
+
+    @Test func rulesFromOlderVersionsStillLoad() throws {
+        let old = #"{"id":"6F1B2A4E-0C0D-4E55-9C4B-0B5B1B1B1B1B","field":"minutes","comparison":"atLeast","number":30,"text":"","kind":"file"}"#
+        let rule = try JSONDecoder().decode(SmartRule.self, from: Data(old.utf8))
+        #expect(rule.number == 30)
+        #expect(rule.upper == nil)
+    }
 }

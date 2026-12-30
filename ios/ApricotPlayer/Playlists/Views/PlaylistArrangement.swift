@@ -11,8 +11,8 @@ enum PlaylistArrangement: Hashable, Identifiable {
     var title: String {
         switch self {
         case .order(let order): order.name
-        case .reversed: "Obrni vrstni red"
-        case .shuffled: "Naključno premešaj"
+        case .reversed: String(localized: "Obrni vrstni red")
+        case .shuffled: String(localized: "Naključno premešaj")
         }
     }
 }

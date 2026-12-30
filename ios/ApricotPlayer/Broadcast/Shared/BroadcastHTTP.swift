@@ -3,10 +3,11 @@ import Foundation
 /// The network as the catalogs need it. Tests replace `fetch`.
 struct BroadcastHTTP: Sendable {
     /// Loads a request whose answer may have at most the given number of bytes.
-    var fetch: @Sendable (_ request: URLRequest, _ limit: Int) async throws -> Data
+    /// The rule decides about HTTP for the address and for its redirects.
+    var fetch: @Sendable (_ request: URLRequest, _ limit: Int, _ rule: TransportRule) async throws -> Data
 
-    static let live = BroadcastHTTP { request, limit in
-        try await CappedLoader(limit: limit).load(request)
+    static let live = BroadcastHTTP { request, limit, rule in
+        try await CappedLoader(limit: limit, rule: rule).load(request)
     }
 
     /// A request without cookies or cache. A login in the address moves to a

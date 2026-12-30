@@ -45,12 +45,12 @@ struct AddToPlaylistView: View {
 
     private func add(to playlist: Playlist) {
         library.playlists.append([track], to: playlist.id)
-        result = "Dodano na seznam \(playlist.name)"
+        result = String(localized: "Dodano na seznam \(playlist.name)")
         dismiss()
     }
 
     private func create(_ name: String) throws(PlaylistNameError) {
         let playlist = try library.playlists.create(named: name, tracks: [track])
-        result = "Dodano na nov seznam \(playlist.name)"
+        result = String(localized: "Dodano na nov seznam \(playlist.name)")
     }
 }

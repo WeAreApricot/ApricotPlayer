@@ -93,14 +93,16 @@ final class RadioStore {
 
     // MARK: Own stations
 
-    /// The stream of a station, from the Keychain when it is private.
-    func address(of station: Station) -> URL? {
-        guard station.hasPrivateAddress else { return station.streamURL }
-        return privateAddresses(station.id)?.stream
+    /// The stream of a station whose address is in the Keychain.
+    func privateStream(id: String) throws -> StreamRequest {
+        guard let saved = privateAddresses(id) else { throw RadioError.unreadableStation }
+        let rule = TransportRule.login(allowsHTTP: saved.allowsHTTP == true)
+        guard rule.permits(saved.stream) else { throw StreamError.insecure }
+        return StreamRequest(url: saved.stream, rule: rule)
     }
 
-    func privateStream(id: String) -> URL? {
-        privateAddresses(id)?.stream
+    func setAnnouncesSongs(_ isOn: Bool) throws {
+        try change { $0.announcesSongs = isOn }
     }
 
     /// The address as the user typed it, for editing.
@@ -109,18 +111,28 @@ final class RadioStore {
     }
 
     /// Adds a station or changes the given one. A .pls or .m3u address is read
-    /// now, so the station later plays without a delay.
-    func saveStation(name: String, address: String, replacing old: Station?) async throws {
+    /// now, so the station later plays without a delay. An address with a login
+    /// over HTTP throws `StreamError.insecure` until the listener confirms it.
+    func saveStation(name: String, address: String, replacing old: Station?, allowsHTTP: Bool = false) async throws {
         let name = name.trimmed
         guard !name.isEmpty, !address.trimmed.isEmpty else { throw RadioError.incompleteStation }
-        guard let typed = URL.web(address), typed.scheme?.lowercased() == "https" else { throw RadioError.badAddress }
+        guard let typed = URL.web(address) else { throw RadioError.badAddress }
+        let known = old.flatMap { privateAddresses($0.id) }
+        let isKnownServer = known?.allowsHTTP == true && known.flatMap { URL.web($0.typed) }?.authority == typed.authority
+        let login = TransportRule.login(allowsHTTP: allowsHTTP || isKnownServer)
+        guard !typed.carriesLogin || login.permits(typed) else { throw StreamError.insecure }
         var stream = typed
         if StationPlaylist.isPlaylist(typed) {
             do {
-                let data = try await client.http.fetch(BroadcastHTTP.request(typed, timeout: 10), 65_536)
+                let fetch = client.http.fetch
+                let data = typed.carriesLogin
+                    ? try await fetch(BroadcastHTTP.request(typed, timeout: 10), 65_536, login)
+                    : try await TransportMemory.shared.secureFirst(typed) { try await fetch(BroadcastHTTP.request($0, timeout: 10), 65_536, .open) }
                 guard let first = StationPlaylist.firstStream(in: String(decoding: data, as: UTF8.self)) else { throw RadioError.unreadableStation }
-                guard first.scheme?.lowercased() == "https" else { throw RadioError.badAddress }
+                guard !(typed.carriesLogin || first.carriesLogin) || login.permits(first) else { throw StreamError.insecure }
                 stream = first
+            } catch HTTPFailure.insecureRedirect {
+                throw StreamError.insecureRedirect
             } catch is HTTPFailure {
                 throw RadioError.unreadableStation
             }
@@ -135,7 +147,7 @@ final class RadioStore {
         do {
             previous = try secrets.read(key)
             if station.hasPrivateAddress {
-                try secrets.write(JSONEncoder().encode(PrivateStationAddress(typed: typed.absoluteString, stream: stream)), for: key)
+                try secrets.write(JSONEncoder().encode(PrivateStationAddress(typed: typed.absoluteString, stream: stream, allowsHTTP: login == .login(allowsHTTP: true))), for: key)
             }
         } catch {
             throw RadioError.cannotSave
@@ -166,6 +178,26 @@ final class RadioStore {
             $0.recent.removeAll { $0.id == station.id }
         }
         try? secrets.remove(Self.secretKey(station.id))
+    }
+
+    // MARK: Backup
+
+    /// Throws when the stations could not be read, so a backup is never silently empty.
+    func contents() throws -> RadioLibrary {
+        guard canSave else { throw RadioError.cannotSave }
+        return library
+    }
+
+    func replace(with value: RadioLibrary) throws {
+        try change { $0 = value }
+    }
+
+    /// Also works when the file could not be read, because the user asked to delete it.
+    func erase() throws {
+        for station in library.myStations { try? secrets.remove(Self.secretKey(station.id)) }
+        canSave = true
+        message = nil
+        try replace(with: RadioLibrary())
     }
 
     private func privateAddresses(_ id: String) -> PrivateStationAddress? {

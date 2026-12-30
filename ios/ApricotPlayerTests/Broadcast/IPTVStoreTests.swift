@@ -42,7 +42,7 @@ struct IPTVStoreTests {
             #expect(saved.range(of: Data("tv.test".utf8)) == nil)
         }
         let restarted = store(FakeServer { _ in throw HTTPFailure.connection })
-        #expect(try restarted.stream(for: track.url).absoluteString == "https://tv.test/live/USER/FAKE_SECRET/1.m3u8")
+        #expect(try restarted.stream(for: track.url).url.absoluteString == "https://tv.test/live/USER/FAKE_SECRET/1.m3u8")
 
         try restarted.remove(source)
         #expect(throws: IPTVError.sourceGone) { try restarted.stream(for: track.url) }
@@ -100,11 +100,70 @@ struct IPTVStoreTests {
         let tracks = channels.map { $0.track(in: source) }
         #expect(Set(tracks.map(\.id)).count == 3)
         #expect(tracks.prefix(2).map { BroadcastReference.isOnDemand($0.url) } == [false, true])
-        #expect(try store.stream(for: tracks[0].url).absoluteString == "https://tv.test/live/USER/SE%2FCR+ET/5.m3u8")
-        #expect(try store.stream(for: tracks[1].url).absoluteString == "https://tv.test/movie/USER/SE%2FCR+ET/5.mkv")
+        #expect(try store.stream(for: tracks[0].url).url.absoluteString == "https://tv.test/live/USER/SE%2FCR+ET/5.m3u8")
+        #expect(try store.stream(for: tracks[1].url).url.absoluteString == "https://tv.test/movie/USER/SE%2FCR+ET/5.mkv")
         let episodes = try await store.session(for: source).episodes(of: channels[2])
         #expect(episodes.map(\.group) == ["2", "10"])
-        #expect(try store.stream(for: episodes[0].track(in: source).url).path().hasPrefix("/series/USER/"))
+        #expect(try store.stream(for: episodes[0].track(in: source).url).url.path().hasPrefix("/series/USER/"))
+    }
+
+    @Test func aLoginIsNotSentOverHTTPWithoutConsent() async throws {
+        let server = FakeServer { _ in "[]" }
+        let store = store(server)
+        var draft = draft(.xtream, address: "http://tv.test")
+        #expect(throws: StreamError.insecure) { try store.save(draft, replacing: nil) }
+        #expect(store.sources.isEmpty)
+        await #expect(throws: StreamError.insecure) { try await IPTVClient(http: server.http).channels(.xtream, draft.secret) }
+        #expect(server.sent.isEmpty)
+        draft.secret.answerHTTP(true)
+        try store.save(draft, replacing: nil)
+        let source = try #require(store.sources.first)
+        #expect(try store.draft(of: source).secret.allowsHTTP)
+        await #expect(throws: IPTVError.noChannels) { try await IPTVClient(http: server.http).channels(.xtream, draft.secret) }
+        #expect(!server.sent.isEmpty)
+        // The answer belongs to one server.
+        draft.secret.address = "http://other.test"
+        #expect(throws: StreamError.insecure) { try draft.checked() }
+    }
+
+    @Test func aListWithHTTPLoginsAsksOnce() async throws {
+        let server = FakeServer { _ in "#EXTM3U\n#EXTINF:-1,Ena\nhttp://tv.test/USER/FAKE_SECRET/1\n" }
+        let store = store(server)
+        try store.save(draft(.playlist, address: "https://tv.test/list.m3u"), replacing: nil)
+        let source = try #require(store.sources.first)
+        let session = store.session(for: source)
+        await session.open()
+        let reference = try #require(session.channels.first).track(in: source).url
+        #expect(session.needsHTTPAnswer)
+        #expect(throws: StreamError.insecure) { try store.stream(for: reference) }
+        try store.answerHTTP(false, for: source.id)
+        await session.refresh()
+        #expect(!session.needsHTTPAnswer)
+        try store.answerHTTP(true, for: source.id)
+        #expect(try store.stream(for: reference).rule == .login(allowsHTTP: true))
+        // The answer changes nothing about the content.
+        try store.save(store.draft(of: source), replacing: source)
+        #expect(try store.stream(for: reference).url.path() == "/USER/FAKE_SECRET/1")
+    }
+
+    @Test func aLoginOfAnOlderVersionStillLoads() throws {
+        let old = #"{"address":"https://tv.test","username":"USER","password":"P","mac":"","guideAddress":"","usesProviderGuide":true,"prefersHLS":false}"#
+        let secret = try JSONDecoder().decode(IPTVSecret.self, from: Data(old.utf8))
+        #expect(secret.username == "USER")
+        #expect(!secret.isHTTPAnswered)
+    }
+
+    @Test func recentChannelsKeepOnlyReferences() throws {
+        let recent = RecentChannels(directory: folder.url)
+        let source = IPTVSource(name: "Dom", kind: .playlist)
+        let first = IPTVChannel(id: "a", name: "Ena", link: "http://tv.test/USER/FAKE_SECRET/1").track(in: source)
+        let second = IPTVChannel(id: "b", name: "Dva", link: "http://tv.test/USER/FAKE_SECRET/2").track(in: source)
+        let station = Track(title: "Radio", url: BroadcastReference.station("my-1").url, kind: .iptv)
+        for track in [first, second, first, station] { recent.played(track, keepsHistory: true) }
+        #expect(RecentChannels(directory: folder.url).tracks == [first, second])
+        #expect(try folder.contents().range(of: Data("FAKE_SECRET".utf8)) == nil)
+        recent.removeAll(of: source.id)
+        #expect(recent.tracks.isEmpty)
     }
 
     @Test func aRefusedXtreamLoginIsExplained() async throws {
@@ -133,8 +192,13 @@ struct IPTVStoreTests {
         #expect(channel.needsPreparation(in: source))
         let reference = channel.track(in: source).url
         #expect(throws: IPTVError.noPlaybackLink) { try store.stream(for: reference) }
+        // The portal is secure, but its link is not: the listener decides first.
+        await #expect(throws: StreamError.insecure) { try await store.prepare(reference) }
+        try store.answerHTTP(true, for: source.id)
         let link = try await store.prepare(reference)
-        #expect(link.absoluteString == "http://cdn.test/9.m3u8?play_token=X")
+        #expect(link.url.absoluteString == "http://cdn.test/9.m3u8?play_token=X")
+        // The identity of the portal does not go to another server.
+        #expect(link.cookie == nil)
         #expect(try store.stream(for: reference) == link)
         let last = try #require(server.sent.last)
         #expect(last.url?.path() == "/server/load.php")
@@ -153,7 +217,7 @@ struct IPTVStoreTests {
         var changed = try store.draft(of: source)
         changed.name = "Drugo ime"
         try store.save(changed, replacing: source)
-        #expect(try store.stream(for: reference).absoluteString == "https://tv.test/1.m3u8")
+        #expect(try store.stream(for: reference).url.absoluteString == "https://tv.test/1.m3u8")
         changed.secret.address = "https://tv.test/b.m3u"
         try store.save(changed, replacing: store.sources.first)
         #expect(throws: IPTVError.channelGone) { try store.stream(for: reference) }
@@ -170,7 +234,7 @@ struct IPTVStoreTests {
     @Test func incompleteForms() {
         #expect(throws: IPTVError.incomplete) { try IPTVDraft(name: " ").checked() }
         #expect(throws: IPTVError.needsWebAddress) { try draft(.playlist, address: "tv.test").checked() }
-        #expect(throws: IPTVError.needsWebAddress) { try draft(.xtream, address: "http://portal.test").checked() }
+        #expect(throws: StreamError.insecure) { try draft(.xtream, address: "http://portal.test").checked() }
         var portal = draft(.stalker, address: "https://portal.test")
         portal.secret.mac = "00:1A:79"
         #expect(throws: IPTVError.invalidMAC) { try portal.checked() }

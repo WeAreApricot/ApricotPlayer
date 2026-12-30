@@ -5,8 +5,9 @@ struct PlaylistEntryRow: View {
     let row: PlaylistRow
     let tracks: [Track]
     let isEditing: Bool
-    /// A search hides neighbours, so a move would jump over unseen rows.
+    /// A search hides neighbours and a sorted list shows another order, so a move would not do what it says.
     let canMove: Bool
+    let tempo: TrackRowTempo?
     let focus: AccessibilityFocusState<PlaylistFocus?>.Binding
     let move: (PlaylistMove) -> Void
     let remove: () -> Void
@@ -23,7 +24,7 @@ struct PlaylistEntryRow: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                TrackRow(track: row.entry.track, context: tracks, index: row.index)
+                TrackRow(track: row.entry.track, context: tracks, index: row.index, tempo: tempo)
             }
         }
         .accessibilityFocused(focus, equals: .entry(row.id))

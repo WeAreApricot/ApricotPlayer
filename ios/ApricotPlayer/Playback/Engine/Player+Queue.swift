@@ -7,7 +7,7 @@ extension Player {
         queue.add(library.latest([track])[0], next: next)
         if wasEmpty { prepareIdle() }
         updateNowPlaying()
-        announce(next ? String(localized: "Dodano kot naslednje") : String(localized: "Dodano v vrsto"))
+        announce(next ? String(localized: "Dodano kot naslednje") : String(localized: "Dodano v vrsto"), short: String(localized: "Dodano"))
     }
 
     func playEntry(_ id: UUID) {
@@ -35,7 +35,7 @@ extension Player {
     private func announceMove(to index: Int?) {
         guard let index else { return }
         updateNowPlaying()
-        announce(String(localized: "Premaknjeno na mesto \(index + 1) od \(queue.entries.count)"))
+        announce(String(localized: "Premaknjeno na mesto \(index + 1) od \(queue.entries.count)"), short: String(localized: "Mesto \(index + 1)"))
     }
 
     func removeEntries(_ ids: Set<UUID>) {
@@ -69,11 +69,11 @@ extension Player {
         var generator = SystemRandomNumberGenerator()
         queue.shuffleUpcoming(using: &generator)
         updateNowPlaying()
-        announce(String(localized: "Preostala vrsta je premešana"))
+        announce(String(localized: "Preostala vrsta je premešana"), short: String(localized: "Premešano"))
     }
 
-    /// One short confirmation for speech and braille.
-    func announce(_ text: String) {
-        AccessibilityNotification.Announcement(text).post()
+    /// One short confirmation for speech and braille. `short` is said instead when the listener chose short announcements.
+    func announce(_ text: String, short: String? = nil) {
+        Announcer.post(text, short: short)
     }
 }

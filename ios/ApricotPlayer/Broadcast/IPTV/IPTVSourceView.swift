@@ -6,8 +6,10 @@ struct IPTVSourceView: View {
     @State private var kinds: [ChannelGroup] = []
     @State private var text = ""
     @State private var search = ""
+    @State private var errorMessage: String?
 
     var body: some View {
+        @Bindable var session = session
         VStack(spacing: 0) {
             if !search.isEmpty {
                 ChannelListView(session: session, filter: ChannelFilter(search: search), title: session.source.name).id(search)
@@ -34,7 +36,17 @@ struct IPTVSourceView: View {
         .onSubmit(of: .search) { search = text.trimmed }
         .onChange(of: text) { if text.trimmed.isEmpty { search = "" } }
         .modifier(IPTVRefreshButton(session: session))
+        .httpConsentAlert(isPresented: $session.needsHTTPAnswer, answer: answerHTTP)
+        .errorAlert($errorMessage)
         .task { await session.open() }
         .task(id: session.revision) { kinds = await ChannelGroup.kinds(in: session.channels) }
+    }
+
+    private func answerHTTP(_ isAllowed: Bool) {
+        do {
+            try IPTVStore.shared.answerHTTP(isAllowed, for: session.source.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

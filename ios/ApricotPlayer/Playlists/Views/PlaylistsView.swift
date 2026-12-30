@@ -133,7 +133,7 @@ struct PlaylistsView: View {
             do {
                 let file = try await PlaylistImport.read(url, known: library.allTracks)
                 guard !file.tracks.isEmpty else {
-                    reports.append("\(url.lastPathComponent): seznam ni bil ustvarjen. \(file.report)")
+                    reports.append(String(localized: "\(url.lastPathComponent): seznam ni bil ustvarjen. \(file.report)"))
                     continue
                 }
                 let playlist = try library.playlists.create(named: library.playlists.freeName(file.title), tracks: file.tracks)

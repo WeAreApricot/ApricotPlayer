@@ -2,12 +2,23 @@ import Foundation
 
 /// Asks a station once what it plays. Only up to the first song title is read.
 struct SongReader: Sendable {
-    func song(at url: URL) async throws -> String {
-        var request = BroadcastHTTP.request(url, timeout: 12)
+    /// The song of a station that is not playing.
+    @MainActor
+    func song(of track: Track) async throws -> String {
+        let request = try StreamRequest(track)
+        let opener = StreamOpener.shared
+        if let ready = try opener.ready(request) { return try await song(at: ready) }
+        return try await song(at: opener.prepare(request))
+    }
+
+    @concurrent
+    func song(at stream: StreamRequest) async throws -> String {
+        guard stream.rule.permits(stream.url) else { throw StreamError.insecure }
+        var request = BroadcastHTTP.request(stream.url, timeout: 12)
         request.setValue("1", forHTTPHeaderField: "Icy-MetaData")
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        guard let (bytes, response) = try? await session.bytes(for: request) else {
+        guard let (bytes, response) = try? await session.bytes(for: request, delegate: RedirectGuard(rule: stream.rule)) else {
             try Task.checkCancellation()
             throw RadioError.noSong
         }

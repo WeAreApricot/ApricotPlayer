@@ -12,6 +12,7 @@ struct PodcastEpisodeRow: View {
     let isDownloaded: Bool
     let store: PodcastStore
     let open: () -> Void
+    @State private var isConfirmingOlder = false
 
     var body: some View {
         Button(action: open) {
@@ -30,7 +31,7 @@ struct PodcastEpisodeRow: View {
         .tint(.primary)
         .swipeActions(edge: .leading) {
             if context.track != nil {
-                Button("Predvajaj", systemImage: "play", action: play).tint(.green)
+                playButton.tint(.green)
             }
         }
         .swipeActions(edge: .trailing) {
@@ -41,14 +42,24 @@ struct PodcastEpisodeRow: View {
         }
         .contextMenu {
             if context.track != nil {
-                Button("Predvajaj", systemImage: "play", action: play)
+                playButton
                 listeningButtons
             }
             if canDownload { Button("Prenesi", systemImage: "arrow.down.circle", action: download) }
-            if context.isSubscribed { playedButton }
+            if context.isSubscribed {
+                playedButton
+                olderButton
+            }
         }
         .accessibilityActions {
             if context.track != nil { listeningButtons }
+            if context.isSubscribed { olderButton }
+        }
+        .alert("Označim starejše epizode kot poslušane?", isPresented: $isConfirmingOlder) {
+            Button("Označi", action: markOlderPlayed)
+            Button("Prekliči", role: .cancel) { }
+        } message: {
+            Text("Velja za vse epizode, objavljene pred epizodo \(context.episode.title).")
         }
     }
 
@@ -58,11 +69,25 @@ struct PodcastEpisodeRow: View {
                systemImage: context.episode.isPlayed ? "circle" : "checkmark.circle", action: togglePlayed)
     }
 
+    private var playButton: some View {
+        Button(position == nil ? "Predvajaj" : "Nadaljuj", systemImage: "play", action: play)
+    }
+
+    private var olderButton: some View {
+        Button("Označi starejše kot poslušano", systemImage: "checkmark.circle.badge.questionmark") { isConfirmingOlder = true }
+    }
+
     @ViewBuilder private var listeningButtons: some View {
         Button("Predvajaj naslednje", systemImage: "text.insert", action: playNext)
         Button(isLater ? "Odstrani s seznama za pozneje" : "Poslušaj pozneje", systemImage: "clock", action: toggleLater)
         Button(isFavorite ? "Odstrani iz priljubljenih" : "Dodaj med priljubljene",
                systemImage: isFavorite ? "heart.slash" : "heart", action: toggleFavorite)
+    }
+
+    /// Where an unfinished episode continues.
+    private var position: Double? {
+        guard !context.episode.isPlayed, let position = library.positions[context.id], position > 0 else { return nil }
+        return position
     }
 
     private var isLater: Bool { library.later.contains { $0.id == context.id } }
@@ -77,7 +102,14 @@ struct PodcastEpisodeRow: View {
         if isDownloaded { parts.append(String(localized: "Preneseno")) }
         if episode.mediaURL == nil { parts.append(String(localized: "Brez zvoka")) }
         if let date = episode.published { parts.append(PodcastText.date(date, locale: locale)) }
-        if let duration = episode.duration { parts.append(PodcastText.duration(duration, locale: locale)) }
+        if let position {
+            let left = episode.duration.map { $0 - position }
+            if let left, left > 0 {
+                parts.append(String(localized: "Še \(PodcastText.duration(left, locale: locale))"))
+            } else {
+                parts.append(String(localized: "Začeto, \(PlaybackTime.clock(position))"))
+            }
+        } else if let duration = episode.duration { parts.append(PodcastText.duration(duration, locale: locale)) }
         return parts.joined(separator: ", ")
     }
 
@@ -108,9 +140,15 @@ struct PodcastEpisodeRow: View {
         library.toggleFavorite(track)
     }
 
+    private func markOlderPlayed() {
+        let count = store.markOlderPlayed(than: context.id, feedID: context.feedID)
+        PodcastSpeech.announce(String(localized: "Označeno kot poslušano: \(PodcastText.episodes(count))"), short: PodcastText.episodes(count))
+    }
+
     private func togglePlayed() {
         let played = !context.episode.isPlayed
         store.setPlayed(played, episodeID: context.id, feedID: context.feedID, position: library.positions[context.id])
-        PodcastSpeech.announce(played ? String(localized: "Označeno kot poslušano") : String(localized: "Označeno kot neposlušano"))
+        PodcastSpeech.announce(played ? String(localized: "Označeno kot poslušano") : String(localized: "Označeno kot neposlušano"),
+                               short: played ? String(localized: "Poslušano") : String(localized: "Neposlušano"))
     }
 }

@@ -8,6 +8,7 @@ struct PlaylistPlaySection: View {
         Section {
             Button("Predvajaj vse", systemImage: "play.fill") { player.playAll(tracks) }
             Button("Premešaj in predvajaj", systemImage: "shuffle") { player.playAll(tracks.shuffled()) }
+            PreviewListButton(tracks: tracks)
         }
     }
 }

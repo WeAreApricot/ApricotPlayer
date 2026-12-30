@@ -20,6 +20,7 @@ struct StationDetailsView: View {
                     systemImage: store.isFavorite(station) ? "star.slash" : "star", action: toggleFavorite)
                 Button(isAsking ? "Preverjanje skladbe …" : "Povej, kaj se predvaja", systemImage: "music.note", action: askForSong)
                 if let song { LabeledContent("Trenutna skladba", value: song) }
+                if let track { StreamRecordingButton(track: track) }
             }
             if !station.isCustom {
                 Section("Podatki") {
@@ -74,12 +75,12 @@ struct StationDetailsView: View {
             show(title)
             return
         }
-        guard let url = store.address(of: station) else { return }
+        guard let track else { return }
         isAsking = true
         Task {
             defer { isAsking = false }
             do {
-                show(try await SongReader().song(at: url))
+                show(try await SongReader().song(of: track))
             } catch is CancellationError {
             } catch {
                 song = nil

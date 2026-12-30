@@ -6,6 +6,7 @@ struct PlaybackSettingsView: View {
 
     var body: some View {
         @Bindable var player = player
+        @Bindable var sound = player.sound
 
         Form {
             Section("Skoki") {
@@ -28,8 +29,10 @@ struct PlaybackSettingsView: View {
                 Picker("Višina zvoka", selection: $player.preferences.pitch) {
                     ForEach(PitchMode.allCases) { Text($0.title) }
                 }
+                PitchControl(title: "Privzeta višina", semitones: $sound.value.defaultPitch)
                 Toggle("Preostali čas glede na hitrost", isOn: $player.preferences.remainingAtRate)
             }
+            TransitionsSection()
             Section {
                 Toggle("Preskoči tišino", isOn: $player.preferences.skipsSilence)
                 Picker("Ojačaj govor", selection: $player.preferences.voiceBoost) {
@@ -50,6 +53,13 @@ struct PlaybackSettingsView: View {
             Section("Epizode podkastov") {
                 SecondsPicker(title: "Preskoči uvod", choices: [0, 10, 15, 30, 45, 60, 90, 120], selection: $player.preferences.skipIntro)
                 SecondsPicker(title: "Preskoči zaključek", choices: [0, 10, 15, 30, 45, 60, 90, 120], selection: $player.preferences.skipOutro)
+            }
+            Section {
+                Toggle("Samodejna slika v sliki", isOn: $player.preferences.startsPictureInPicture)
+            } header: {
+                Text("Video")
+            } footer: {
+                Text("Ko med gledanjem videa zapustiš aplikacijo, se slika nadaljuje v majhnem oknu. Če je izklopljeno, se v ozadju nadaljuje samo zvok.")
             }
         }
         .navigationTitle("Nastavitve predvajanja")

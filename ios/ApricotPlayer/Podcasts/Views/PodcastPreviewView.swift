@@ -54,7 +54,7 @@ struct PodcastPreviewView: View {
         errorMessage = nil
         await store.load()
         do {
-            if case .document(let result) = try await store.service.fetchFeed(podcast.feedURL, etag: nil, lastModified: nil) {
+            if case .document(let result) = try await store.service.fetchFeed(podcast.feedURL, etag: nil, lastModified: nil, login: nil) {
                 document = result
             }
         } catch {

@@ -21,9 +21,10 @@ struct IPTVDraft: Equatable {
         if kind != .xtream { (clean.username, clean.password) = ("", "") }
         if kind != .stalker { clean.mac = "" }
         guard !name.trimmed.isEmpty, clean.playlistBookmark != nil || !clean.address.isEmpty else { throw IPTVError.incomplete }
-        guard clean.playlistBookmark != nil || URL.web(clean.address)?.scheme?.lowercased() == "https" else { throw IPTVError.needsWebAddress }
-        guard clean.guideAddress.isEmpty || URL.web(clean.guideAddress)?.scheme?.lowercased() == "https" else { throw IPTVError.needsWebAddress }
+        guard clean.playlistBookmark != nil || URL.web(clean.address) != nil else { throw IPTVError.needsWebAddress }
+        guard clean.guideAddress.isEmpty || URL.web(clean.guideAddress) != nil else { throw IPTVError.needsWebAddress }
         guard kind != .stalker || StalkerPortal.isValidMAC(clean.mac) else { throw IPTVError.invalidMAC }
+        guard !clean.needsHTTPAnswer else { throw StreamError.insecure }
         return (name.trimmed, kind, clean)
     }
 }

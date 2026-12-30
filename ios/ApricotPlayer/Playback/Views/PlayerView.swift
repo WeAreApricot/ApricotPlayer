@@ -23,6 +23,13 @@ struct PlayerView: View {
                     case .options: PlaybackOptionsView()
                     case .settings: PlaybackSettingsView()
                     case .goToTime: GoToTimeView()
+                    case .lyrics:
+                        if let track = player.current { LyricsView(track: track).id(track.id) }
+                    case .tempo:
+                        if let track = player.current { TempoView(track: track).id(track.id) }
+                    case .goToPercent: GoToPercentView()
+                    case .goToEntry: GoToEntryView()
+                    case .quickPositions: QuickPositionsView()
                     }
                 }
         }

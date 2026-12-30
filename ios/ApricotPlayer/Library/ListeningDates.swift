@@ -2,7 +2,7 @@ import Foundation
 
 /// Keep only each last listening date and one month of aggregate counts.
 struct ListeningDates: Codable, Sendable {
-    private var last: [String: Date] = [:]
+    private(set) var last: [String: Date] = [:]
     private var month: Date?
     private var plays: [String: Int] = [:]
 
@@ -13,6 +13,13 @@ struct ListeningDates: Codable, Sendable {
         month = date
         last[id] = date
         plays[id, default: 0] += 1
+    }
+
+    func filter(_ isIncluded: (String) -> Bool) -> ListeningDates {
+        var copy = self
+        copy.last = last.filter { isIncluded($0.key) }
+        copy.plays = plays.filter { isIncluded($0.key) }
+        return copy
     }
 
     func monthCounts(at date: Date) -> [String: Int] {

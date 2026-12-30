@@ -34,7 +34,7 @@ struct RadioFilterFields: View {
         }
         Section {
             Toggle("Samo postaje, ki so delovale ob zadnjem preverjanju", isOn: $filters.onlyWorking)
-            Text("Prikazane so postaje z varno povezavo HTTPS.").font(.footnote)
+            Toggle("Samo tokovi HTTPS", isOn: $filters.httpsOnly)
         }
         .task(loadCountries)
     }

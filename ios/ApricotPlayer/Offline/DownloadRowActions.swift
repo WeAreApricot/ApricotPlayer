@@ -5,11 +5,15 @@ struct DownloadRowActions: View {
     let record: DownloadRecord
     let cancel: () -> Void
     let retry: () -> Void
+    let allowCellular: () -> Void
     let authorize: () -> Void
     let remove: () -> Void
 
     var body: some View {
         if record.state == .downloading {
+            if record.wifiOnly == true {
+                Button("Prenesi tudi prek mobilnega omrežja", action: allowCellular)
+            }
             Button("Prekini", action: cancel)
                 .accessibilityLabel("Prekini prenos: \(record.track.title)")
         } else {

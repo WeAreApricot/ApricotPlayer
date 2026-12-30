@@ -17,7 +17,13 @@ int32_t apricot_vault_open(const uint8_t *_Nullable header, size_t header_count,
                            const uint8_t *_Nullable secret, size_t secret_count,
                            uint8_t *_Nullable *_Nonnull plain, size_t *_Nonnull plain_count);
 
-/// Erases and frees the result of apricot_vault_open.
+/// Runs one Google Drive sync step on a folder of desktop files, see
+/// src/sync.rs. `request` and the answer are JSON. The caller owns `answer`
+/// and returns it to apricot_vault_free, because it can hold secrets.
+void apricot_sync(const uint8_t *_Nullable request, size_t request_count,
+                  uint8_t *_Nullable *_Nonnull answer, size_t *_Nonnull answer_count);
+
+/// Erases and frees the result of apricot_vault_open or apricot_sync.
 void apricot_vault_free(uint8_t *_Nullable plain, size_t count);
 
 #endif

@@ -21,7 +21,7 @@ struct VaultModelTests {
     }
 
     private func finishDownloads() async throws {
-        while model.jobs.values.contains(where: { $0.isFailed == false }) {
+        while model.jobs.values.contains(where: { $0.isStopped == false }) {
             try await Task.sleep(for: .milliseconds(5))
         }
     }
@@ -88,7 +88,7 @@ struct VaultModelTests {
         let model = VaultModel(client: VaultClient(transport: transport), store: store, files: folder.files, defaults: defaults, announce: { _ in })
         await model.prepare()
         model.download(VaultSample.movie)
-        while model.jobs[VaultSample.movie.id]?.isFailed == false { try await Task.sleep(for: .milliseconds(5)) }
+        while model.jobs[VaultSample.movie.id]?.isStopped == false { try await Task.sleep(for: .milliseconds(5)) }
         #expect(model.jobs[VaultSample.movie.id]?.phase == .failed(.dailyLimit))
         #expect(transport.requests(to: "/download/101") == 0)
     }

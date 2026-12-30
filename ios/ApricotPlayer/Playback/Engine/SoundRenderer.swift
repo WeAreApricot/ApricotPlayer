@@ -7,6 +7,8 @@ import AVFoundation
 final class SoundRenderer {
     /// Coefficients change once in this many frames while a setting is moving. Larger steps click on low tones.
     private static let glideFrames = 16
+    /// The automatic level moves slowly enough for longer steps.
+    private static let levelFrames = 64
     private static let ceiling: Float = 0.99
 
     let processor: AudioProcessor
@@ -24,8 +26,16 @@ final class SoundRenderer {
     private var memory: UnsafeMutablePointer<SIMD2<Double>>?
     /// Current peak reduction of each channel.
     private var reduction: UnsafeMutablePointer<Float>?
+    private var samples: UnsafeMutablePointer<UnsafeMutablePointer<Float>>?
+    private var strides: UnsafeMutablePointer<Int>?
+    private var pitch: PitchShifter?
     private var channelCount = 0
     private var sampleRate = 0.0
+
+    private var follower = LevelFollower()
+    private var isLeveling = false
+    private var output = OutputMix()
+    private var targetOutput = OutputMix()
 
     private var revision = -1
     private var level = 1.0
@@ -54,17 +64,25 @@ final class SoundRenderer {
         current.deallocate()
         target.deallocate()
         active.deallocate()
+        releaseChannels()
+    }
+
+    private func releaseChannels() {
         memory?.deallocate()
         reduction?.deallocate()
+        samples?.deallocate()
+        strides?.deallocate()
+        memory = nil
+        reduction = nil
+        samples = nil
+        strides = nil
+        pitch = nil
+        channelCount = 0
     }
 
     /// Accepts 32-bit floating-point sound. Anything else passes through unchanged.
-    func prepare(_ format: AudioStreamBasicDescription) {
-        memory?.deallocate()
-        reduction?.deallocate()
-        memory = nil
-        reduction = nil
-        channelCount = 0
+    func prepare(_ format: AudioStreamBasicDescription, maximumFrames: Int = 4_096) {
+        releaseChannels()
 
         let flags = format.mFormatFlags
         guard format.mFormatID == kAudioFormatLinearPCM, flags & kAudioFormatFlagIsFloat != 0,
@@ -78,6 +96,10 @@ final class SoundRenderer {
         let newReduction = UnsafeMutablePointer<Float>.allocate(capacity: channelCount)
         newReduction.initialize(repeating: 1, count: channelCount)
         reduction = newReduction
+        // The addresses are filled in before every use.
+        samples = .allocate(capacity: channelCount)
+        strides = .allocate(capacity: channelCount)
+        pitch = PitchShifter(sampleRate: sampleRate, channelCount: channelCount, maximumFrames: maximumFrames)
 
         // A setting settles in 0.3 seconds, which avoids clicks. The limiter recovers in about 0.1 seconds.
         glideLength = Int(0.3 * sampleRate / Double(Self.glideFrames)) + 1
@@ -93,65 +115,84 @@ final class SoundRenderer {
         for channel in 0..<channelCount { reduction[channel] = 1 }
         loadTargets()
         settle()
+        pitch?.reset()
     }
 
     func render(_ buffers: UnsafeMutableAudioBufferListPointer, frames requested: Int) {
-        guard let memory, let reduction else { return }
+        guard let memory, let reduction, let samples, let strides else { return }
         // The list must match the prepared format, otherwise the sound stays untouched.
         var frames = requested
-        var channels = 0
+        var count = 0
         for index in 0..<buffers.count {
             let buffer = buffers[index]
             let stride = Int(buffer.mNumberChannels)
-            guard buffer.mData != nil, stride > 0 else { return }
-            channels += stride
+            guard let data = buffer.mData, stride > 0, count + stride <= channelCount else { return }
+            for offset in 0..<stride {
+                (samples + count).initialize(to: data.assumingMemoryBound(to: Float.self) + offset)
+                (strides + count).initialize(to: stride)
+                count += 1
+            }
             frames = min(frames, Int(buffer.mDataByteSize) / (MemoryLayout<Float>.size * stride))
         }
-        guard frames > 0, channels <= channelCount else { return }
+        guard frames > 0, count > 0 else { return }
+        let channels = SoundChannels(samples: samples, strides: strides, count: count)
 
-        processor.measure(peak: peak(of: buffers, frames: frames), frames: frames)
+        processor.measure(peak: peak(of: channels, frames: frames), frames: frames)
         if parameters.revision != revision {
             loadTargets()
             glideBlocks = glideLength
         }
-        guard glideBlocks > 0 || activeCount > 0 || level != 1 else { return }
+        // The pitch changes first, so the limiter also sees its peaks and the bands stay where the listener set them.
+        pitch?.render(channels, frames: frames)
+        guard glideBlocks > 0 || activeCount > 0 || level != 1 || isLeveling || follower.gain != 1 || !output.isNeutral else { return }
 
         var start = 0
         while start < frames {
-            let count = glideBlocks > 0 ? min(Self.glideFrames, frames - start) : frames - start
-            let startLevel = level
-            if glideBlocks > 0 { glide() }
-            let levelStep = (level - startLevel) / Double(count)
-            var channel = 0
-            for index in 0..<buffers.count {
-                let stride = Int(buffers[index].mNumberChannels)
-                guard let data = buffers[index].mData else { return }
-                let samples = data.assumingMemoryBound(to: Float.self)
-                for offset in 0..<stride {
-                    filter(
-                        samples + start * stride + offset, stride: stride, count: count,
-                        memory: memory + channel * bandCount, reduction: reduction + channel,
-                        level: startLevel, levelStep: levelStep
-                    )
-                    channel += 1
-                }
+            let isGliding = glideBlocks > 0
+            let followsLevel = isLeveling || follower.gain != 1
+            let length = min(isGliding ? Self.glideFrames : followsLevel ? Self.levelFrames : frames, frames - start)
+            let startLevel = level * follower.gain
+            let startOutput = output
+            if isGliding { glide() }
+            if followsLevel { followLevel(of: channels, start: start, count: length) }
+            let levelStep = (level * follower.gain - startLevel) / Double(length)
+            for channel in 0..<count {
+                filter(
+                    samples[channel] + start * strides[channel], stride: strides[channel], count: length,
+                    memory: memory + channel * bandCount, reduction: reduction + channel,
+                    level: startLevel, levelStep: levelStep
+                )
             }
-            start += count
-            if glideBlocks > 0 {
+            // It only lowers the level, so it may follow the limiter.
+            if !startOutput.isNeutral || !output.isNeutral {
+                OutputMix.apply(from: startOutput, to: output, on: channels, start: start, count: length)
+            }
+            start += length
+            if isGliding {
                 glideBlocks -= 1
                 if glideBlocks == 0 { settle() }
             }
         }
     }
 
-    private func peak(of buffers: UnsafeMutableAudioBufferListPointer, frames: Int) -> Float {
+    private func followLevel(of channels: SoundChannels, start: Int, count: Int) {
+        let seconds = Double(count) / sampleRate
+        guard isLeveling else {
+            follower.release(seconds: seconds)
+            return
+        }
+        var sum: Float = 0
+        for channel in 0..<channels.count {
+            for frame in start..<(start + count) { sum += channels[channel, frame] * channels[channel, frame] }
+        }
+        // One gain for all channels keeps the stereo image.
+        follower.follow(Double(sum) / Double(count * channels.count), seconds: seconds)
+    }
+
+    private func peak(of channels: SoundChannels, frames: Int) -> Float {
         var peak: Float = 0
-        for index in 0..<buffers.count {
-            guard let data = buffers[index].mData else { continue }
-            let samples = data.assumingMemoryBound(to: Float.self)
-            for sample in 0..<(frames * Int(buffers[index].mNumberChannels)) {
-                peak = max(peak, abs(samples[sample]))
-            }
+        for channel in 0..<channels.count {
+            for frame in 0..<frames { peak = max(peak, abs(channels[channel, frame])) }
         }
         return peak
     }
@@ -205,6 +246,9 @@ final class SoundRenderer {
         let boost = parameters.boost
         isBoosting = boost > 1
         targetLevel = Double(parameters.level) * Double(boost)
+        isLeveling = parameters.isLeveling
+        targetOutput = OutputMix(balance: parameters.balance, isMono: parameters.isMono)
+        pitch?.setSemitones(parameters.semitones)
         activeCount = 0
         for index in 0..<bandCount where !current[index].isFlat || !target[index].isFlat {
             active[activeCount] = index
@@ -218,12 +262,14 @@ final class SoundRenderer {
             current[band].approach(target[band], by: glidePart)
         }
         level += (targetLevel - level) * glidePart
+        output.approach(targetOutput, by: Float(glidePart))
     }
 
     /// Finishes a change and drops the bands that no longer affect the sound.
     private func settle() {
         glideBlocks = 0
         level = targetLevel
+        output = targetOutput
         activeCount = 0
         for index in 0..<bandCount {
             current[index] = target[index]
