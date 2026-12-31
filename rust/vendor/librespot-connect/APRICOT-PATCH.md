@@ -106,5 +106,6 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   the next command or event, so an idle device noticed a lost connection
   minutes later, usually when the user pressed Play. The last Connect requests
   are limited to 5 s each. The player hears of an inactive device before the
-  request about it, also when that request fails. The core logs why a
-  connection closed.
+  request about it, also when that request fails. A load of Apricot that ends
+  with an error reports `LoadRequestFailed` (patched `librespot-playback`),
+  which upstream only logs. The core logs why a connection closed.

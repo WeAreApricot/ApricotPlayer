@@ -99,6 +99,11 @@ pub trait PcmSource: Send + Sync {
     fn resume_item(&self) -> Option<MediaItem> {
         None
     }
+    /// Nothing was heard yet of the song in [`Self::resume_item`], which
+    /// followed another one: it starts at its beginning.
+    fn resumes_from_start(&self) -> bool {
+        false
+    }
     /// The next generation to load, once per generation.
     fn take_generation(&self) -> Option<PcmGeneration>;
     /// The reader of generation `id`; `None` when it is already replaced.

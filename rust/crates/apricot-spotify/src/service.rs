@@ -1325,6 +1325,14 @@ impl SpotifyService {
             .map(|(_, active)| active.playback.clone())
     }
 
+    /// Whether Next goes to a song the user queued in the active session or
+    /// in the one that was lost.
+    pub fn has_queued(&self) -> bool {
+        self.playback()
+            .or_else(|| Some(self.ended_playback.lock().ok()?.as_ref()?.1.clone()))
+            .is_some_and(|playback| playback.has_queued())
+    }
+
     /// A silent decoder for the BPM worker; never changes Connect playback.
     pub fn bpm_analyzer(&self) -> Option<crate::bpm::SpotifyBpmAnalyzer> {
         use librespot_playback::config::{Bitrate, PlayerConfig};

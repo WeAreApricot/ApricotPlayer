@@ -473,6 +473,15 @@ struct LastPlayed {
     queued: Vec<String>,
 }
 
+/// The song that Connect loads or plays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Reached {
+    uri: String,
+    /// The position of the player belongs to it: it is the started song, or
+    /// it already played.
+    heard: bool,
+}
+
 impl LastPlayed {
     /// `None` for the empty state of a device that plays nothing.
     fn from_state(state: &PlayerState) -> Option<Self> {
@@ -538,7 +547,9 @@ pub struct Shared {
     active: AtomicBool,
     /// The song that Connect loads or plays; `None` until it does so after
     /// a start.
-    reached: Mutex<Option<String>>,
+    reached: Mutex<Option<Reached>>,
+    /// The list of the last start, as Connect names it.
+    own_context: Mutex<Option<String>>,
     last_played: Mutex<Option<LastPlayed>>,
     session: Mutex<Option<librespot_core::Session>>,
     /// Apricot closed the connection (logout, another account, exit).
@@ -604,6 +615,20 @@ impl Shared {
     /// Apricot itself closes the connection.
     pub fn release(&self) {
         self.released.store(true, Ordering::SeqCst);
+    }
+
+    fn remember_state(&self, played: LastPlayed) {
+        let reached = self.reached.lock().is_ok_and(|reached| {
+            reached
+                .as_ref()
+                .is_some_and(|reached| reached.uri == played.uri)
+        });
+        if reached && let Ok(mut own) = self.own_context.lock() {
+            own.get_or_insert_with(|| played.context_uri.clone());
+        }
+        if let Ok(mut last) = self.last_played.lock() {
+            *last = Some(played);
+        }
     }
 
     /// Connect no longer has a song or list on this device.
@@ -992,6 +1017,7 @@ impl SpotifyPlayback {
             held: AtomicBool::new(false),
             active: AtomicBool::new(false),
             reached: Mutex::default(),
+            own_context: Mutex::default(),
             last_played: Mutex::default(),
             session: Mutex::default(),
             released: AtomicBool::new(false),
@@ -1308,10 +1334,8 @@ impl SpotifyPlayback {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             let key = {
                 let state = states.borrow_and_update();
-                if let Some(played) = LastPlayed::from_state(&state)
-                    && let Ok(mut last) = shared.last_played.lock()
-                {
-                    *last = Some(played);
+                if let Some(played) = LastPlayed::from_state(&state) {
+                    shared.remember_state(played);
                 }
                 (
                     state.queue_revision.clone(),
@@ -1375,6 +1399,9 @@ impl SpotifyPlayback {
         if let (Ok(from), Ok(mut to)) = (old.reached.lock(), new.reached.lock()) {
             to.clone_from(&from);
         }
+        if let (Ok(from), Ok(mut to)) = (old.own_context.lock(), new.own_context.lock()) {
+            to.clone_from(&from);
+        }
     }
 
     /// The song that has just been decoded to its end: the started item, or
@@ -1434,6 +1461,12 @@ impl SpotifyPlayback {
                 shared.device_ended();
                 continue;
             }
+            if let PlayerEvent::LoadRequestFailed { revision } = event {
+                if revision == shared.manual_revision.load(Ordering::SeqCst) {
+                    shared.report_interrupted();
+                }
+                continue;
+            }
             if !shared.request_is_current(event.get_play_request_id().or(event_request)) {
                 continue;
             }
@@ -1477,8 +1510,12 @@ impl SpotifyPlayback {
             | PlayerEvent::Paused { track_id, .. } = &event
             {
                 shared.active.store(true, Ordering::SeqCst);
-                if let Ok(mut reached) = shared.reached.lock() {
-                    *reached = track_id.to_uri().ok();
+                if let (Ok(mut reached), Ok(uri)) = (shared.reached.lock(), track_id.to_uri()) {
+                    let heard = matches!(event, PlayerEvent::Playing { .. })
+                        || reached
+                            .as_ref()
+                            .is_none_or(|last| last.heard && last.uri == uri);
+                    *reached = Some(Reached { uri, heard });
                 }
             }
             match &event {
@@ -1861,6 +1898,9 @@ impl PcmSource for SpotifyPlayback {
         if let Ok(mut reached) = self.shared.reached.lock() {
             *reached = None;
         }
+        if let Ok(mut own) = self.shared.own_context.lock() {
+            *own = None;
+        }
         if let Ok(mut pending) = self.shared.pending.lock() {
             *pending = None;
         }
@@ -1900,16 +1940,24 @@ impl PcmSource for SpotifyPlayback {
 
     fn resume_item(&self) -> Option<MediaItem> {
         let mut started = self.shared.item.lock().ok()?.clone()?;
-        let Some(uri) = self.shared.reached.lock().ok()?.clone() else {
+        let Some(Reached { uri, .. }) = self.shared.reached.lock().ok()?.clone() else {
             // Nothing was loaded since the start: the same start again.
             return Some(started);
         };
         started.metadata.remove(RESUME_REPEAT);
         started.metadata.remove(RESUME_QUEUE);
-        let attached = started.metadata.remove("spotify_attach").is_some();
+        let mut attached = started.metadata.remove("spotify_attach").is_some();
         // The state and track of an earlier song say nothing about this one.
         let last = self.shared.last_played.lock().ok()?.clone();
         let last = last.filter(|last| last.uri == uri);
+        // The phone may have started another list on this device since then.
+        let own = self.shared.own_context.lock().ok()?.clone();
+        if let (Some(last), Some(own)) = (&last, own)
+            && last.context_uri != own
+        {
+            attached = true;
+            started.metadata.remove("spotify_own_list");
+        }
         let track = self.shared.track.lock().ok()?.clone();
         let track = track
             .filter(|track| track.uri == uri)
@@ -1962,6 +2010,13 @@ impl PcmSource for SpotifyPlayback {
             }
         }
         Some(item)
+    }
+
+    fn resumes_from_start(&self) -> bool {
+        self.shared
+            .reached
+            .lock()
+            .is_ok_and(|reached| reached.as_ref().is_some_and(|reached| !reached.heard))
     }
 
     fn ending(&self) -> bool {
@@ -2182,6 +2237,14 @@ mod tests {
         item
     }
 
+    #[allow(clippy::unnecessary_wraps)] // The value of `Shared::reached`.
+    fn heard(uri: &str) -> Option<Reached> {
+        Some(Reached {
+            uri: uri.to_owned(),
+            heard: true,
+        })
+    }
+
     /// The song `uri` plays from `provider` in a shuffled, repeated list.
     fn playing_state(uri: &str, provider: &str) -> PlayerState {
         use librespot_protocol::player::{ContextPlayerOptions, ProvidedTrack};
@@ -2229,7 +2292,7 @@ mod tests {
         // while the player still names the song before it.
         *shared.track.lock().unwrap() = Some(reached);
         assert_eq!(first.resume_item().unwrap().id.0, "spotify:track:first");
-        *shared.reached.lock().unwrap() = Some("spotify:track:fifth".to_owned());
+        *shared.reached.lock().unwrap() = heard("spotify:track:fifth");
         *shared.last_played.lock().unwrap() =
             LastPlayed::from_state(&playing_state("spotify:track:fifth", "context"));
         // The empty state of the closing device says nothing.
@@ -2261,7 +2324,7 @@ mod tests {
             uri: "spotify:track:queued".to_owned(),
             ..SpotifyTrack::default()
         });
-        *shared.reached.lock().unwrap() = Some("spotify:track:queued".to_owned());
+        *shared.reached.lock().unwrap() = heard("spotify:track:queued");
         *shared.last_played.lock().unwrap() =
             LastPlayed::from_state(&playing_state("spotify:track:queued", "queue"));
         let item = playback.resume_item().unwrap();
@@ -2275,6 +2338,19 @@ mod tests {
         assert_eq!(item.id.0, "spotify:track:queued");
         assert_eq!(item.metadata["spotify_own_list"], true);
         assert!(playback.has_queued(), "Next goes to the queued song");
+
+        // The phone starts another list on this device.
+        *shared.item.lock().unwrap() = Some(song(
+            "spotify:track:first",
+            &[("spotify_context", "spotify:playlist:own".into())],
+        ));
+        *shared.own_context.lock().unwrap() = Some("spotify:playlist:own".to_owned());
+        shared.remember_state(
+            LastPlayed::from_state(&playing_state("spotify:track:queued", "context")).unwrap(),
+        );
+        let item = playback.resume_item().unwrap();
+        assert_eq!(item.metadata["spotify_context"], "spotify:playlist:list");
+        *shared.own_context.lock().unwrap() = None;
 
         // A song another device started: Connect knows its list.
         *shared.item.lock().unwrap() = Some(song(
@@ -2320,6 +2396,20 @@ mod tests {
         play(shared.clone(), Vec::new()).await;
         shared.report_interrupted();
         assert!(!playback.holds_song(), "Play loads a failed song again");
+        // The next song that does not load starts at its beginning.
+        assert!(!playback.resumes_from_start());
+        let next = PlayerEvent::Loading {
+            track_id: librespot_core::SpotifyUri::from_uri("spotify:track:0000000000000000000002")
+                .unwrap(),
+            play_request_id: 2,
+            position_ms: 0,
+        };
+        let failed = PlayerEvent::LoadRequestFailed {
+            revision: shared.manual_revision.load(Ordering::SeqCst),
+        };
+        play(shared.clone(), vec![next, failed]).await;
+        assert!(!playback.holds_song());
+        assert!(playback.resumes_from_start());
         play(shared.clone(), Vec::new()).await;
         shared.close_all();
         assert!(!playback.holds_song());

@@ -535,6 +535,8 @@ struct PcmResume {
     by_user: bool,
     /// A connection that is about to close refused the song.
     retry_at: Option<Instant>,
+    /// A connection took the song and loads it since then.
+    loading: Option<std::time::SystemTime>,
 }
 
 impl PcmResume {
@@ -543,18 +545,23 @@ impl PcmResume {
             asked: std::time::SystemTime::now(),
             by_user,
             retry_at: None,
+            loading: None,
         }
     }
 
     fn expired(&self) -> bool {
-        self.asked
-            .elapsed()
-            .map_or(true, |waited| waited > PCM_RESUME_LIMIT)
+        let (since, limit) = self
+            .loading
+            .map_or((self.asked, PCM_RESUME_LIMIT), |at| (at, PCM_LOAD_LIMIT));
+        since.elapsed().map_or(true, |waited| waited > limit)
     }
 }
 
 /// How long a lost song waits for a connection.
 const PCM_RESUME_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long it may load after that. `LibreSpot` waits up to 75 s for a key.
+const PCM_LOAD_LIMIT: Duration = Duration::from_secs(90);
 
 /// A seek whose generation never arrives (Spotify refused it) stops
 /// counting after this long.
@@ -1178,6 +1185,10 @@ impl LibMpvEngine {
         {
             pcm.resume = None;
             pcm.unanswered = true;
+            // It must not start by itself after this error.
+            if let Some(source) = &pcm.source {
+                source.stop();
+            }
             return Ok(Some(PlaybackEvent::Failed(
                 "spotify_playback_interrupted".to_owned(),
             )));
@@ -1264,11 +1275,16 @@ impl LibMpvEngine {
     /// Notices a lost, replaced or returned connection of the PCM item;
     /// `true` while its song is lost.
     unsafe fn follow_pcm_connection(&mut self) -> bool {
-        // The end that mpv already reported is not playback.
-        let playing =
-            !self.ended_reported && self.api.property_flag(self.handle(), "pause") == Some(false);
+        let unpaused = self.api.property_flag(self.handle(), "pause") == Some(false);
         let Some(pcm) = self.pcm.as_mut() else {
             return false;
+        };
+        // mpv is still in the state of the item before one that loads, and
+        // the end that it already reported is not playback.
+        let playing = if pcm.loaded {
+            unpaused && !self.ended_reported
+        } else {
+            !self.requested_paused
         };
         // A song started in the new connection (Next, another device) goes
         // on in this player.
@@ -1285,6 +1301,9 @@ impl LibMpvEngine {
         let lost = pcm.is_lost();
         if lost && !pcm.lost {
             log::info!("the PCM song is lost, playing {playing}");
+            if let Some(resume) = pcm.resume.as_mut() {
+                resume.loading = None;
+            }
             let by_itself = pcm.source.as_ref().is_some_and(|s| s.connection_lost());
             if playing && by_itself && pcm.resume.is_none() {
                 pcm.resume = Some(PcmResume::new(false));
@@ -1301,6 +1320,7 @@ impl LibMpvEngine {
             return Ok(None);
         };
         let detached = pcm.detached();
+        let ending = pcm.source.as_ref().is_some_and(|s| s.connection_lost());
         while let Some(event) = pcm.source.as_ref().and_then(|source| source.poll_event()) {
             match event {
                 crate::pcm_source::PcmSourceEvent::Boundary {
@@ -1309,7 +1329,7 @@ impl LibMpvEngine {
                     duration_ms,
                 } => pcm.push_boundary(at_ms, base_ms, duration_ms),
                 // The next connection plays the song that this one could not.
-                crate::pcm_source::PcmSourceEvent::Failed(reason) if !detached => {
+                crate::pcm_source::PcmSourceEvent::Failed(reason) if !detached && !ending => {
                     pcm.resume = None;
                     return Ok(Some(PlaybackEvent::Failed(reason)));
                 }
@@ -1339,6 +1359,11 @@ impl LibMpvEngine {
             pcm.resume = None;
             return Ok(None);
         }
+        let from_start = if known.is_some() {
+            source.resumes_from_start()
+        } else {
+            pcm.source.as_ref().is_some_and(|s| s.resumes_from_start())
+        };
         let Some(item) = known
             .or_else(|| pcm.source.as_ref().and_then(|source| source.resume_item()))
             .map(Box::new)
@@ -1350,6 +1375,7 @@ impl LibMpvEngine {
         // The source already plays the next song when a boundary waits.
         let next = pcm.boundaries.back().copied();
         let position_ms = match next {
+            _ if from_start => 0,
             Some((_, base_ms, duration)) => {
                 if duration.is_some() {
                     self.duration = duration;
@@ -1379,7 +1405,10 @@ impl LibMpvEngine {
         // The player shows the item already. The resume ends with the first
         // sound, so a connection lost before that starts it once more.
         restored.started = pcm.started;
-        restored.resume = Some(resume);
+        restored.resume = Some(PcmResume {
+            loading: Some(std::time::SystemTime::now()),
+            ..resume
+        });
         self.pcm = Some(restored);
         self.api.run_command(self.handle(), &["stop".to_owned()])?;
         self.expected_entry = None;
@@ -4263,6 +4292,8 @@ mod tests {
             given_away: AtomicBool,
             /// Another account, which does not know the song.
             other_account: bool,
+            /// The song came after the one that was heard.
+            unheard: AtomicBool,
             /// Takes the song and never plays it.
             silent: AtomicBool,
             starts: Mutex<Vec<(String, u32)>>,
@@ -4318,6 +4349,9 @@ mod tests {
             }
             fn resume_item(&self) -> Option<MediaItem> {
                 (!self.other_account).then(|| spotify_song("spotify:track:reached"))
+            }
+            fn resumes_from_start(&self) -> bool {
+                self.unheard.load(Ordering::SeqCst)
             }
             fn set_paused(&self, paused: bool) {
                 let event = crate::pcm_source::PcmSourceEvent::Paused(paused);
@@ -4468,6 +4502,7 @@ mod tests {
             let failed = PcmSourceEvent::Failed("spotify_playback_interrupted".into());
             connection.events.lock().unwrap().push(failed);
             connection.starts.lock().unwrap().clear();
+            connection.unheard.store(true, Ordering::SeqCst);
             assert!(matches!(
                 collect_events(&mut engine, wait).as_slice(),
                 [PlaybackEvent::Failed(_)]
@@ -4504,7 +4539,8 @@ mod tests {
             collect_events(&mut engine, wait);
             assert_eq!(other.starts.lock().unwrap().len(), 1);
             let resume = engine.pcm.as_mut().unwrap().resume.as_mut().unwrap();
-            resume.asked -= std::time::Duration::from_secs(61);
+            let since = resume.loading.as_mut().unwrap();
+            *since -= std::time::Duration::from_secs(91);
             assert!(matches!(
                 collect_events(&mut engine, wait).as_slice(),
                 [PlaybackEvent::Failed(_)]

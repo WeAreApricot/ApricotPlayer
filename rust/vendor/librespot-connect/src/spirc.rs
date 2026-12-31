@@ -1548,8 +1548,16 @@ impl SpircTask {
                     match |session_update| self.handle_session_update(session_update)
                 },
                 cmd = async { commands?.recv().await }, if commands.is_some() && self.connect_established => if let Some(cmd) = cmd {
+                    let load = match &cmd {
+                        SpircCommand::Load(_, revision) => *revision,
+                        _ => None,
+                    };
                     if let Err(e) = self.handle_command(cmd).await {
-                        debug!("could not dispatch command: {e}");
+                        warn!("could not dispatch command: {e}");
+                        // ApricotPlayer patch: the player says so.
+                        if let Some(revision) = load {
+                            self.player.emit_load_request_failed(revision);
+                        }
                     }
                 },
                 event = async { player_events?.recv().await }, if player_events.is_some() => if let Some(event) = event {

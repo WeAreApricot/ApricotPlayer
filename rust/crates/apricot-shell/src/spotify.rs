@@ -476,11 +476,12 @@ impl Shell {
         };
         let name = display_name(&service.accounts(), &key);
         let reconnecting = self.spotify_end_attempt(&key);
-        match service.logout(&key) {
+        let result = service.logout(&key);
+        if reconnecting {
+            self.spotify_reconnect(false);
+        }
+        match result {
             Ok(_) => {
-                if reconnecting {
-                    self.spotify_reconnect(false);
-                }
                 let text = named(&self.catalog(), "spotify_logged_out_done", &name);
                 self.spotify_refresh_accounts(ui, Some(&key), false);
                 ui.set_status(&text, true);
@@ -514,11 +515,12 @@ impl Shell {
             return;
         }
         let reconnecting = self.spotify_end_attempt(&key);
-        match service.remove(&key) {
+        let result = service.remove(&key);
+        if reconnecting {
+            self.spotify_reconnect(false);
+        }
+        match result {
             Ok(remaining) => {
-                if reconnecting {
-                    self.spotify_reconnect(false);
-                }
                 let text = named(&catalog, "spotify_account_removed", &name);
                 if remaining.accounts.is_empty() {
                     self.show_spotify_hub(ui);
@@ -1470,6 +1472,7 @@ impl Shell {
             apricot_app::player_session::PlaybackPhase::Starting
                 | apricot_app::player_session::PlaybackPhase::Playing
                 | apricot_app::player_session::PlaybackPhase::Paused
+                | apricot_app::player_session::PlaybackPhase::Failed
         ) && session
             .current_item()
             .is_some_and(|item| item.source == apricot_core::MediaSource::Spotify);
@@ -1569,24 +1572,22 @@ impl Shell {
             && session
                 .current_item()
                 .is_some_and(|item| item.source == apricot_core::MediaSource::Spotify);
-        let Some(playback) = self
-            .spotify
-            .service
-            .as_ref()
-            .and_then(|service| service.playback())
-            .filter(|_| spotify)
-        else {
+        let Some(service) = self.spotify.service.clone().filter(|_| spotify) else {
             return false;
         };
-        let player = playback.player_state().unwrap_or_default();
         // A song that plays alone in an Apricot list, such as a smart playlist.
-        let queued = playback.has_queued();
+        let queued = service.has_queued();
         if self
             .application
             .own_list_moves_spotify_song(action_id, queued)
         {
             return false;
         }
+        let Some(playback) = service.playback() else {
+            // Connect knows the list again once the account is connected.
+            return self.spotify_await_connection(ui);
+        };
+        let player = playback.player_state().unwrap_or_default();
         let mut smart_start = None;
         let key = match action_id {
             "player_next" => {
