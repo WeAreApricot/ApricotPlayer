@@ -1941,7 +1941,11 @@ impl PcmSource for SpotifyPlayback {
     fn resume_item(&self) -> Option<MediaItem> {
         let mut started = self.shared.item.lock().ok()?.clone()?;
         let Some(Reached { uri, .. }) = self.shared.reached.lock().ok()?.clone() else {
-            // Nothing was loaded since the start: the same start again.
+            // Nothing was loaded since the start: the same start again. The
+            // device that took it already has the queue.
+            if self.shared.active.load(Ordering::SeqCst) {
+                started.metadata.remove(RESUME_QUEUE);
+            }
             return Some(started);
         };
         started.metadata.remove(RESUME_REPEAT);

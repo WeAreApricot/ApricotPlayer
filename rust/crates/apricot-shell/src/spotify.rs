@@ -1352,7 +1352,10 @@ impl Shell {
                 requested: false,
                 chosen,
             } => {
-                if self.spotify_continue_item(ui, &track, chosen) {
+                // After a failure the song is attached as a new item.
+                let failed = self.application.player_session().phase()
+                    == apricot_app::player_session::PlaybackPhase::Failed;
+                if !failed && self.spotify_continue_item(ui, &track, chosen) {
                     return;
                 }
                 let mut item = track.media_item();

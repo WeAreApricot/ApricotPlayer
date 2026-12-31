@@ -1305,7 +1305,7 @@ impl LibMpvEngine {
                 resume.loading = None;
             }
             let by_itself = pcm.source.as_ref().is_some_and(|s| s.connection_lost());
-            if playing && by_itself && pcm.resume.is_none() {
+            if playing && by_itself && pcm.resume.is_none() && !pcm.unanswered {
                 pcm.resume = Some(PcmResume::new(false));
             }
         }
@@ -1341,8 +1341,9 @@ impl LibMpvEngine {
         };
         if resume.expired() {
             pcm.resume = None;
-            return Ok(resume
-                .by_user
+            // A song that was heard is paused at its position; one that never
+            // started would seem to start for ever.
+            return Ok((resume.by_user || !pcm.loaded)
                 .then(|| PlaybackEvent::Failed("spotify_disconnected".to_owned())));
         }
         // A song that went on on another device returns only with Play.
@@ -4545,6 +4546,10 @@ mod tests {
                 collect_events(&mut engine, wait).as_slice(),
                 [PlaybackEvent::Failed(_)]
             ));
+            // It stays silent when that connection ends too.
+            other.lost.store(true, Ordering::SeqCst);
+            collect_events(&mut engine, wait);
+            assert!(engine.pcm.as_ref().unwrap().resume.is_none());
             other.silent.store(false, Ordering::SeqCst);
             engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
             let events = collect_events(&mut engine, wait);

@@ -1674,7 +1674,10 @@ unsafe fn handle_notice(window: HWND, notice: PlaybackNotice) {
             requested: false,
             chosen,
         } => {
-            if continue_spotify_item(window, &track, chosen) {
+            // After a failure the song is attached as a new item.
+            let failed = state.application.player_session().phase()
+                == apricot_app::player_session::PlaybackPhase::Failed;
+            if !failed && continue_spotify_item(window, &track, chosen) {
                 return;
             }
             let Some(state) = state_mut(window) else {
