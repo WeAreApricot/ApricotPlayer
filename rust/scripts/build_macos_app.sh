@@ -93,6 +93,10 @@ if [ "$STABLE" = true ] && { [ "$SIGNED" != true ] || [ "$NOTARIZED" != true ]; 
     exit 1
 fi
 
+# Only this script needs them, not cargo, the tests and the packaged programs.
+export -n MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD MACOS_NOTARY_KEY \
+    MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER
+
 if [ "$SKIP_CHECKS" != true ]; then
     cargo test --workspace --locked --quiet
     cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
@@ -244,9 +248,17 @@ PY
 # Archive-provided Finder metadata is not permitted by codesign.
 xattr -cr "$APP"
 SIGN_DIR=$(mktemp -d /private/tmp/apricot-sign.XXXXXX)
-trap 'rm -rf "$STAGING" "$SIGN_DIR"' EXIT
 SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:-}"
 SIGN_KEYCHAIN=""
+SEARCH_LIST=""
+clean_up() {
+    # shellcheck disable=SC2086 # One keychain path per word.
+    [ -z "$SEARCH_LIST" ] || security list-keychains -d user -s $SEARCH_LIST || true
+    [ -z "$SIGN_KEYCHAIN" ] || security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
+    rm -rf "$STAGING" "$SIGN_DIR"
+}
+trap clean_up EXIT
+trap 'exit 1' HUP INT TERM
 if [ -n "${MACOS_SIGNING_P12:-}" ] && [ -n "${MACOS_SIGNING_PASSWORD:-}" ]; then
     # The keychain stays outside the staging folder, which becomes the DMG.
     SIGN_KEYCHAIN="$SIGN_DIR/signing.keychain-db"
@@ -254,7 +266,6 @@ if [ -n "${MACOS_SIGNING_P12:-}" ] && [ -n "${MACOS_SIGNING_PASSWORD:-}" ]; then
     # codesign finds the identity only in a keychain on the search list; the
     # previous list comes back when the script ends.
     SEARCH_LIST=$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
-    trap 'security list-keychains -d user -s $SEARCH_LIST; security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null; rm -rf "$STAGING" "$SIGN_DIR"' EXIT
     security create-keychain -p "$KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN"
     # shellcheck disable=SC2086 # One keychain path per word.
     security list-keychains -d user -s "$SIGN_KEYCHAIN" $SEARCH_LIST
@@ -278,18 +289,26 @@ find "$APP/Contents" -type f ! -path "$MACOS/$EXECUTABLE" | while read -r file; 
         cffaedfe|cafebabe|cafebabf) printf '%s\0' "$file" ;;
     esac
 done > "$SIGN_DIR/code"
+# Apple's timestamp and ticket servers sometimes do not answer the first time.
+retry() {
+    for wait in 2 5 10; do
+        if "$@"; then return 0; fi
+        sleep "$wait"
+    done
+    "$@"
+}
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "Signing with Developer ID"
     export SIGN_IDENTITY SIGN_KEYCHAIN
     export HELPER_ENTITLEMENTS="$RUST_ROOT/packaging/macos/Helper.entitlements"
     xargs -0 -P 8 -n 1 "$RUST_ROOT/scripts/sign_macos_code.sh" < "$SIGN_DIR/code"
-    codesign --force --options runtime --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
+    retry codesign --force --options runtime --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
         --entitlements "$RUST_ROOT/packaging/macos/ApricotPlayer.entitlements" \
         --sign "$SIGN_IDENTITY" "$APP"
 else
     # Homebrew's libraries lose their signature when their paths change.
     find "$MACOS" -type f \( -name "*.dylib" -o -perm -u+x \) ! -path "$MACOS/$EXECUTABLE" \
-        -exec codesign --force --sign - {} + 2>/dev/null
+        -exec codesign --force --sign - {} +
     codesign --force --sign - "$APP"
 fi
 codesign --verify --deep --strict "$APP"
@@ -301,6 +320,8 @@ codesign -d -r- "$APP" 2>&1 | grep designated
 "$MACOS/$EXECUTABLE" --qualification-playback
 "$MACOS/ffmpeg/ffmpeg" -hide_banner -version >/dev/null
 "$MACOS/node/node" -e 'process.exit(0)'
+# The check above may use a newer yt-dlp from the user's profile.
+"$APP/Contents/Resources/yt-dlp_macos/yt-dlp_macos" --version >/dev/null
 
 # Apple checks the file and the ticket is attached to it, so the first launch
 # is not blocked, also without a connection.
@@ -322,7 +343,7 @@ notarize() { # file to send, file that gets the ticket
         echo "Apple did not notarize $(basename "$sent")" >&2
         exit 1
     fi
-    xcrun stapler staple "$ticket"
+    retry xcrun stapler staple "$ticket"
 }
 if [ -n "$SIGN_IDENTITY" ] && [ "$NOTARIZED" = true ]; then
     ditto -c -k --keepParent "$APP" "$SIGN_DIR/$ASSET.zip"
@@ -340,7 +361,7 @@ hdiutil create -quiet -volname "$PRODUCT" -srcfolder "$STAGING" -ov -format UDZO
     "$OUTPUT/$DMG_ASSET.dmg"
 rm "$STAGING/Applications"
 if [ -n "$SIGN_IDENTITY" ]; then
-    codesign --force --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
+    retry codesign --force --timestamp ${SIGN_KEYCHAIN:+--keychain "$SIGN_KEYCHAIN"} \
         --sign "$SIGN_IDENTITY" "$OUTPUT/$DMG_ASSET.dmg"
     if [ "$NOTARIZED" = true ]; then
         notarize "$OUTPUT/$DMG_ASSET.dmg" "$OUTPUT/$DMG_ASSET.dmg"

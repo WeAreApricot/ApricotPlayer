@@ -48,7 +48,7 @@ The current Mac package requires an **Apple silicon Mac running macOS 26 or late
 2. Open the disk image and copy **ApricotPlayer** to **Applications**.
 3. Open ApricotPlayer from Applications, then eject the disk image.
 
-The Mac app is signed with Developer ID and notarized by Apple since version 2.3.0. After updating from an older version, macOS may ask once whether ApricotPlayer may use its saved passwords. Enter your Mac password and choose **Always Allow**.
+The Mac app is signed with Developer ID and notarized by Apple since version 2.3.0. After updating from an older version, macOS may ask once for each saved sign-in whether ApricotPlayer may use it. Enter your Mac password and choose **Always Allow** each time.
 
 A release may also contain **ApricotPlayer-macos-arm64.zip**. This is used by the in-app updater; the DMG is the normal download for a first installation.
 
