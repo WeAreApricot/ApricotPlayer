@@ -16,6 +16,10 @@ on:
         type: choice
         options: [stable, beta]
         default: stable
+      notarize_later:
+        description: "Only sign; notarize_macos_with_xcode.sh finishes the package"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -79,6 +83,7 @@ jobs:
           CHECKS_PASSED: ${{ steps.checks.outputs.passed }}
           RELEASE_IDENTITY: ${{ inputs.release_identity }}
           RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          NOTARIZE_LATER: ${{ inputs.notarize_later }}
           # Developer ID signature and notarization; see build_macos_app.sh.
           MACOS_SIGNING_P12: ${{ inputs.release_identity && secrets.MACOS_DEVELOPER_ID_P12 || '' }}
           MACOS_SIGNING_PASSWORD: ${{ inputs.release_identity && secrets.MACOS_DEVELOPER_ID_PASSWORD || '' }}
@@ -96,6 +101,7 @@ jobs:
           if [ "$RELEASE_IDENTITY" = true ]; then
             set -- "$@" --stable --channel "$RELEASE_CHANNEL"
           fi
+          if [ "$NOTARIZE_LATER" = true ]; then set -- "$@" --notarize-later; fi
           ./scripts/build_macos_app.sh "$@"
 
       - name: Verify the archived application
@@ -110,6 +116,8 @@ jobs:
           codesign --verify --deep --strict "$APP"
           if [ "${{ inputs.release_identity }}" = true ]; then
             codesign -dv "$APP" 2>&1 | grep -q "TeamIdentifier=GJ35PYM3SX"
+          fi
+          if [ "${{ inputs.release_identity && !inputs.notarize_later }}" = true ]; then
             xcrun stapler validate "$APP"
             xcrun stapler validate "$OUTPUT/"*.dmg
             spctl --assess --type execute --verbose=2 "$APP"

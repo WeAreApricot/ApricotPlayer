@@ -14,9 +14,10 @@ $LibMpv = Join-Path $LocalRoot "libmpv\libmpv-2.dll"
 $Ffmpeg = Join-Path $Vendor "ffmpeg\ffmpeg.exe"
 $Node = Join-Path $Vendor "node\node.exe"
 
-# A dated FFmpeg release: the upstream latest tag can disappear while builds rotate.
-$FfmpegUrl = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-13-58/ffmpeg-N-130073-g2a475454f8-win64-gpl.zip"
-$FfmpegHash = "6fb2f10776fca7cf66e2cd7f6a42b6a437a0f5034448cfcc249b41094b8d50fc"
+# The last FFmpeg build of a month: upstream deletes the daily ones after two
+# weeks and keeps these for two years.
+$FfmpegUrl = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-N-129410-g7deb6639f9-win64-gpl.zip"
+$FfmpegHash = "18fbb8bf7aea6afd9defd850778e71f5944131b7cab49f5e32931fe8826a3822"
 $NodeVersion = "24.18.0"
 $NodeHash = "9a4eb5f1c29c6a2e93852ead46b999e284a6a5ca8bab4d4e241d587d025a52de"
 
