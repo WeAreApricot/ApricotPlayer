@@ -6,6 +6,7 @@
 # Needs Homebrew's mpv, ffmpeg and dylibbundler; yt-dlp and Node.js are
 # downloaded once into rust/.cargo-local/macos and checked by SHA-256.
 # Usage: rust/scripts/build_macos_app.sh [--skip-checks] [--stable] [--channel beta]
+#        [--notarize-later]
 # --stable builds "ApricotPlayer.app", the identity of the published releases
 # (as build_stable_release.ps1 on Windows); --channel beta lets it install
 # updates from GitHub prereleases.
@@ -16,6 +17,8 @@
 #   MACOS_NOTARY_KEY (text of the .p8 file), MACOS_NOTARY_KEY_ID and
 #   MACOS_NOTARY_ISSUER, or MACOS_NOTARY_PROFILE, saved by notarytool.
 # Any other package is signed ad hoc when these are missing.
+# --notarize-later needs only the certificate; notarize_macos_with_xcode.sh then
+# has to finish the package before it may be published.
 set -eu
 # Only this script needs them, not cargo, the tests and the packaged programs.
 export -n MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD MACOS_NOTARY_KEY \
@@ -23,11 +26,13 @@ export -n MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD MACOS_NOTARY_KEY \
 
 SKIP_CHECKS=false
 STABLE=false
+NOTARIZE_LATER=false
 CHANNEL=local-only
 while [ $# -gt 0 ]; do
     case "$1" in
         --skip-checks) SKIP_CHECKS=true ;;
         --stable) STABLE=true ;;
+        --notarize-later) NOTARIZE_LATER=true ;;
         --channel) shift; CHANNEL="$1" ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
@@ -91,7 +96,8 @@ NOTARIZED=false
 [ -z "${MACOS_NOTARY_PROFILE:-}" ] || NOTARIZED=true
 [ -z "${MACOS_NOTARY_KEY:-}" ] || [ -z "${MACOS_NOTARY_KEY_ID:-}" ] ||
     [ -z "${MACOS_NOTARY_ISSUER:-}" ] || NOTARIZED=true
-if [ "$STABLE" = true ] && { [ "$SIGNED" != true ] || [ "$NOTARIZED" != true ]; }; then
+if [ "$STABLE" = true ] && { [ "$SIGNED" != true ] ||
+    { [ "$NOTARIZED" != true ] && [ "$NOTARIZE_LATER" != true ]; }; }; then
     echo "A release needs the Developer ID certificate and the notarization key" >&2
     exit 1
 fi
@@ -140,6 +146,9 @@ mkdir -p "$MACOS/components" "$MACOS/mpv" "$MACOS/ffmpeg" "$MACOS/node" \
 # yt-dlp carries data files, so it lives in Resources (see the comment
 # below); the application looks for it there.
 ditto -x -k "$CACHE/yt-dlp_macos-$YTDLP_VERSION.zip" "$APP/Contents/Resources/yt-dlp_macos"
+# A second copy of the Python that yt-dlp loads from _internal/Python. The ZIP
+# lost the links of the framework, so Apple rejects its signature.
+rm -rf "$APP/Contents/Resources/yt-dlp_macos/_internal/Python.framework"
 tar -xzf "$CACHE/$NODE_ARCHIVE" -C "$STAGING" "node-$NODE_VERSION-darwin-arm64/bin/node"
 mv "$STAGING/node-$NODE_VERSION-darwin-arm64/bin/node" "$MACOS/node/node"
 rm -rf "$STAGING/node-$NODE_VERSION-darwin-arm64"
