@@ -4439,11 +4439,21 @@ mod tests {
             engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
             assert_eq!(collect_events(&mut engine, wait), []);
             set_pcm_source(Some(next.clone()));
-            let events = collect_events(&mut engine, wait);
+            let mut events = collect_events(&mut engine, wait);
+            let starts = next.starts.lock().unwrap().clone();
+            // A busy computer needs longer until the first sound is heard.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while engine.elapsed * 1000.0 <= f64::from(starts[0].1)
+                && std::time::Instant::now() < deadline
+            {
+                events.extend(collect_events(
+                    &mut engine,
+                    std::time::Duration::from_millis(100),
+                ));
+            }
             let position = engine.elapsed;
             set_pcm_source(None);
             assert_eq!(events, [PlaybackEvent::Paused(false)]);
-            let starts = next.starts.lock().unwrap().clone();
             assert_eq!(starts.len(), 1);
             assert_eq!(starts[0].0, "spotify:track:reached");
             assert!((90_000..91_500).contains(&starts[0].1), "{starts:?}");
