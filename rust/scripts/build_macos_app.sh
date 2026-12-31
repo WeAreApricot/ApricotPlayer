@@ -17,6 +17,9 @@
 #   MACOS_NOTARY_ISSUER, or MACOS_NOTARY_PROFILE, saved by notarytool.
 # Any other package is signed ad hoc when these are missing.
 set -eu
+# Only this script needs them, not cargo, the tests and the packaged programs.
+export -n MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD MACOS_NOTARY_KEY \
+    MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER
 
 SKIP_CHECKS=false
 STABLE=false
@@ -92,10 +95,6 @@ if [ "$STABLE" = true ] && { [ "$SIGNED" != true ] || [ "$NOTARIZED" != true ]; 
     echo "A release needs the Developer ID certificate and the notarization key" >&2
     exit 1
 fi
-
-# Only this script needs them, not cargo, the tests and the packaged programs.
-export -n MACOS_SIGNING_P12 MACOS_SIGNING_PASSWORD MACOS_NOTARY_KEY \
-    MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER
 
 if [ "$SKIP_CHECKS" != true ]; then
     cargo test --workspace --locked --quiet
@@ -252,8 +251,8 @@ SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:-}"
 SIGN_KEYCHAIN=""
 SEARCH_LIST=""
 clean_up() {
-    # shellcheck disable=SC2086 # One keychain path per word.
-    [ -z "$SEARCH_LIST" ] || security list-keychains -d user -s $SEARCH_LIST || true
+    rm -f "$SIGN_DIR/notary.p8" "$SIGN_DIR/signing.p12"
+    [ -z "$SEARCH_LIST" ] || eval "security list-keychains -d user -s $SEARCH_LIST" || true
     [ -z "$SIGN_KEYCHAIN" ] || security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
     rm -rf "$STAGING" "$SIGN_DIR"
 }
@@ -264,11 +263,11 @@ if [ -n "${MACOS_SIGNING_P12:-}" ] && [ -n "${MACOS_SIGNING_PASSWORD:-}" ]; then
     SIGN_KEYCHAIN="$SIGN_DIR/signing.keychain-db"
     KEYCHAIN_PASSWORD=$(openssl rand -hex 16)
     # codesign finds the identity only in a keychain on the search list; the
-    # previous list comes back when the script ends.
-    SEARCH_LIST=$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
+    # previous list, with its quoted paths, comes back when the script ends.
+    SEARCH_LIST=$(security list-keychains -d user)
+    SEARCH_LIST=$(printf '%s' "$SEARCH_LIST" | tr '\n' ' ')
     security create-keychain -p "$KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN"
-    # shellcheck disable=SC2086 # One keychain path per word.
-    security list-keychains -d user -s "$SIGN_KEYCHAIN" $SEARCH_LIST
+    eval "security list-keychains -d user -s \"\$SIGN_KEYCHAIN\" $SEARCH_LIST"
     security set-keychain-settings "$SIGN_KEYCHAIN"
     security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$SIGN_KEYCHAIN"
     printf '%s' "$MACOS_SIGNING_P12" | base64 -D > "$SIGN_DIR/signing.p12"
@@ -334,8 +333,11 @@ notarize() { # file to send, file that gets the ticket
             --issuer "$MACOS_NOTARY_ISSUER"
     fi
     sent=$1; ticket=$2; shift 2
+    # In the background, because the shell handles a cancelled build only
+    # during its own wait.
     xcrun notarytool submit "$sent" "$@" --wait --timeout 30m --output-format json \
-        > "$SIGN_DIR/notary.json" || true
+        > "$SIGN_DIR/notary.json" &
+    wait $! || true
     cat "$SIGN_DIR/notary.json"
     if ! grep -q '"status" *: *"Accepted"' "$SIGN_DIR/notary.json"; then
         id=$(sed -n 's/.*"id" *: *"\([^"]*\)".*/\1/p' "$SIGN_DIR/notary.json" | head -1)
