@@ -4270,7 +4270,7 @@ mod tests {
         );
     }
 
-    /// A Spotify song whose connection ends (2.3.1).
+    /// A Spotify song whose connection ends (2.3.0).
     mod lost_connection {
         use std::{
             collections::BTreeMap,

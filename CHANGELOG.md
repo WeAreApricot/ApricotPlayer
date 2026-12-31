@@ -1,4 +1,4 @@
-# v2.3.1 - iPhone remote, Listening, sorting and a notarized Mac app
+# v2.3.0 - iPhone remote, Listening, sorting and a notarized Mac app
 
 ## Added
 

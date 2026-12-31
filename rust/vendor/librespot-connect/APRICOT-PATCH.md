@@ -101,7 +101,7 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   that load, also when the account's autoplay is on. Songs of Apricot's own
   lists (smart playlists, playlists) use it, because Apricot starts the next
   one. The next load or a transfer returns to the account's setting.
-- 2.3.1: the Spirc loop also waits for `Session::closed` (patched
+- 2.3.0: the Spirc loop also waits for `Session::closed` (patched
   `librespot-core`, `src/session.rs`). Upstream checks `is_invalid` only after
   the next command or event, so an idle device noticed a lost connection
   minutes later, usually when the user pressed Play. The last Connect requests
