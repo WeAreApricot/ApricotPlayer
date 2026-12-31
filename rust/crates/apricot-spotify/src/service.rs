@@ -1518,8 +1518,12 @@ impl SpotifyService {
                         commit_session(&session_attempt, &store, &fresh, session)?;
                         Ok(fresh)
                     });
+                    // A network that is only coming back also breaks the
+                    // connection in the middle of the login.
                     let wait = match &connected {
-                        Err(SpotifyError::Network(_)) => waits.next(),
+                        Err(SpotifyError::Network(_) | SpotifyError::LoginFailed(_)) => {
+                            waits.next()
+                        }
                         _ => None,
                     };
                     let Some(wait) = wait else {
@@ -1689,6 +1693,9 @@ fn replace_session(
 
 fn close_session(active: ActiveSession) -> Receiver<()> {
     let (finished, done) = mpsc::channel();
+    if !active.session.is_invalid() {
+        active.shared.release();
+    }
     active.shared.close_all();
     active.playback.set_spirc(None);
     let session = active.session.clone();
@@ -1840,6 +1847,7 @@ async fn open_session(
         move || Box::new(SpotifyPlayback::sink(sink_shared, sink_slot)) as Box<dyn Sink>,
     );
     shared.bind_player(&player);
+    shared.bind_session(session.clone());
     // Registered before any command, so the sink sees every fence event.
     if let Ok(mut slot) = sink_events.lock() {
         *slot = Some(player.get_player_event_channel());

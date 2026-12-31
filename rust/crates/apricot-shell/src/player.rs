@@ -282,6 +282,9 @@ impl Shell {
         session_shuffle: Option<bool>,
         start_position_seconds: Option<f64>,
     ) {
+        if self.spotify_defer_start(ui, &item, session_shuffle, start_position_seconds) {
+            return;
+        }
         if self.player.playback.is_none() {
             match PlaybackRuntime::spawn() {
                 Ok(runtime) => self.player.playback = Some(runtime),
@@ -1345,6 +1348,7 @@ impl Shell {
             let _ = runtime.close(generation);
         }
         self.persist_current_playback_position(ui);
+        self.spotify_forget_pending_start();
         self.application.close_player_session();
         self.integrations.phone.show(&self.application);
         self.player.pending_queued_start = None;

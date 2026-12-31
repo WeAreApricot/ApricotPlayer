@@ -47,7 +47,7 @@
 
 ## Fixed
 
-- When the connection to Spotify is lost, for example after the computer was idle for a while, ApricotPlayer connects again by itself and the player keeps the song, its position and its playlist. A song that was playing goes on once the connection is back, if that takes less than a minute. After a pause, press Play to go on. Before, the player said "the PCM source is gone" and you had to open the playlist again.
+- When the connection to Spotify is lost, for example after the computer was idle for a while, ApricotPlayer connects again by itself and the player keeps the song, its position and its playlist. A song that was playing goes on once the connection is back, if that takes less than a minute. After a pause, press Play to go on. A song from the Spotify queue goes on without its playlist. Before, the player said "the PCM source is gone" and you had to open the playlist again.
 - Play, Next and Previous also work after a long pause in which Spotify stopped using this computer as its player.
 - On the Mac, commands of the Actions button and the context menu work in the windows of IPTV, Radio, bookmarks, comments and the playback queue.
 - With crossfade on, a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist plays to its end and crossfades into the next one.

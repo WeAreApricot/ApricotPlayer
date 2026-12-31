@@ -89,8 +89,13 @@ pub trait PcmSource: Send + Sync {
     fn holds_song(&self) -> bool {
         true
     }
-    /// The song that played last, as an item that starts it again, also in
-    /// the source of a new connection.
+    /// The connection ended by itself: nobody logged out, changed the account
+    /// or gave playback to another device.
+    fn connection_lost(&self) -> bool {
+        false
+    }
+    /// The song that played last, as an item that starts it again. The source
+    /// of the next connection of the same account knows it too.
     fn resume_item(&self) -> Option<MediaItem> {
         None
     }

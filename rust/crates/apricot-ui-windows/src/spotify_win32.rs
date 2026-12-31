@@ -71,6 +71,9 @@ pub(super) struct SpotifyState {
     /// A resumed Spotify item waiting for the connection made at start,
     /// and whether it continues its list (beta 7).
     pending_resume: Option<(apricot_core::MediaItem, bool)>,
+    /// A song chosen while the connection was lost, with its shuffle and
+    /// position; it starts when the account is connected again.
+    pending_start: Option<(apricot_core::MediaItem, Option<bool>, Option<f64>, bool)>,
     /// A connection was asked and its answer has not come yet.
     connecting: bool,
     /// The link whose metadata is being read; only the latest one plays.
@@ -119,6 +122,7 @@ fn next_account(state: &mut WindowState) {
     state.spotify.epochs.next_account();
     state.spotify.resolve = None;
     state.spotify.pending_play = None;
+    state.spotify.pending_start = None;
     state.spotify.queue_load = None;
     state.spotify.transfer = None;
     state.spotify.smart_request = None;
@@ -548,12 +552,12 @@ pub(super) unsafe fn log_out_selected(window: HWND) {
         return;
     };
     let name = display_name(&service.accounts(), &key);
-    if let Some(state) = state_mut(window) {
-        next_account(state);
-        state.spotify.connect = None;
-    }
+    let reconnecting = end_attempt(window, &key);
     match service.logout(&key) {
         Ok(_) => {
+            if reconnecting {
+                reconnect(window, false);
+            }
             let text = state(window)
                 .map(|state| named(&catalog(state), "spotify_logged_out_done", &name))
                 .unwrap_or_default();
@@ -562,6 +566,18 @@ pub(super) unsafe fn log_out_selected(window: HWND) {
         }
         Err(error) => report_error(window, &error),
     }
+}
+
+/// Logging out or removing `key` ends a connection attempt, also one of
+/// another account: `true` when that one has to start again.
+unsafe fn end_attempt(window: HWND, key: &str) -> bool {
+    let accounts = accounts(window);
+    let other = apricot_app::spotify::active_account(&accounts).is_some_and(|a| a.key != key);
+    state_mut(window).is_some_and(|state| {
+        next_account(state);
+        state.spotify.connect = None;
+        std::mem::take(&mut state.spotify.connecting) && other
+    })
 }
 
 /// Context menu Remove account and Delete on an account row.
@@ -597,12 +613,12 @@ pub(super) unsafe fn remove_selected(window: HWND) {
     if answer != IDYES {
         return;
     }
-    if let Some(state) = state_mut(window) {
-        next_account(state);
-        state.spotify.connect = None;
-    }
+    let reconnecting = end_attempt(window, &key);
     match service.remove(&key) {
         Ok(remaining) => {
+            if reconnecting {
+                reconnect(window, false);
+            }
             let text = named(&catalog, "spotify_account_removed", &name);
             if remaining.accounts.is_empty() {
                 show_hub(window);
@@ -896,8 +912,12 @@ unsafe fn handle_event(window: HWND, event: SpotifyEvent) {
                 announce(window, &text);
             }
             let resume = state.spotify.pending_resume.take();
+            let start = state.spotify.pending_start.take();
             if let (Ok(_), Some(uri)) = (&result, pending) {
                 resolve(window, &uri);
+            }
+            if let (Ok(_), Some((item, shuffle, position, background))) = (&result, start) {
+                super::start_player_at(window, item, shuffle, position, background);
             }
             if let (Ok(_), Some((item, sequence))) = (&result, resume) {
                 if sequence {
@@ -922,9 +942,7 @@ unsafe fn handle_event(window: HWND, event: SpotifyEvent) {
             // connects again on its own; one lost again within a minute
             // waits a little first.
             let due = reconnect_due(&mut state.spotify.reconnected_at);
-            connect_active(window, |service, stamp, key| {
-                service.reconnect(stamp, key, !due);
-            });
+            reconnect(window, !due);
         }
         SpotifyEvent::Resolved { stamp, result } => {
             if !state.spotify.is_current_account(stamp) || state.spotify.resolve != Some(stamp) {
@@ -1374,28 +1392,82 @@ pub(super) unsafe fn connect_for_play(window: HWND) {
             .current_item()
             .is_some_and(|item| item.source == apricot_core::MediaSource::Spotify)
     });
-    if !spotify {
-        return;
+    if spotify {
+        await_connection(window);
     }
+}
+
+/// Without a connection the active account connects now; `false` when it is
+/// connected or there is no account to connect.
+unsafe fn await_connection(window: HWND) -> bool {
     let Some(service) = service(window) else {
-        return;
+        return false;
     };
     if service.connected_account().is_some() {
-        return;
+        return false;
     }
     if state(window).is_some_and(|state| state.spotify.connecting) {
         service.connect_now();
     } else {
-        connect_active(window, |service, stamp, key| {
-            service.reconnect(stamp, key, false);
-        });
+        reconnect(window, false);
     }
-    if let Some(state) = state_mut(window)
-        && state.spotify.connecting
+    let Some(state) = state_mut(window).filter(|state| state.spotify.connecting) else {
+        return false;
+    };
+    let text = catalog(state).text("spotify_connecting").to_owned();
+    set_status(state, &text, true);
+    true
+}
+
+/// A Spotify song chosen while the connection is lost starts as soon as it
+/// is back; `true` when it waits.
+pub(super) unsafe fn defer_start(
+    window: HWND,
+    item: &apricot_core::MediaItem,
+    session_shuffle: Option<bool>,
+    start_position_seconds: Option<f64>,
+    background: bool,
+) -> bool {
+    if let Some(state) = state_mut(window) {
+        forget_pending_start(state);
+    }
+    if item.source != apricot_core::MediaSource::Spotify || !await_connection(window) {
+        return false;
+    }
+    let Some(state) = state_mut(window) else {
+        return false;
+    };
+    // The song it replaces must not go on by itself before that.
+    let session = state.application.player_session();
+    if session
+        .current_item()
+        .is_some_and(|item| item.source == apricot_core::MediaSource::Spotify)
+        && let Some(runtime) = state.playback.as_ref()
     {
-        let text = catalog(state).text("spotify_connecting").to_owned();
-        set_status(state, &text, true);
+        let _ = runtime.execute(
+            session.generation(),
+            apricot_playback::PlaybackCommand::SetPaused(true),
+        );
     }
+    state.spotify.pending_start = Some((
+        item.clone(),
+        session_shuffle,
+        start_position_seconds,
+        background,
+    ));
+    true
+}
+
+/// The player closed: nothing chosen in it starts later.
+pub(super) fn forget_pending_start(state: &mut WindowState) {
+    state.spotify.pending_start = None;
+}
+
+/// Connects the active account again after its connection was lost.
+unsafe fn reconnect(window: HWND, soon: bool) {
+    connect_active(window, |service, stamp, key| {
+        service.reconnect(stamp, key, soon);
+    });
 }
 
 /// Connects the active account in the way `connect` names.
@@ -1982,7 +2054,7 @@ pub(super) unsafe fn transport(window: HWND, action_id: &str) -> bool {
     };
     let player = playback.player_state().unwrap_or_default();
     // A song that plays alone in an Apricot list, such as a smart playlist.
-    let queued = apricot_spotify::queue::has_queued(&player);
+    let queued = playback.has_queued();
     if state_mut(window).is_some_and(|state| {
         state
             .application

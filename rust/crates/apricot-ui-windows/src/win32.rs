@@ -5399,6 +5399,15 @@ unsafe fn start_player_at(
     start_position_seconds: Option<f64>,
     background: bool,
 ) {
+    if spotify::defer_start(
+        window,
+        &item,
+        session_shuffle,
+        start_position_seconds,
+        background,
+    ) {
+        return;
+    }
     let Some(state) = state_mut(window) else {
         return;
     };
@@ -16384,10 +16393,14 @@ unsafe fn toggle_player_pause(window: HWND) {
     if !state.application.player_session().is_open() {
         return;
     }
-    if state.application.player_session().play_action() != PlayAction::Pause {
+    let action = state.application.player_session().play_action();
+    if action != PlayAction::Pause {
         spotify::connect_for_play(window);
     }
-    match state.application.player_session().play_action() {
+    let Some(state) = self::state(window) else {
+        return;
+    };
+    match action {
         PlayAction::Pause => {
             let _ = execute_player_command(window, PlaybackCommand::SetPaused(true));
         }
@@ -20226,6 +20239,7 @@ unsafe fn close_player_runtime(window: HWND, state: &mut WindowState) {
         let _ = runtime.close(generation);
     }
     persist_current_playback_position(state);
+    spotify::forget_pending_start(state);
     state.application.close_player_session();
     state.phone_remote.show(&state.application);
     state.pending_queued_start = None;

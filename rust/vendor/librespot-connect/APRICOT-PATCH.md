@@ -104,6 +104,7 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
 - 2.3.1: the Spirc loop also waits for `Session::closed` (patched
   `librespot-core`, `src/session.rs`). Upstream checks `is_invalid` only after
   the next command or event, so an idle device noticed a lost connection
-  minutes later, usually when the user pressed Play. The player hears of the
-  disconnection before the last Connect requests, which are limited to 5 s
-  each. The core logs why a connection closed.
+  minutes later, usually when the user pressed Play. The last Connect requests
+  are limited to 5 s each. The player hears of an inactive device before the
+  request about it, also when that request fails. The core logs why a
+  connection closed.

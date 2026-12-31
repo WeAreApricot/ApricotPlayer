@@ -1609,10 +1609,7 @@ impl SpircTask {
 
         if !self.shutdown && self.connect_state.is_active() {
             warn!("unexpected shutdown");
-            // The player learns it first; without a network the requests
-            // below would hold up the next connection.
-            self.player
-                .emit_session_disconnected_event(self.session.connection_id(), self.session.username());
+            // Without a network the requests would hold up the next connection.
             match tokio::time::timeout(CLOSED_REQUEST_LIMIT, self.handle_disconnect()).await {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => error!("error during disconnecting: {why}"),
@@ -2136,8 +2133,9 @@ impl SpircTask {
                 && cluster.active_device_id != self.session.device_id();
             if became_inactive {
                 info!("device became inactive");
-                self.handle_disconnect().await?;
+                let told = self.handle_disconnect().await;
                 self.handle_stop();
+                told?;
             } else if self.connect_state.is_active() {
                 // fixme: workaround fix, because of missing information why it behaves like it does
                 //  background: when another device sends a connect-state update, some player's position de-syncs
@@ -2146,6 +2144,10 @@ impl SpircTask {
             }
         } else if self.connect_state.is_active() {
             self.cancel_publication();
+            self.player.emit_session_disconnected_event(
+                self.session.connection_id(),
+                self.session.username(),
+            );
             self.connect_state.became_inactive(&self.session).await?;
         }
 
@@ -2433,12 +2435,14 @@ impl SpircTask {
         // An old active-state request must not reactivate this device after
         // handing playback off or disconnecting.
         self.cancel_publication();
-        self.connect_state.became_inactive(&self.session).await?;
-        self.state_tx
-            .send_replace(self.connect_state.player().clone());
-
+        // ApricotPlayer patch: the device is inactive whether or not the
+        // request below succeeds, so the player hears of it first.
         self.player
             .emit_session_disconnected_event(self.session.connection_id(), self.session.username());
+        let told = self.connect_state.became_inactive(&self.session).await;
+        self.state_tx
+            .send_replace(self.connect_state.player().clone());
+        told?;
 
         Ok(())
     }
