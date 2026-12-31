@@ -115,6 +115,8 @@ struct SessionInternal {
     cache: Option<Arc<Cache>>,
 
     handle: tokio::runtime::Handle,
+    // ApricotPlayer patch: wakes everyone waiting in `Session::closed`.
+    closed: tokio::sync::Notify,
 }
 
 /// A shared reference to a Spotify session.
@@ -288,6 +290,24 @@ mod audio_key_regressions {
     }
 }
 
+#[cfg(test)]
+mod closed_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_closed_session_wakes_who_waits_for_it() {
+        let session = Session::new(SessionConfig::default(), None);
+        let waiting = session.clone();
+        let waiter = tokio::spawn(async move { waiting.closed().await });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        session.shutdown();
+        let limit = Duration::from_secs(5);
+        tokio::time::timeout(limit, waiter).await.unwrap().unwrap();
+        tokio::time::timeout(limit, session.closed()).await.unwrap();
+    }
+}
+
 impl Session {
     pub fn new(config: SessionConfig, cache: Option<Cache>) -> Self {
         let http_client = HttpClient::new(config.proxy.as_ref());
@@ -316,6 +336,7 @@ impl Session {
             token_provider: OnceLock::new(),
             login5: OnceLock::new(),
             handle: tokio::runtime::Handle::current(),
+            closed: tokio::sync::Notify::new(),
         }))
     }
 
@@ -799,6 +820,18 @@ impl Session {
         self.0.data.write().expect(SESSION_DATA_POISON_MSG).invalid = true;
         self.mercury().shutdown();
         self.channel().shutdown();
+        self.0.closed.notify_waiters();
+    }
+
+    /// ApricotPlayer patch: returns once the session is invalid, so its loss
+    /// is noticed at once and not with the next command.
+    pub async fn closed(&self) {
+        let notified = self.0.closed.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if !self.is_invalid() {
+            notified.await;
+        }
     }
 
     pub fn is_invalid(&self) -> bool {
@@ -1056,7 +1089,7 @@ where
                     return Poll::Ready(Ok(()));
                 }
                 Poll::Ready(Some(Err(e))) => {
-                    error!("Connection to server closed.");
+                    error!("Connection to server closed: {e}");
                     session.shutdown();
                     return Poll::Ready(Err(e));
                 }
@@ -1085,6 +1118,7 @@ where
         if let Poll::Ready(()) = this.timeout.as_mut().poll(cx) {
             match this.keep_alive_state {
                 ExpectingPing | ExpectingPongAck => {
+                    warn!("Connection lost, no answer ({:?})", this.keep_alive_state);
                     if !session.is_invalid() {
                         session.shutdown();
                     }

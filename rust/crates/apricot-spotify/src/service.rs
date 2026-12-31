@@ -173,11 +173,39 @@ impl SessionLifecycle {
     }
 }
 
+/// The active session with its account key, and the playback of the last one
+/// that ended, whose song the next session of that account goes on from.
+type SessionSlot = Arc<Mutex<Option<(String, ActiveSession)>>>;
+type EndedPlayback = Arc<Mutex<Option<(String, Arc<SpotifyPlayback>)>>>;
+
 #[derive(Clone)]
 struct SessionAttempt {
     id: u64,
     lifecycle: Arc<Mutex<SessionLifecycle>>,
-    slot: Arc<Mutex<Option<(String, ActiveSession)>>>,
+    slot: SessionSlot,
+    ended: EndedPlayback,
+}
+
+/// The waits before another try to restore a lost connection, for a network
+/// that is only coming back (sleep, Wi-Fi).
+const RECONNECT_WAITS: [Duration; 6] = [
+    Duration::from_secs(2),
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(15),
+    Duration::from_secs(20),
+];
+
+/// The wait of a reconnection that follows another one within a minute.
+const RECONNECT_PAUSE: Duration = Duration::from_secs(20);
+
+impl SessionAttempt {
+    fn is_current(&self) -> bool {
+        self.lifecycle
+            .lock()
+            .is_ok_and(|state| state.generation == self.id)
+    }
 }
 
 type Notify = Arc<dyn Fn() + Send + Sync>;
@@ -198,7 +226,10 @@ pub struct SpotifyService {
     notify: Notify,
     login_cancel: Mutex<Option<Arc<AtomicBool>>>,
     /// The locally active session and its account key.
-    session: Arc<Mutex<Option<(String, ActiveSession)>>>,
+    session: SessionSlot,
+    ended_playback: EndedPlayback,
+    /// Ends the wait before the next try to connect: the user pressed Play.
+    connect_now: Arc<tokio::sync::Notify>,
     lifecycle: Arc<Mutex<SessionLifecycle>>,
     /// Title and artists by URI, for the queue view.
     titles: Arc<Mutex<std::collections::HashMap<String, (String, String)>>>,
@@ -433,6 +464,8 @@ impl SpotifyService {
                 notify,
                 login_cancel: Mutex::new(None),
                 session: Arc::default(),
+                ended_playback: Arc::default(),
+                connect_now: Arc::default(),
                 lifecycle: Arc::default(),
                 subscriptions_lock: Arc::new(tokio::sync::Mutex::new(())),
                 subscriptions_last_poll: Mutex::new(None),
@@ -654,6 +687,7 @@ impl SpotifyService {
             id,
             lifecycle: self.lifecycle.clone(),
             slot: self.session.clone(),
+            ended: self.ended_playback.clone(),
         }
     }
 
@@ -1410,12 +1444,36 @@ impl SpotifyService {
     /// decrypts or that Spotify rejects is forgotten, so the account shows
     /// as logged out and offers a new login.
     pub fn connect(&self, stamp: SpotifyStamp, key: &str) {
+        self.connect_with(stamp, key, None, &[]);
+    }
+
+    /// Restores a lost connection: like [`Self::connect`], but tries for
+    /// about a minute while Spotify cannot be reached. `soon` waits first,
+    /// for a connection that was lost again right after the last one.
+    pub fn reconnect(&self, stamp: SpotifyStamp, key: &str, soon: bool) {
+        let first = soon.then_some(RECONNECT_PAUSE);
+        self.connect_with(stamp, key, first, &RECONNECT_WAITS);
+    }
+
+    /// A reconnection that waits for its next try makes it now.
+    pub fn connect_now(&self) {
+        self.connect_now.notify_waiters();
+    }
+
+    fn connect_with(
+        &self,
+        stamp: SpotifyStamp,
+        key: &str,
+        first_wait: Option<Duration>,
+        waits: &'static [Duration],
+    ) {
         self.cancel_login();
         let session_attempt = self.begin_session_attempt();
         let accounts = self.store.load();
         let account = accounts.accounts.iter().find(|a| a.key == key).cloned();
         let key = key.to_owned();
-        replace_session(&self.session, None);
+        replace_session(&self.session, &self.ended_playback, None);
+        let connect_now = self.connect_now.clone();
         let store = self.store.clone();
         let sender = self.sender.clone();
         let notify = self.notify.clone();
@@ -1431,25 +1489,45 @@ impl SpotifyService {
                     return Err(SpotifyError::NoCredentials);
                 };
                 let device_id = store.device_id().map_err(SpotifyError::Storage)?;
-                let (fresh, session) = match open_session(
-                    device_id,
-                    credentials,
-                    notify.clone(),
-                    sender.clone(),
-                    session_attempt.clone(),
-                )
-                .await
-                {
-                    Err(SpotifyError::Rejected) => {
-                        if let Ok(guard) = session_attempt.lifecycle.lock() {
-                            let _ = guard.commit(session_attempt.id, || store.logout(&key));
-                        }
-                        return Err(SpotifyError::NoCredentials);
+                if let Some(wait) = first_wait {
+                    let _ = tokio::time::timeout(wait, connect_now.notified()).await;
+                }
+                let mut waits = waits.iter();
+                loop {
+                    if !session_attempt.is_current() {
+                        return Err(SpotifyError::Cancelled);
                     }
-                    other => other?,
-                };
-                commit_session(&session_attempt, &store, &fresh, session)?;
-                Ok(fresh)
+                    let opened = match open_session(
+                        device_id.clone(),
+                        credentials.clone(),
+                        notify.clone(),
+                        sender.clone(),
+                        session_attempt.clone(),
+                    )
+                    .await
+                    {
+                        Err(SpotifyError::Rejected) => {
+                            if let Ok(guard) = session_attempt.lifecycle.lock() {
+                                let _ = guard.commit(session_attempt.id, || store.logout(&key));
+                            }
+                            return Err(SpotifyError::NoCredentials);
+                        }
+                        opened => opened,
+                    };
+                    let connected = opened.and_then(|(fresh, session)| {
+                        commit_session(&session_attempt, &store, &fresh, session)?;
+                        Ok(fresh)
+                    });
+                    let wait = match &connected {
+                        Err(SpotifyError::Network(_)) => waits.next(),
+                        _ => None,
+                    };
+                    let Some(wait) = wait else {
+                        return connected;
+                    };
+                    log::info!("Spotify is not reachable, trying again in {wait:?}");
+                    let _ = tokio::time::timeout(*wait, connect_now.notified()).await;
+                }
             }
             .await;
             Self::emit(&sender, &notify, SpotifyEvent::Connected { stamp, result });
@@ -1486,7 +1564,11 @@ impl SpotifyService {
             .lock()
             .is_ok_and(|session| session.as_ref().is_some_and(|(k, _)| k == key));
         if matches {
-            replace_session(&self.session, None);
+            replace_session(&self.session, &self.ended_playback, None);
+        }
+        // A new login of the account starts without the old song.
+        if let Ok(mut ended) = self.ended_playback.lock() {
+            ended.take_if(|(account, _)| account == key);
         }
     }
 
@@ -1574,9 +1656,13 @@ fn install_tls_provider() {
 }
 
 fn replace_session(
-    slot: &Arc<Mutex<Option<(String, ActiveSession)>>>,
+    slot: &SessionSlot,
+    ended: &EndedPlayback,
     next: Option<(String, ActiveSession)>,
 ) {
+    let next_key = next
+        .as_ref()
+        .map(|(key, active)| (key.clone(), active.playback.clone()));
     let installed = next.as_ref().map(|(_, active)| {
         active.playback.clone() as Arc<dyn apricot_playback::pcm_source::PcmSource>
     });
@@ -1584,6 +1670,17 @@ fn replace_session(
         .lock()
         .ok()
         .and_then(|mut guard| std::mem::replace(&mut *guard, next));
+    if let Ok(mut ended) = ended.lock() {
+        if let Some((key, active)) = previous.as_ref() {
+            *ended = Some((key.clone(), active.playback.clone()));
+        }
+        if let Some((key, playback)) = next_key
+            && let Some((account, last)) = ended.take()
+            && account == key
+        {
+            playback.continue_from(&last);
+        }
+    }
     apricot_playback::pcm_source::set_pcm_source(installed);
     if let Some((_, active)) = previous {
         close_session(active);
@@ -1653,6 +1750,7 @@ fn commit_session(
             .map_err(SpotifyError::Storage)?;
         replace_session(
             &attempt.slot,
+            &attempt.ended,
             Some((account.key.clone(), opened.take().expect("opened session"))),
         );
         Ok(())
@@ -1677,7 +1775,7 @@ fn finish_session(attempt: &SessionAttempt) -> bool {
         return false;
     }
     guard.disconnected = Some(attempt.id);
-    replace_session(&attempt.slot, None);
+    replace_session(&attempt.slot, &attempt.ended, None);
     true
 }
 
@@ -1871,6 +1969,7 @@ mod live_tests {
                 "new".into(),
                 unopened_session(2),
             )))),
+            ended: std::sync::Arc::default(),
         };
         let account = super::SpotifyAccount {
             key: "removed".into(),
@@ -1890,6 +1989,13 @@ mod live_tests {
         };
         assert!(super::finish_session(&current));
         assert!(attempt.slot.lock().unwrap().is_none());
+        // Its song waits for the next connection of the same account only.
+        let ended = || attempt.ended.lock().unwrap().is_some();
+        assert!(ended());
+        let next = || Some(("other".to_owned(), unopened_session(3)));
+        super::replace_session(&attempt.slot, &attempt.ended, next());
+        assert!(!ended());
+        super::replace_session(&attempt.slot, &attempt.ended, None);
     }
 
     #[test]
@@ -1906,6 +2012,7 @@ mod live_tests {
                 disconnected: None,
             })),
             slot: std::sync::Arc::default(),
+            ended: std::sync::Arc::default(),
         };
         let session = unopened_session(1);
         session

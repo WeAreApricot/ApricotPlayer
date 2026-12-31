@@ -1433,6 +1433,9 @@ impl Spirc {
     }
 }
 
+/// ApricotPlayer patch: how long a request of a closing device may take.
+const CLOSED_REQUEST_LIMIT: Duration = Duration::from_secs(5);
+
 impl SpircTask {
     async fn run(mut self) {
         // simplify unwrapping of received item or parsed result
@@ -1459,6 +1462,9 @@ impl SpircTask {
             return;
         }
 
+        // ApricotPlayer patch: an idle device notices the end of its
+        // connection at once; upstream only with the next command or event.
+        let session = self.session.clone();
         while !self.session.is_invalid() && !self.shutdown {
             self.begin_publication();
             let commands = self.commands.as_mut();
@@ -1469,6 +1475,7 @@ impl SpircTask {
             let allow_context_resolving = !self.update_state && !self.update_volume;
 
             tokio::select! {
+                _ = session.closed() => {}
                 result = async { self.publication.as_mut().expect("publication guard").await }, if self.publication.is_some() => {
                     self.publication = None;
                     match result {
@@ -1602,15 +1609,28 @@ impl SpircTask {
 
         if !self.shutdown && self.connect_state.is_active() {
             warn!("unexpected shutdown");
-            if let Err(why) = self.handle_disconnect().await {
-                error!("error during disconnecting: {why}")
+            // The player learns it first; without a network the requests
+            // below would hold up the next connection.
+            self.player
+                .emit_session_disconnected_event(self.session.connection_id(), self.session.username());
+            match tokio::time::timeout(CLOSED_REQUEST_LIMIT, self.handle_disconnect()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => error!("error during disconnecting: {why}"),
+                Err(_) => warn!("disconnecting took too long"),
             }
         }
 
         // this should clear the active session id, leaving an empty state
-        if let Err(why) = self.session.spclient().delete_connect_state_request().await {
-            error!("error during connect state deletion: {why}")
-        };
+        match tokio::time::timeout(
+            CLOSED_REQUEST_LIMIT,
+            self.session.spclient().delete_connect_state_request(),
+        )
+        .await
+        {
+            Ok(Ok(_)) => {}
+            Ok(Err(why)) => error!("error during connect state deletion: {why}"),
+            Err(_) => warn!("connect state deletion took too long"),
+        }
 
         self.session.dealer().close().await;
     }

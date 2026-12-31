@@ -4,7 +4,7 @@ ApricotPlayer is an accessible media player and downloader for Windows and macOS
 
 [Website](https://weareapricot.github.io/ApricotPlayer/) · [Privacy policy](https://weareapricot.github.io/ApricotPlayer/privacy.html) · [License](#license)
 
-The current stable release is **2.3.0**, written in Rust with native Windows and Mac interfaces. It adds control from the iPhone app, Listening with universal search, Listen later and smart playlists, sorting inside Spotify lists also by tempo, quick preview, and sync and backups with Google Drive. The Mac app is signed with Developer ID and notarized by Apple. See the [release notes](release-notes/v2.3.0.md) for every new command and its keys. Version 2.2.0 added My YouTube, where you sign in with your Google account to play your YouTube Home, subscriptions, playlists, Watch later, liked videos and history, import your YouTube subscriptions and add played videos to your YouTube history. Earlier 2.x releases added a 15-band equalizer with advanced settings, audio processing, crossfade, a sleep timer, A-B repeat and saved excerpts, subtitles read aloud, an audiobook mode, a playlist editor, file management, Radio, IPTV, recording, converter options, YouTube search suggestions, media keys, global shortcuts, Spotify playlist subscriptions, notifications for new releases of followed Spotify artists, a categorized shortcut editor and settings and bookmark backups to the Spotify and macOS support of 2.0. Its release notes describe every new command and its keys. Existing Windows users can update directly from the Python-based 1.0.21 release through the Stable update channel.
+The current stable release is **2.3.1**, written in Rust with native Windows and Mac interfaces. It adds control from the iPhone app, Listening with universal search, Listen later and smart playlists, sorting inside Spotify lists also by tempo, quick preview, and sync and backups with Google Drive. The Mac app is signed with Developer ID and notarized by Apple. See the [release notes](release-notes/v2.3.1.md) for every new command and its keys. Version 2.2.0 added My YouTube, where you sign in with your Google account to play your YouTube Home, subscriptions, playlists, Watch later, liked videos and history, import your YouTube subscriptions and add played videos to your YouTube history. Earlier 2.x releases added a 15-band equalizer with advanced settings, audio processing, crossfade, a sleep timer, A-B repeat and saved excerpts, subtitles read aloud, an audiobook mode, a playlist editor, file management, Radio, IPTV, recording, converter options, YouTube search suggestions, media keys, global shortcuts, Spotify playlist subscriptions, notifications for new releases of followed Spotify artists, a categorized shortcut editor and settings and bookmark backups to the Spotify and macOS support of 2.0. Its release notes describe every new command and its keys. Existing Windows users can update directly from the Python-based 1.0.21 release through the Stable update channel.
 
 ## Contents
 
@@ -27,7 +27,7 @@ The current stable release is **2.3.0**, written in Rust with native Windows and
 
 ## Download and install
 
-Open the [Releases page](https://github.com/WeAreApricot/ApricotPlayer/releases), choose a release, and expand **Assets**. Choose **2.3.0 or a newer stable release** for everyday use. Releases marked **Pre-release** are optional test versions, offered through the Beta update channel. Read the release notes before installing.
+Open the [Releases page](https://github.com/WeAreApricot/ApricotPlayer/releases), choose a release, and expand **Assets**. Choose **2.3.1 or a newer stable release** for everyday use. Releases marked **Pre-release** are optional test versions, offered through the Beta update channel. Read the release notes before installing.
 
 The files under **Source code** are for development. To run ApricotPlayer, download one of the packages below. The packages include the media tools they need; you do not need to install Python, Rust, mpv, or FFmpeg separately.
 
@@ -48,7 +48,7 @@ The current Mac package requires an **Apple silicon Mac running macOS 26 or late
 2. Open the disk image and copy **ApricotPlayer** to **Applications**.
 3. Open ApricotPlayer from Applications, then eject the disk image.
 
-The Mac app is signed with Developer ID and notarized by Apple since version 2.3.0. After updating from an older version, macOS may ask once for each saved sign-in whether ApricotPlayer may use it. Enter your Mac password and choose **Always Allow** each time.
+The Mac app is signed with Developer ID and notarized by Apple since version 2.3.1. After updating from an older version, macOS may ask once for each saved sign-in whether ApricotPlayer may use it. Enter your Mac password and choose **Always Allow** each time.
 
 A release may also contain **ApricotPlayer-macos-arm64.zip**. This is used by the in-app updater; the DMG is the normal download for a first installation.
 

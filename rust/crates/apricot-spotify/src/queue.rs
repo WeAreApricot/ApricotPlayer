@@ -106,6 +106,16 @@ pub fn shuffle(state: &PlayerState) -> bool {
         .is_some_and(|options| options.shuffling_context)
 }
 
+/// The songs the user queued that have not played yet, in their order.
+pub(crate) fn queued_uris(state: &PlayerState) -> Vec<String> {
+    state
+        .next_tracks
+        .iter()
+        .filter(|track| track.provider == PROVIDER_QUEUE && is_listed(track))
+        .map(|track| track.uri.clone())
+        .collect()
+}
+
 /// Whether a song the user added to the queue plays next.
 pub fn has_queued(state: &PlayerState) -> bool {
     state

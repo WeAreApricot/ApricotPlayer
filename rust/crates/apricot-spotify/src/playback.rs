@@ -148,7 +148,7 @@ impl AvailabilityNotices {
 const RING_BYTES: usize = 44_100 * 4 / 5;
 
 /// What the UI learns about the track the Connect device plays.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SpotifyTrack {
     pub uri: String,
     pub title: String,
@@ -455,6 +455,46 @@ impl PcmStream for Reader {
 
 type Notify = Arc<dyn Fn() + Send + Sync>;
 
+/// Item metadata of a song that starts again after its connection was lost:
+/// the repeat mode and the songs the user had queued.
+const RESUME_REPEAT: &str = "spotify_resume_repeat";
+const RESUME_QUEUE: &str = "spotify_resume_queue";
+
+/// What Connect last said about the song that plays. Connect forgets it when
+/// the connection ends or another device takes over.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LastPlayed {
+    uri: String,
+    /// The song belongs to its list, not to the queue or recommendations.
+    in_context: bool,
+    context_uri: String,
+    shuffle: bool,
+    repeat: Option<&'static str>,
+    queued: Vec<String>,
+}
+
+impl LastPlayed {
+    /// `None` for the empty state of a device that plays nothing.
+    fn from_state(state: &PlayerState) -> Option<Self> {
+        let track = state.track.as_ref()?;
+        if track.uri.is_empty() || !(state.is_playing || state.is_paused) {
+            return None;
+        }
+        Some(Self {
+            uri: track.uri.clone(),
+            in_context: matches!(track.provider.as_str(), "" | "context"),
+            context_uri: state.context_uri.clone(),
+            shuffle: crate::queue::shuffle(state),
+            repeat: match crate::queue::repeat_mode(state) {
+                RepeatMode::Off => None,
+                RepeatMode::Context => Some("context"),
+                RepeatMode::Track => Some("track"),
+            },
+            queued: crate::queue::queued_uris(state),
+        })
+    }
+}
+
 /// Shared state of the sink, the event listener and the PCM source.
 type RequestRevisionLookup = Arc<dyn Fn(u64) -> Option<u64> + Send + Sync>;
 
@@ -490,6 +530,10 @@ pub struct Shared {
     ending_paused: AtomicBool,
     /// The song that starts now goes on in the current stream.
     continuing: AtomicBool,
+    /// The song is loaded in this Connect device. Cleared when the connection
+    /// ends, another device takes over or the song could not load.
+    held: AtomicBool,
+    last_played: Mutex<Option<LastPlayed>>,
     bitrate_kbps: u32,
     notify: Notify,
 }
@@ -545,6 +589,7 @@ impl Shared {
     /// A `LibreSpot` player thread waiting for ring space returns at once, so
     /// dropping the player cannot wait forever for a reader that is gone.
     pub fn close_all(&self) {
+        self.held.store(false, Ordering::SeqCst);
         if let Ok(all) = self.generations.lock() {
             for (_, generation) in all.iter() {
                 generation.close();
@@ -670,6 +715,7 @@ impl Shared {
     fn report_unavailable(&self, revision: u64, uri: String, chosen: bool) {
         if chosen {
             log::info!("the selected track cannot be played");
+            self.held.store(false, Ordering::SeqCst);
             self.push_event(PcmSourceEvent::Failed("spotify_unplayable".to_owned()));
             (self.notify)();
         } else {
@@ -687,6 +733,7 @@ impl Shared {
         } else {
             "spotify_playback_interrupted"
         };
+        self.held.store(false, Ordering::SeqCst);
         self.push_event(PcmSourceEvent::Failed(key.to_owned()));
         (self.notify)();
     }
@@ -915,6 +962,8 @@ impl SpotifyPlayback {
             item: Mutex::default(),
             ending_paused: AtomicBool::new(false),
             continuing: AtomicBool::new(false),
+            held: AtomicBool::new(false),
+            last_played: Mutex::default(),
             bitrate_kbps,
             notify,
         });
@@ -966,6 +1015,7 @@ impl SpotifyPlayback {
     }
 
     pub fn next(&self) {
+        self.load_lost_song();
         let revision = self.shared.manual_selection(false);
         self.with_spirc(|spirc| {
             let _ = spirc.next_with_revision(revision);
@@ -978,6 +1028,9 @@ impl SpotifyPlayback {
         // Connect has already stopped after a song decoded to its end.
         if restarts && self.shared.finished_generation().is_some() {
             self.seek(0);
+            return;
+        }
+        if self.load_lost_song() && restarts {
             return;
         }
         let revision = self.shared.manual_selection(false);
@@ -993,6 +1046,7 @@ impl SpotifyPlayback {
     /// list's own order (beta 17). It is a song the user chose: when it
     /// cannot load, the player says so instead of playing another.
     pub fn play_context_edge(&self, last: bool) {
+        self.load_lost_song();
         let revision = self.shared.manual_selection(true);
         self.with_spirc(|spirc| {
             let _ = spirc.play_context_edge(last, revision);
@@ -1223,6 +1277,11 @@ impl SpotifyPlayback {
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             let key = {
                 let state = states.borrow_and_update();
+                if let Some(played) = LastPlayed::from_state(&state)
+                    && let Ok(mut last) = shared.last_played.lock()
+                {
+                    *last = Some(played);
+                }
                 (
                     state.queue_revision.clone(),
                     state.track.as_ref().map(|track| track.uid.clone()),
@@ -1236,6 +1295,31 @@ impl SpotifyPlayback {
                 last = Some(key);
                 shared.push_notice(PlaybackNotice::QueueChanged);
             }
+        }
+    }
+
+    /// Loads the song that this Connect device lost, so that Next and
+    /// Previous know its list again; `true` when it was lost.
+    fn load_lost_song(&self) -> bool {
+        if self.holds_song() {
+            return false;
+        }
+        self.resume_item()
+            .is_some_and(|item| self.start(&item, 0, false, false).is_ok())
+    }
+
+    /// The song of the connection before this one, which Play, Next and
+    /// Previous go on from.
+    pub fn continue_from(&self, previous: &Self) {
+        let (old, new) = (&previous.shared, &self.shared);
+        if let (Ok(from), Ok(mut to)) = (old.item.lock(), new.item.lock()) {
+            to.clone_from(&from);
+        }
+        if let (Ok(from), Ok(mut to)) = (old.track.lock(), new.track.lock()) {
+            to.clone_from(&from);
+        }
+        if let (Ok(from), Ok(mut to)) = (old.last_played.lock(), new.last_played.lock()) {
+            to.clone_from(&from);
         }
     }
 
@@ -1302,6 +1386,13 @@ impl SpotifyPlayback {
             if let PlayerEvent::PlayRequestIdChanged { play_request_id } = &event {
                 event_request = Some(*play_request_id);
             }
+            // The device was given away or its connection ended, whichever
+            // request played.
+            if matches!(event, PlayerEvent::SessionDisconnected { .. }) {
+                log::info!("the Connect device no longer has the song");
+                shared.held.store(false, Ordering::SeqCst);
+                continue;
+            }
             if !shared.request_is_current(event.get_play_request_id().or(event_request)) {
                 continue;
             }
@@ -1333,6 +1424,12 @@ impl SpotifyPlayback {
                 .is_some_and(|(_, _, active_revision)| *active_revision != revision)
             {
                 continue;
+            }
+            if matches!(
+                event,
+                PlayerEvent::Playing { .. } | PlayerEvent::Paused { .. }
+            ) {
+                shared.held.store(true, Ordering::SeqCst);
             }
             match &event {
                 PlayerEvent::Loading { .. } => shared.loading.store(true, Ordering::SeqCst),
@@ -1624,6 +1721,10 @@ impl PcmSource for SpotifyPlayback {
                 .and_then(|(id, generation)| (!generation.is_closed()).then_some(*id))
         });
         if attach {
+            self.shared.held.store(true, Ordering::SeqCst);
+            if let Ok(mut last) = self.shared.item.lock() {
+                *last = Some(item.clone());
+            }
             // The Connect device already plays it: load its current generation.
             if let Some(id) = current {
                 let base_ms = position_ms;
@@ -1658,7 +1759,14 @@ impl PcmSource for SpotifyPlayback {
         // Setting shuffle requires a complete Connect options object. Keep
         // repeat too when replacing a live item, rather than reset it as a
         // side effect; an actually closed player begins with defaults.
-        let repeat_mode = if current.is_some() {
+        let text = |key: &str| item.metadata.get(key).and_then(serde_json::Value::as_str);
+        let repeat_mode = if let Some(repeat) = text(RESUME_REPEAT) {
+            if repeat == "track" {
+                RepeatMode::Track
+            } else {
+                RepeatMode::Context
+            }
+        } else if current.is_some() {
             self.player_state()
                 .as_ref()
                 .map_or(RepeatMode::Off, crate::queue::repeat_mode)
@@ -1671,7 +1779,11 @@ impl PcmSource for SpotifyPlayback {
             self.shared.close_current();
         }
         if let Ok(mut last) = self.shared.item.lock() {
-            *last = Some(item.clone());
+            let mut item = item.clone();
+            // They describe this one start only.
+            item.metadata.remove(RESUME_REPEAT);
+            item.metadata.remove(RESUME_QUEUE);
+            *last = Some(item);
         }
         if let Ok(mut pending) = self.shared.pending.lock() {
             *pending = None;
@@ -1682,8 +1794,78 @@ impl PcmSource for SpotifyPlayback {
                 .activate()
                 .and_then(|()| spirc.load_with_revision(request, revision))
                 .map_err(|_| "spotify_not_connected".to_owned());
+            if result.is_ok()
+                && let Some(queued) = item.metadata.get(RESUME_QUEUE).and_then(|v| v.as_array())
+            {
+                for uri in queued.iter().filter_map(serde_json::Value::as_str) {
+                    let _ = spirc.add_to_queue(uri.to_owned());
+                }
+            }
         });
+        if result.is_ok() {
+            self.shared.held.store(true, Ordering::SeqCst);
+        }
         result
+    }
+
+    fn holds_song(&self) -> bool {
+        self.shared.held.load(Ordering::SeqCst) || self.shared.finished_generation().is_some()
+    }
+
+    fn resume_item(&self) -> Option<MediaItem> {
+        let last = self.shared.last_played.lock().ok()?.clone();
+        let track = self.shared.track.lock().ok()?.clone();
+        let started = self.shared.item.lock().ok()?.clone();
+        // The state of an earlier song says nothing about this one.
+        let last = last.filter(|last| {
+            track
+                .as_ref()
+                .is_none_or(|track| track.uri.is_empty() || track.uri == last.uri)
+        });
+        let attached = started
+            .as_ref()
+            .is_none_or(|item| item.metadata.contains_key("spotify_attach"));
+        let own_list = started
+            .as_ref()
+            .is_some_and(|item| item.metadata.contains_key("spotify_own_list"));
+        let mut item = match (&last, track) {
+            // A queued or recommended song is not in the list, where asking
+            // for it would start the first song instead.
+            (Some(last), Some(track)) if !last.in_context && !own_list => track.media_item(),
+            // Another device started this list; Connect knows which.
+            (last, Some(track)) if attached => {
+                let mut item = track.media_item();
+                if let Some(last) = last
+                    && !last.context_uri.is_empty()
+                    && last.context_uri != last.uri
+                {
+                    item.metadata.insert(
+                        "spotify_context".to_owned(),
+                        last.context_uri.clone().into(),
+                    );
+                }
+                item
+            }
+            _ => self.finished_item()?,
+        };
+        item.metadata.remove("spotify_attach");
+        if let Some(last) = last {
+            item.metadata
+                .insert("spotify_shuffle".to_owned(), last.shuffle.into());
+            if let Some(repeat) = last.repeat {
+                item.metadata
+                    .insert(RESUME_REPEAT.to_owned(), repeat.into());
+            }
+            // Connect keeps its queue while it is only the song that failed.
+            let kept = self
+                .player_state()
+                .is_some_and(|state| LastPlayed::from_state(&state).is_some());
+            if !last.queued.is_empty() && !kept {
+                item.metadata
+                    .insert(RESUME_QUEUE.to_owned(), last.queued.into());
+            }
+        }
+        Some(item)
     }
 
     fn ending(&self) -> bool {
@@ -1889,6 +2071,152 @@ mod tests {
         assert_eq!(reader.read(&mut heard), 0, "then mpv reports the end");
         assert!(!playback.ending());
         assert!(!playback.continue_stream());
+    }
+
+    fn song(uri: &str, metadata: &[(&str, serde_json::Value)]) -> MediaItem {
+        let mut item = SpotifyTrack {
+            uri: uri.to_owned(),
+            title: uri.to_owned(),
+            ..SpotifyTrack::default()
+        }
+        .media_item();
+        for (key, value) in metadata {
+            item.metadata.insert((*key).to_owned(), value.clone());
+        }
+        item
+    }
+
+    /// The song `uri` plays from `provider` in a shuffled, repeated list.
+    fn playing_state(uri: &str, provider: &str) -> PlayerState {
+        use librespot_protocol::player::{ContextPlayerOptions, ProvidedTrack};
+        PlayerState {
+            is_playing: true,
+            context_uri: "spotify:playlist:list".to_owned(),
+            track: Some(ProvidedTrack {
+                uri: uri.to_owned(),
+                provider: provider.to_owned(),
+                ..ProvidedTrack::default()
+            })
+            .into(),
+            next_tracks: vec![ProvidedTrack {
+                uri: "spotify:track:queued".to_owned(),
+                uid: "q1".to_owned(),
+                provider: "queue".to_owned(),
+                ..ProvidedTrack::default()
+            }],
+            options: Some(ContextPlayerOptions {
+                shuffling_context: true,
+                repeating_context: true,
+                ..ContextPlayerOptions::default()
+            })
+            .into(),
+            ..PlayerState::default()
+        }
+    }
+
+    #[test]
+    fn a_lost_song_starts_again_where_its_list_was_in_the_next_connection() {
+        let (first, shared) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        *shared.item.lock().unwrap() = Some(song(
+            "spotify:track:first",
+            &[
+                ("spotify_context", "spotify:playlist:list".into()),
+                ("spotify_uid", "u1".into()),
+            ],
+        ));
+        // Spotify went on to a later song of the list.
+        let reached = SpotifyTrack {
+            uri: "spotify:track:fifth".to_owned(),
+            ..SpotifyTrack::default()
+        };
+        *shared.track.lock().unwrap() = Some(reached);
+        *shared.last_played.lock().unwrap() =
+            LastPlayed::from_state(&playing_state("spotify:track:fifth", "context"));
+        // The empty state of the closing device says nothing.
+        assert_eq!(LastPlayed::from_state(&PlayerState::default()), None);
+
+        let (next, _) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        assert!(!next.holds_song());
+        next.continue_from(&first);
+        for playback in [&first, &next] {
+            let item = playback.resume_item().unwrap();
+            assert_eq!(item.id.0, "spotify:track:fifth");
+            assert_eq!(item.metadata["spotify_context"], "spotify:playlist:list");
+            assert!(!item.metadata.contains_key("spotify_uid"));
+            assert_eq!(item.metadata["spotify_shuffle"], true);
+            assert_eq!(item.metadata[RESUME_REPEAT], "context");
+            assert_eq!(
+                item.metadata[RESUME_QUEUE],
+                serde_json::json!(["spotify:track:queued"])
+            );
+        }
+    }
+
+    #[test]
+    fn a_lost_song_outside_its_list_starts_alone() {
+        let (playback, shared) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        let list = ("spotify_context", "spotify:playlist:list".into());
+        *shared.item.lock().unwrap() = Some(song("spotify:track:first", &[list]));
+        *shared.track.lock().unwrap() = Some(SpotifyTrack {
+            uri: "spotify:track:queued".to_owned(),
+            ..SpotifyTrack::default()
+        });
+        *shared.last_played.lock().unwrap() =
+            LastPlayed::from_state(&playing_state("spotify:track:queued", "queue"));
+        let item = playback.resume_item().unwrap();
+        assert_eq!(item.id.0, "spotify:track:queued");
+        assert!(!item.metadata.contains_key("spotify_context"));
+
+        // A song another device started: Connect knows its list.
+        *shared.item.lock().unwrap() = Some(song(
+            "spotify:track:queued",
+            &[("spotify_attach", true.into())],
+        ));
+        *shared.last_played.lock().unwrap() =
+            LastPlayed::from_state(&playing_state("spotify:track:queued", "context"));
+        let item = playback.resume_item().unwrap();
+        assert_eq!(item.metadata["spotify_context"], "spotify:playlist:list");
+        assert!(!item.metadata.contains_key("spotify_attach"));
+    }
+
+    #[tokio::test]
+    async fn a_device_that_ends_or_is_given_away_no_longer_holds_its_song() {
+        let (playback, shared) = SpotifyPlayback::new(320, Arc::new(|| {}));
+        let play = |shared: Arc<Shared>, end: Vec<PlayerEvent>| async move {
+            let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+            sender
+                .send(PlayerEvent::Playing {
+                    track_id: librespot_core::SpotifyUri::from_uri(
+                        "spotify:track:0000000000000000000001",
+                    )
+                    .unwrap(),
+                    play_request_id: 1,
+                    position_ms: 0,
+                })
+                .unwrap();
+            for event in end {
+                sender.send(event).unwrap();
+            }
+            drop(sender);
+            SpotifyPlayback::listen(shared, events).await;
+        };
+        play(shared.clone(), Vec::new()).await;
+        assert!(playback.holds_song());
+        let ended = PlayerEvent::SessionDisconnected {
+            connection_id: String::new(),
+            user_name: String::new(),
+        };
+        play(shared.clone(), vec![ended]).await;
+        assert!(!playback.holds_song());
+        play(shared.clone(), Vec::new()).await;
+        shared.report_interrupted();
+        assert!(!playback.holds_song(), "Play loads a failed song again");
+        play(shared.clone(), Vec::new()).await;
+        shared.close_all();
+        assert!(!playback.holds_song());
+        // A song that played to its end is not lost.
+        at_the_end(&shared, &[1; 8]).await;
+        assert!(playback.holds_song());
     }
 
     #[test]

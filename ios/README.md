@@ -1,6 +1,6 @@
 # ApricotPlayer za iPhone
 
-Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.0. Vmesnik je preveden v istih 27 jezikov kot na računalniku. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
+Aplikacija uporablja SwiftUI, AVFoundation in MediaPlayer. Izhodišče je namizna različica 2.3.1. Vmesnik je preveden v istih 27 jezikov kot na računalniku. [Načrt](../docs/ios/README.md) ločuje cilje pred izdajo od funkcij, ki so že v projektu.
 
 ## Prvi zagon
 

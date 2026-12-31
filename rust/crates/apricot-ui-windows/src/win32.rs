@@ -16384,6 +16384,9 @@ unsafe fn toggle_player_pause(window: HWND) {
     if !state.application.player_session().is_open() {
         return;
     }
+    if state.application.player_session().play_action() != PlayAction::Pause {
+        spotify::connect_for_play(window);
+    }
     match state.application.player_session().play_action() {
         PlayAction::Pause => {
             let _ = execute_player_command(window, PlaybackCommand::SetPaused(true));

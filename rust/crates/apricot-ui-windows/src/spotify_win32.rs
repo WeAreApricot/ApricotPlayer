@@ -918,12 +918,13 @@ unsafe fn handle_event(window: HWND, event: SpotifyEvent) {
             }
             let text = texts.text("spotify_disconnected").to_owned();
             set_status(state, &text, true);
-            // A session lost while idle (network change, sleep) connects
-            // again on its own, at most once a minute, so the account does
-            // not stay "not logged in" until a restart.
-            if reconnect_due(&mut state.spotify.reconnected_at) {
-                autoconnect(window);
-            }
+            // A lost session (network change, sleep, Spotify's own end)
+            // connects again on its own; one lost again within a minute
+            // waits a little first.
+            let due = reconnect_due(&mut state.spotify.reconnected_at);
+            connect_active(window, |service, stamp, key| {
+                service.reconnect(stamp, key, !due);
+            });
         }
         SpotifyEvent::Resolved { stamp, result } => {
             if !state.spotify.is_current_account(stamp) || state.spotify.resolve != Some(stamp) {
@@ -1350,7 +1351,7 @@ pub(super) unsafe fn shutdown(window: HWND) {
 
 /// At start-up the active account connects in the background, so its
 /// Connect device is there for the phone. Nothing is announced.
-/// Whether an automatic reconnection may start now; records it.
+/// Whether an automatic reconnection may start at once; records it.
 fn reconnect_due(last: &mut Option<std::time::Instant>) -> bool {
     let due = last.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(60));
     if due {
@@ -1360,6 +1361,45 @@ fn reconnect_due(last: &mut Option<std::time::Instant>) -> bool {
 }
 
 pub(super) unsafe fn autoconnect(window: HWND) {
+    connect_active(window, SpotifyService::connect);
+}
+
+/// Play on a Spotify song whose connection is lost: the player goes on with
+/// it as soon as the account is connected again.
+pub(super) unsafe fn connect_for_play(window: HWND) {
+    let spotify = state(window).is_some_and(|state| {
+        state
+            .application
+            .player_session()
+            .current_item()
+            .is_some_and(|item| item.source == apricot_core::MediaSource::Spotify)
+    });
+    if !spotify {
+        return;
+    }
+    let Some(service) = service(window) else {
+        return;
+    };
+    if service.connected_account().is_some() {
+        return;
+    }
+    if state(window).is_some_and(|state| state.spotify.connecting) {
+        service.connect_now();
+    } else {
+        connect_active(window, |service, stamp, key| {
+            service.reconnect(stamp, key, false);
+        });
+    }
+    if let Some(state) = state_mut(window)
+        && state.spotify.connecting
+    {
+        let text = catalog(state).text("spotify_connecting").to_owned();
+        set_status(state, &text, true);
+    }
+}
+
+/// Connects the active account in the way `connect` names.
+unsafe fn connect_active(window: HWND, connect: impl FnOnce(&SpotifyService, SpotifyStamp, &str)) {
     let accounts = accounts(window);
     let Some(key) = apricot_app::spotify::active_account(&accounts).map(|a| a.key.clone()) else {
         return;
@@ -1372,7 +1412,7 @@ pub(super) unsafe fn autoconnect(window: HWND) {
         let stamp = state.spotify.epochs.begin();
         state.spotify.connect = None;
         state.spotify.connecting = true;
-        service.connect(stamp, &key);
+        connect(&service, stamp, &key);
     }
 }
 

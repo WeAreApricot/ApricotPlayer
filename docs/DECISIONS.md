@@ -48,7 +48,7 @@ mora biti implementiran in preverjen na obeh platformah v istem razvojnem ciklu.
 
 ## D-009: macOS paket je podpisan z Developer ID in notariziran
 
-Od različice 2.3.0 je vsak objavljeni macOS paket podpisan z Developer ID, teče
+Od različice 2.3.1 je vsak objavljeni macOS paket podpisan z Developer ID, teče
 v zaščitenem načinu (hardened runtime) in je notariziran. `build_macos_app.sh`
 objavne identitete brez tega ne zgradi. Dovoljenje
 `allow-unsigned-executable-memory` potrebuje LuaJIT v libmpv; brez njega macOS

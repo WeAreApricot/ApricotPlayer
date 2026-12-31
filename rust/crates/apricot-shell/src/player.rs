@@ -828,6 +828,9 @@ impl Shell {
         if !self.application.player_session().is_open() {
             return;
         }
+        if self.application.player_session().play_action() != PlayAction::Pause {
+            self.spotify_connect_for_play(ui);
+        }
         match self.application.player_session().play_action() {
             PlayAction::Pause => {
                 let _ = self.execute_player_command(ui, PlaybackCommand::SetPaused(true));
