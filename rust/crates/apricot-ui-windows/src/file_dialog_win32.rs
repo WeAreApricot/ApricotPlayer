@@ -27,10 +27,140 @@ const MEDIA_PATTERNS: &str = "*.3g2;*.3ga;*.3gp;*.aac;*.ac3;*.aif;*.aifc;*.aiff;
 /// # Errors
 ///
 /// Returns a diagnostic string if the Windows common dialog reports a failure.
-pub fn choose_media_file(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
+pub fn choose_media_file(
+    owner: HWND,
+    title: &str,
+    label: &str,
+    preview: apricot_shell::quick_preview::Preview,
+) -> Result<Option<PathBuf>, String> {
     // SAFETY: All pointers refer to mutable/local UTF-16 buffers that outlive
     // the synchronous dialog call. The result is copied before they are dropped.
-    unsafe { choose_media_file_win32(owner, title) }
+    unsafe {
+        // Keep the legacy picker available on systems without the Shell dialog.
+        match preview_dialog(owner, title, label, preview) {
+            Some(result) => result,
+            None => choose_media_file_win32(owner, title),
+        }
+    }
+}
+
+use windows::{
+    Win32::{
+        Foundation::ERROR_CANCELLED,
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
+        UI::{
+            Shell::{
+                Common::COMDLG_FILTERSPEC, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR,
+                FileOpenDialog, IFileDialogCustomize, IFileOpenDialog, IShellItem,
+                SIGDN_FILESYSPATH,
+            },
+            WindowsAndMessaging::{KillTimer, SetTimer},
+        },
+    },
+    core::{HRESULT, Interface},
+};
+
+const PREVIEW_ID: u32 = 2001;
+struct Picker {
+    dialog: IFileOpenDialog,
+    custom: IFileDialogCustomize,
+    preview: apricot_shell::quick_preview::Preview,
+    timer: usize,
+}
+
+thread_local! {
+    static PICKER: std::cell::RefCell<Option<Picker>> = const { std::cell::RefCell::new(None) };
+}
+
+unsafe fn file_path(item: &IShellItem) -> Option<PathBuf> {
+    let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+    let result = PathBuf::from(OsString::from_wide(path.as_wide()));
+    CoTaskMemFree(Some(path.0.cast()));
+    Some(result)
+}
+
+unsafe extern "system" fn poll_picker(_: HWND, _: u32, timer: usize, _: u32) {
+    PICKER.with(|slot| {
+        // A Shell extension may pump messages while obtaining the current selection.
+        let Ok(mut guard) = slot.try_borrow_mut() else {
+            return;
+        };
+        let Some(picker) = guard.as_mut().filter(|p| p.timer == timer) else {
+            return;
+        };
+        let path = picker
+            .custom
+            .GetCheckButtonState(PREVIEW_ID)
+            .ok()
+            .filter(|value| value.as_bool())
+            .and_then(|_| picker.dialog.GetCurrentSelection().ok())
+            .and_then(|item| file_path(&item));
+        picker.preview.select_file(path);
+    });
+}
+
+unsafe fn preview_dialog(
+    owner: HWND,
+    title: &str,
+    label: &str,
+    preview: apricot_shell::quick_preview::Preview,
+) -> Option<Result<Option<PathBuf>, String>> {
+    let _com = crate::folder_dialog_win32::ComApartment::initialize()?;
+    let dialog: IFileOpenDialog =
+        CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+    let custom: IFileDialogCustomize = dialog.cast().ok()?;
+    dialog
+        .SetOptions(
+            dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR,
+        )
+        .ok()?;
+    let title = wide(title);
+    let label = wide(label);
+    let patterns = wide(MEDIA_PATTERNS);
+    dialog.SetTitle(PCWSTR(title.as_ptr())).ok()?;
+    dialog
+        .SetFileTypes(&[
+            COMDLG_FILTERSPEC {
+                pszName: windows::core::w!("Media files"),
+                pszSpec: PCWSTR(patterns.as_ptr()),
+            },
+            COMDLG_FILTERSPEC {
+                pszName: windows::core::w!("All files"),
+                pszSpec: windows::core::w!("*.*"),
+            },
+        ])
+        .ok()?;
+    custom
+        .AddCheckButton(PREVIEW_ID, PCWSTR(label.as_ptr()), false)
+        .ok()?;
+    if PICKER.with(|slot| slot.borrow().is_some()) {
+        return None;
+    }
+    let timer = SetTimer(None, 0, 90, Some(poll_picker));
+    if timer == 0 {
+        return None;
+    }
+    PICKER.with(|slot| {
+        slot.replace(Some(Picker {
+            dialog: dialog.clone(),
+            custom,
+            preview,
+            timer,
+        }))
+    });
+    let result = dialog.Show(Some(owner));
+    let _ = KillTimer(None, timer);
+    PICKER.with(std::cell::RefCell::take);
+    Some(match result {
+        Ok(()) => dialog
+            .GetResult()
+            .ok()
+            .and_then(|item| file_path(&item))
+            .map(Some)
+            .ok_or_else(|| "The selected file is unavailable".to_string()),
+        Err(error) if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    })
 }
 
 /// Shows the native OPML import picker.

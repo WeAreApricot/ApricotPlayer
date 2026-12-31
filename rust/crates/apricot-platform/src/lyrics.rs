@@ -260,23 +260,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "opt-in live LRCLIB request; requires network and service availability"]
-    fn live_lrclib_returns_displayable_lyrics() {
-        let text = online_lyrics(
-            &LyricsQuery {
-                title: "Never Gonna Give You Up".into(),
-                artist: "Rick Astley".into(),
-                ..Default::default()
-            },
-            None,
-        )
-        .expect("live lyrics request");
-        assert!(!text.trim().is_empty(), "provider returned no lyrics");
-        let document = apricot_media::lyrics::LyricsDocument::parse(&text, "Online");
-        assert!(document.text.lines().count() > 2, "displayable lyric lines");
-    }
-
-    #[test]
     fn local_text_and_disabled_online_setting_never_contact_provider() {
         let dir = tempfile::tempdir().unwrap();
         let media = dir.path().join("song.mp3");

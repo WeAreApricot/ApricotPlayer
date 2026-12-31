@@ -136,6 +136,9 @@ impl SettingsDraft {
                 .ok_or(SettingsDraftError::MissingSetting(id.key()))?;
             current.insert(id.key().to_owned(), value);
         }
+        if section == SettingsSection::Playback {
+            current.remove(crate::speech::REWIND_KEY);
+        }
         let mut next: SettingsDocument = serde_json::from_value(Value::Object(current))?;
         next.normalize();
         self.current = next;

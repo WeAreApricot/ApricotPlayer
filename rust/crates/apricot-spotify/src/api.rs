@@ -48,6 +48,9 @@ impl ApiError {
     }
 }
 
+/// Where Spotify keeps the previews of songs; they need no account.
+const PREVIEW_BASE: &str = "https://p.scdn.co/mp3-preview/";
+
 pub struct Api {
     http: reqwest::Client,
     cache_file: Option<PathBuf>,
@@ -91,6 +94,9 @@ pub fn scan_hashes<S: std::hash::BuildHasher>(text: &str, into: &mut HashMap<Str
         }
     }
 }
+
+/// How many web-player bundles are read at the same time.
+const PARALLEL_BUNDLES: usize = 12;
 
 /// The lazily loaded web-player chunks: the bundle builds their names as
 /// `(names[id] || id) + "." + hashes[id] + ".js"` from two object literals.
@@ -141,6 +147,21 @@ impl Api {
         }
     }
 
+    /// The short public preview of a song, an MP3 file.
+    pub async fn preview(&self, file: &str) -> Result<Vec<u8>, ApiError> {
+        let network = |error: reqwest::Error| ApiError::Network(error.to_string());
+        let answer = self
+            .http
+            .get(format!("{PREVIEW_BASE}{file}"))
+            .send()
+            .await
+            .map_err(network)?;
+        if !answer.status().is_success() {
+            return Err(ApiError::Status(answer.status().as_u16()));
+        }
+        Ok(answer.bytes().await.map_err(network)?.to_vec())
+    }
+
     fn cached(&self) -> Option<HashCache> {
         if let Ok(slot) = self.hashes.lock()
             && let Some(cache) = slot.as_ref()
@@ -181,14 +202,22 @@ impl Api {
             .collect();
         let mut hashes = HashMap::new();
         let mut seen = std::collections::HashSet::new();
-        while let Some(script) = scripts.pop() {
-            if !seen.insert(script.clone()) || seen.len() > 1500 {
-                continue;
+        // Hundreds of small files: several at once, as a browser reads them.
+        let mut downloads = tokio::task::JoinSet::new();
+        loop {
+            while downloads.len() < PARALLEL_BUNDLES
+                && let Some(script) = scripts.pop()
+            {
+                if !seen.insert(script.clone()) || seen.len() > 1500 {
+                    continue;
+                }
+                let request = self.http.get(&script);
+                downloads.spawn(async move { request.send().await?.text().await });
             }
-            let Ok(response) = self.http.get(&script).send().await else {
-                continue;
+            let Some(download) = downloads.join_next().await else {
+                break;
             };
-            let Ok(text) = response.text().await else {
+            let Ok(Ok(text)) = download else {
                 continue;
             };
             scan_hashes(&text, &mut hashes);

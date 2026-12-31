@@ -22,14 +22,13 @@ use windows::{
                 AppendMenuW, BS_DEFPUSHBUTTON, CW_USEDEFAULT, CreatePopupMenu, CreateWindowExW,
                 DefWindowProcW, DestroyMenu, DispatchMessageW, GetClientRect, GetCursorPos,
                 GetMessageW, GetParent, GetWindowLongPtrW, HMENU, IDC_ARROW, IsDialogMessageW,
-                IsWindow, LB_ADDSTRING, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
-                LBS_NOTIFY, LoadCursorW, MF_STRING, MSG, MoveWindow, PostQuitMessage,
-                RegisterClassW, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-                ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-                TranslateMessage, WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE,
-                WM_COMMAND, WM_CONTEXTMENU, WM_KEYDOWN, WM_NCDESTROY, WM_SETFONT, WM_SIZE,
-                WNDCLASSW, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
-                WS_VSCROLL,
+                IsWindow, LB_GETCURSEL, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, LBS_NOTIFY,
+                LoadCursorW, MF_STRING, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW,
+                SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TPM_LEFTALIGN,
+                TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+                WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
+                WM_KEYDOWN, WM_NCDESTROY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_CHILD,
+                WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
@@ -567,21 +566,15 @@ unsafe fn fill_list(window: HWND, selection: usize) {
         return;
     };
     SendMessageW(state.list, LB_RESETCONTENT, None, None);
-    for row in &state.rows {
-        add_list_string(state.list, row.label());
-    }
+    crate::list_win32::add_rows(
+        state.list,
+        state
+            .rows
+            .iter()
+            .map(apricot_app::spotify::SpotifyQueueRow::label),
+    );
     let selection = selection.min(state.rows.len().saturating_sub(1));
     SendMessageW(state.list, LB_SETCURSEL, Some(WPARAM(selection)), None);
-}
-
-unsafe fn add_list_string(control: HWND, value: &str) {
-    let value = wide(value);
-    SendMessageW(
-        control,
-        LB_ADDSTRING,
-        None,
-        Some(LPARAM(value.as_ptr() as isize)),
-    );
 }
 
 unsafe fn layout(window: HWND) {

@@ -18,7 +18,8 @@ $RepoRoot = Split-Path -Parent $RustRoot
 Push-Location $RustRoot
 try {
     if (-not $AllowDirty) {
-        $Status = @(git status --porcelain --untracked-files=no)
+        # CLAUDE.md holds agent rules and never reaches a package.
+        $Status = @(git status --porcelain --untracked-files=no -- ":/" ":(exclude,top)CLAUDE.md")
         if ($Status.Count -gt 0) { throw "Commit the changes first; a release is built from a clean tree" }
     }
     $Metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
@@ -26,6 +27,28 @@ try {
     if ($Version -notmatch '^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$') {
         # Python's parse_version ranks "dev" as a final release.
         throw "Release version $Version must be final or use alpha, beta or rc"
+    }
+    if ($Channel -eq "stable" -and $Version.Contains("-")) {
+        throw "Version $Version is a prerelease; build it with -Channel beta"
+    }
+    if (-not $SkipChecks -and -not $AllowDirty) {
+        # Rust CI runs the same tests and lints. When its Windows job already
+        # passed for exactly these files, running them again shows nothing new.
+        # Most runs test only macOS; those do not count here.
+        $Tree = (git rev-parse "HEAD^{tree}").Trim()
+        $Api = "repos/WeAreApricot/ApricotPlayer/actions"
+        try {
+            $Runs = @(gh api "$Api/workflows/rust-ci.yml/runs?status=success&per_page=50" --jq ".workflow_runs[] | [.id, .head_commit.tree_id] | @tsv")
+            foreach ($Run in $Runs) {
+                $Id, $RunTree = $Run -split "`t"
+                if ($RunTree -ne $Tree) { continue }
+                $Jobs = @(gh api "$Api/runs/$Id/jobs" --jq ".jobs[] | [.name, .conclusion] | @tsv")
+                if ($Jobs -contains "Windows`tsuccess") { $SkipChecks = $true; break }
+            }
+        } catch { }
+        if ($SkipChecks) {
+            Write-Host "Rust CI already passed on Windows for these files; skipping the repeated tests"
+        }
     }
 }
 finally {
@@ -58,7 +81,11 @@ $Executable = Join-Path $PackageDir "ApricotPlayer.exe"
 $Smoke = Start-Process -FilePath $Executable -ArgumentList "--qualification-smoke" -Wait -PassThru -WindowStyle Hidden
 if ($Smoke.ExitCode -ne 0) { throw "The qualification smoke test failed" }
 
-Compress-Archive -LiteralPath $PackageDir -DestinationPath (Join-Path $ReleaseRoot "ApricotPlayer.zip") -CompressionLevel Optimal
+# 7-Zip uses every core. ISCC locks the files it reads, so it runs after this.
+$SevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+if (-not (Test-Path -LiteralPath $SevenZip -PathType Leaf)) { throw "7-Zip was not found" }
+& $SevenZip a -tzip -mx=5 (Join-Path $ReleaseRoot "ApricotPlayer.zip") $PackageDir | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "7-Zip failed with exit code $LASTEXITCODE" }
 
 $Iscc = @(
     (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
@@ -66,7 +93,7 @@ $Iscc = @(
     (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $Iscc) { throw "Inno Setup 6 (ISCC.exe) was not found" }
-# Python's installer script unchanged: same AppId, folder, tasks and registry.
+# Python's installer script: same AppId, folder, tasks and registry.
 & $Iscc "/DMyAppVersion=$Version" "/DSourceDir=$PackageDir" "/DOutputDir=$ReleaseRoot" (Join-Path $RepoRoot "installer\ApricotPlayer.iss") | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 

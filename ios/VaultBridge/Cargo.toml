@@ -1,0 +1,51 @@
+[package]
+name = "apricot-vault"
+# Other devices show this as the version of the iPhone app.
+version = "2.3.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+# What the shared files use, with the versions and features of apricot-sync.
+[dependencies]
+apricot-storage = { path = "../../rust/crates/apricot-storage" }
+argon2 = { version = "0.5", features = ["zeroize"] }
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+# Exact numbers: a record the phone only passes on must stay the same.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+url = { version = "2", features = ["serde"] }
+zeroize = { version = "1", features = ["serde"] }
+
+# Not part of the desktop workspace.
+[workspace]
+
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+lto = "fat"
+opt-level = "s"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.blake2]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3

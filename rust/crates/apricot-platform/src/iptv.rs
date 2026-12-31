@@ -313,9 +313,9 @@ pub fn parse_xmltv(bytes: &[u8]) -> Result<EpgGuide, IptvError> {
         if too_large(decoded.len()) {
             return Err(IptvError::GuideTooLarge);
         }
-        decoded
+        std::borrow::Cow::Owned(decoded)
     } else {
-        bytes.to_vec()
+        std::borrow::Cow::Borrowed(bytes)
     };
     if too_large(bytes.len()) {
         return Err(IptvError::GuideTooLarge);
@@ -471,10 +471,13 @@ fn unquoted_comma(text: &str) -> Option<usize> {
 }
 
 fn parse_attributes(text: &str) -> BTreeMap<String, String> {
+    // Compiling costs far more than one row; a list can have 50,000 of them.
+    static ATTRIBUTE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))"#)
+            .expect("constant attribute expression")
+    });
     let mut attributes = BTreeMap::new();
-    let regex = regex::Regex::new(r#"([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))"#)
-        .expect("constant attribute expression");
-    for captures in regex.captures_iter(text) {
+    for captures in ATTRIBUTE.captures_iter(text) {
         attributes.insert(
             captures[1].to_ascii_lowercase(),
             captures

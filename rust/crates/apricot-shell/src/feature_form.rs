@@ -152,6 +152,32 @@ impl FeatureForm {
         self.fields.iter().position(|field| field.label == label)
     }
 
+    /// Shows the form again with what the user entered and the focus in
+    /// `field`.
+    pub fn keep(&mut self, values: &FormValues, field: &str) {
+        for (index, shown) in self.fields.iter_mut().enumerate() {
+            if shown.id == field {
+                self.initial_focus = index;
+            }
+            match (&mut shown.kind, values.get(&shown.id)) {
+                (
+                    FormFieldKind::Text { value, .. } | FormFieldKind::File { value, .. },
+                    Some(FormValue::Text(entered)),
+                ) => value.clone_from(entered),
+                (FormFieldKind::Number { value, .. }, Some(FormValue::Number(entered))) => {
+                    *value = *entered;
+                }
+                (FormFieldKind::Choice { selected, .. }, Some(FormValue::Choice(entered))) => {
+                    *selected = *entered;
+                }
+                (FormFieldKind::Checkbox { checked }, Some(FormValue::Checkbox(entered))) => {
+                    *checked = *entered;
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Validates the complete response before any settings or side effects are committed.
     /// Numeric edit fields may supply text; both native adapters share this parser.
     ///

@@ -115,9 +115,7 @@ pub fn audio_filter_chain(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PitchMode, SpeedAudioMode, audio_filter_chain, mpv_pitch_property, rubberband_pitch_filter,
-    };
+    use super::{PitchMode, SpeedAudioMode, audio_filter_chain, mpv_pitch_property};
 
     #[test]
     fn speed_modes_match_python_arguments() {
@@ -143,14 +141,6 @@ mod tests {
         assert_eq!(
             scaletempo2.filter(),
             Some("@apricot_speed:scaletempo2=search-interval=50:window-size=20:max-speed=8.0")
-        );
-    }
-
-    #[test]
-    fn rubberband_pitch_filter_matches_python_format() {
-        assert_eq!(
-            rubberband_pitch_filter(1.05),
-            "@apricot_pitch:rubberband=transients=smooth:formant=preserved:pitch=quality:engine=finer:pitch-scale=1.0500"
         );
     }
 

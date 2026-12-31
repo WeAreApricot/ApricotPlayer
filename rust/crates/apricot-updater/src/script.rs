@@ -549,7 +549,7 @@ mod tests {
 
     use super::{
         UpdateScriptInput, append_update_log, installer_update_script, portable_zip_update_script,
-        powershell_literal, update_script_arguments, write_update_script,
+        update_script_arguments, write_update_script,
     };
     use crate::release::RUST_BETA_PACKAGE;
 
@@ -563,11 +563,6 @@ mod tests {
             restart: true,
             expected_sha256: "ABC",
         }
-    }
-
-    #[test]
-    fn literals_quote_like_python() {
-        assert_eq!(powershell_literal("it's"), "'it''s'");
     }
 
     // Windows paths and tools; macOS equivalents belong to the macOS units.

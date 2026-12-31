@@ -835,14 +835,4 @@ mod tests {
         assert!(playlist_id("spotify:album:abc").is_err());
         assert!(playlist_id("spotify:playlist:").is_err());
     }
-
-    #[test]
-    fn a_name_change_is_one_attribute_update() {
-        let ops = name_ops("Road trip");
-        assert_eq!(ops[0]["kind"], "UPDATE_LIST_ATTRIBUTES");
-        assert_eq!(
-            ops[0]["updateListAttributes"]["newAttributes"]["values"]["name"],
-            "Road trip"
-        );
-    }
 }

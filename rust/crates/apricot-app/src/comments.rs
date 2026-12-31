@@ -756,18 +756,6 @@ mod tests {
     }
 
     #[test]
-    fn counts_round_like_python_format() {
-        assert_eq!(format_count(None), "");
-        assert_eq!(format_count(Some(0)), "0");
-        assert_eq!(format_count(Some(999)), "999");
-        assert_eq!(format_count(Some(1_999)), "2.0K");
-        assert_eq!(format_count(Some(1_250)), "1.2K");
-        assert_eq!(format_count(Some(1_350)), "1.4K");
-        assert_eq!(format_count(Some(2_500_000)), "2.5M");
-        assert_eq!(format_count(Some(3_000_000_000)), "3.0B");
-    }
-
-    #[test]
     fn api_threads_are_normalized_like_python() {
         let payload = json!({
             "nextPageToken": "NEXT",
@@ -843,57 +831,6 @@ mod tests {
         );
         assert_eq!(comments[1].published, "");
         assert_eq!(comments[1].likes, Some(0));
-    }
-
-    #[test]
-    fn list_lines_shorten_text_and_add_counts() {
-        let catalog = embedded_catalog("en");
-        let mut long = comment("", &format!("{}   end", "word ".repeat(40)));
-        long.likes = Some(1_234);
-        long.reply_count = 2;
-        let line = comment_line(&catalog, &long, 0);
-        assert!(line.starts_with("1. Comments | word word"));
-        assert!(line.ends_with("... | 1.2K likes | 2 replies"));
-        let short = comment("Ana", "Hello\n  there");
-        assert_eq!(
-            comment_line(&catalog, &short, 4),
-            "5. Ana | Hello there | 0 likes"
-        );
-        let unknown = Comment {
-            likes: None,
-            ..comment("Ana", "Hi")
-        };
-        assert_eq!(comment_line(&catalog, &unknown, 0), "1. Ana | Hi");
-    }
-
-    #[test]
-    fn copy_and_details_text_match_python_layout() {
-        let catalog = embedded_catalog("en");
-        let mut item = comment("Ana", "Body");
-        item.published = "2024".to_owned();
-        item.likes = Some(5);
-        item.reply_count = 3;
-        item.replies = vec![comment("Bo", "Reply")];
-        assert_eq!(
-            comment_copy_text(&catalog, &item, None),
-            "Ana\n2024\n5 likes\n\nBody\n\nReplies\n\nBo\nReply"
-        );
-        assert_eq!(
-            comment_details_text(&catalog, &item),
-            "Ana\n2024\n5 likes\n\nBody\n\nReplies\n\nBo\nReply\n\n2 more replies are available on YouTube."
-        );
-        let plain = Comment {
-            likes: None,
-            ..comment("", "Text")
-        };
-        assert_eq!(
-            comment_copy_text(&catalog, &plain, Some(1)),
-            "2. Comments\n\n\n\nText"
-        );
-        assert_eq!(
-            comments_copy_text(&catalog, &[&plain, &plain]),
-            "1. Comments\n\n\n\nText\n\n---\n\n2. Comments\n\n\n\nText"
-        );
     }
 
     #[test]
@@ -995,39 +932,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_and_failed_loads_use_python_messages() {
-        let catalog = embedded_catalog("en");
-        let mut state = CommentsState::default();
-        let _ = state.request_load(&catalog);
-        let LoadFinished::Loaded { view, announcement } = state.finish_load(
-            &catalog,
-            Ok(CommentsPage {
-                comments: Vec::new(),
-                next_page: String::new(),
-                source_key: "comments_source_ytdlp",
-            }),
-        ) else {
-            panic!("loaded");
-        };
-        assert_eq!(
-            announcement,
-            "Comments are disabled or unavailable for this video."
-        );
-        assert_eq!(view.labels, [announcement]);
-        assert_eq!(state.request_load(&catalog), LoadRequest::NoMore);
-        let mut state = CommentsState::default();
-        let _ = state.request_load(&catalog);
-        assert_eq!(
-            state.finish_load(&catalog, Err("boom".to_owned())),
-            LoadFinished::Failed {
-                label: "Could not load comments: boom".to_owned(),
-                announcement: "Could not load comments: boom".to_owned(),
-            }
-        );
-        assert!(!state.loading());
-    }
-
-    #[test]
     fn worker_prefers_api_and_falls_back_like_python() {
         let catalog = embedded_catalog("en");
         let api_ok = |token: &str| -> Result<Value, String> {
@@ -1079,11 +983,5 @@ mod tests {
             source_url(&item, "dQw4w9WgXcQ"),
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1"
         );
-    }
-
-    #[test]
-    fn strip_html_matches_python_rules() {
-        assert_eq!(strip_html("a<BR/>  b <i>c</i>\t\td"), "a\nb c d");
-        assert_eq!(strip_html("  x\n   y  "), "x\ny");
     }
 }

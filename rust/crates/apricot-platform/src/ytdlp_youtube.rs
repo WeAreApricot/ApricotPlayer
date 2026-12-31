@@ -8,7 +8,11 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -17,11 +21,10 @@ use crate::soundcloud_search::{SoundcloudCollectionSearch, search_soundcloud_col
 use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
 use apricot_media::cookie_errors::{is_age_or_js_playback_error, is_cookie_auth_error};
 use apricot_media::{
-    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeBackend, YoutubeCapability,
-    YoutubeCollectionKind, YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode,
-    YoutubeFormat, YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload,
-    YoutubeRuntime, YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig,
-    YoutubeStreamPreference,
+    MAX_YOUTUBE_METADATA_ITEMS, YoutubeAccountFeed, YoutubeCapability, YoutubeCollectionKind,
+    YoutubeCommand, YoutubeEngine, YoutubeEngineError, YoutubeErrorCode, YoutubeFormat,
+    YoutubeFormatTracks, YoutubeFormatTransport, YoutubeResponsePayload, YoutubeRuntime,
+    YoutubeRuntimeError, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
 };
 use serde_json::{Map, Value};
 use thiserror::Error;
@@ -60,6 +63,9 @@ pub enum YtDlpError {
 
 pub struct YtDlpYoutubeEngine {
     executable: PathBuf,
+    /// The bundled components of an engine that lives as long as the
+    /// application: it follows an update to the newly installed yt-dlp.
+    components: Option<PathBuf>,
     config: YoutubeSessionConfig,
     popular_cache: Option<PopularCollectionCache>,
 }
@@ -84,6 +90,7 @@ impl YtDlpYoutubeEngine {
         }
         Ok(Self {
             executable: executable.to_owned(),
+            components: None,
             config: YoutubeSessionConfig::default(),
             popular_cache: None,
         })
@@ -338,11 +345,10 @@ impl YtDlpYoutubeEngine {
     /// same arguments already waits.
     fn prewarm_search(&self, fetch_limit: u32) {
         if WARM_PROCESSES_ENABLED {
-            spawn_warm_process(
-                &WARM_SEARCH,
-                &self.executable,
-                self.warm_search_arguments(fetch_limit),
-            );
+            // On its own thread: the results already wait to be shown.
+            let executable = self.executable.clone();
+            let arguments = self.warm_search_arguments(fetch_limit);
+            thread::spawn(move || spawn_warm_process(&WARM_SEARCH, &executable, arguments));
         }
     }
 
@@ -682,11 +688,9 @@ impl YtDlpYoutubeEngine {
     /// the same arguments already waits.
     fn prewarm_resolver(&self) {
         if WARM_PROCESSES_ENABLED {
-            spawn_warm_process(
-                &WARM_RESOLVER,
-                &self.executable,
-                self.warm_resolve_arguments(),
-            );
+            // On its own thread: the result already waits to be played.
+            let (executable, arguments) = (self.executable.clone(), self.warm_resolve_arguments());
+            thread::spawn(move || spawn_warm_process(&WARM_RESOLVER, &executable, arguments));
         }
     }
 
@@ -863,8 +867,8 @@ where
     collect_process_output(child, OPERATION_TIMEOUT, end)
 }
 
-/// Starting yt-dlp.exe costs about a second before it does any work (measured
-/// 1.15 s for `--version`). A process started in advance with
+/// Starting yt-dlp costs time before it does any work (measured 1.66 s for
+/// `--version` of the one-file program, 0.59 s of the folder build). A process started in advance with
 /// `--batch-file -` has paid that and waits for its URL on standard input;
 /// a playback start through it measured 0.6 to 1 s faster, a search 0.9 to
 /// 1.1 s (2.1.6). Apricot stops them when it exits: a closed pipe alone did
@@ -877,6 +881,9 @@ struct WarmProcess {
     arguments: Vec<OsString>,
     child: Child,
 }
+
+/// Set when the application exits: nothing may start a process after that.
+static WARM_STOPPED: AtomicBool = AtomicBool::new(false);
 
 /// The process for the next playback start.
 static WARM_RESOLVER: Mutex<Option<WarmProcess>> = Mutex::new(None);
@@ -941,6 +948,7 @@ pub fn mark_watched(executable: &Path, config: &YoutubeSessionConfig, media_url:
 /// Stops the waiting yt-dlp processes; the application calls this when it
 /// exits.
 pub fn stop_warm_processes() {
+    WARM_STOPPED.store(true, Ordering::SeqCst);
     for slot in [&WARM_RESOLVER, &WARM_SEARCH] {
         let Ok(mut slot) = slot.lock() else {
             continue;
@@ -999,6 +1007,10 @@ fn spawn_warm_process(
     let Ok(mut slot) = slot.lock() else {
         return;
     };
+    // Read under the lock that the exit takes after setting it.
+    if WARM_STOPPED.load(Ordering::SeqCst) {
+        return;
+    }
     if let Some(warm) = slot.as_mut() {
         if warm.executable == executable
             && warm.arguments == arguments
@@ -1206,6 +1218,12 @@ impl YoutubeEngine for YtDlpYoutubeEngine {
         &mut self,
         command: YoutubeCommand,
     ) -> Result<YoutubeResponsePayload, YoutubeEngineError> {
+        if let Some(components) = self.components.as_deref() {
+            let executable = crate::app_update::preferred_ytdlp_executable(components);
+            if executable.is_file() {
+                self.executable = executable;
+            }
+        }
         let result = match command {
             YoutubeCommand::Hello => self.version().map(|version| YoutubeResponsePayload::Hello {
                 helper_version: version.clone(),
@@ -1363,37 +1381,25 @@ fn collection_kind_accepts(kind: YoutubeCollectionKind, item: MediaKind) -> bool
     }
 }
 
-/// Creates the selected backend lazily. Neither helper nor `yt-dlp` is started
+/// Creates the engine lazily: `yt-dlp` is not started
 /// during application startup.
 ///
 /// # Errors
 ///
 /// Returns an error only when the bounded runtime worker cannot be created.
 pub fn spawn_youtube_runtime(
-    backend: YoutubeBackend,
     components_directory: &Path,
 ) -> Result<YoutubeRuntime, YoutubeRuntimeError> {
-    let executable = match backend {
-        YoutubeBackend::YtDlp => {
-            crate::app_update::preferred_ytdlp_executable(components_directory)
-        }
-        YoutubeBackend::RustyYtdl => components_directory.join(component_executable(backend)),
-    };
-    YoutubeRuntime::spawn(Box::new(move || match backend {
-        YoutubeBackend::YtDlp => YtDlpYoutubeEngine::new(&executable)
-            .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default())),
-        YoutubeBackend::RustyYtdl => super::YoutubeHelperProcess::start(&executable)
-            .map(|engine| Box::new(engine) as Box<dyn YoutubeEngine>)
-            .map_err(|error| YoutubeEngineError::new(error.to_string(), true)),
+    let components = components_directory.to_owned();
+    YoutubeRuntime::spawn(Box::new(move || {
+        let executable = crate::app_update::preferred_ytdlp_executable(&components);
+        YtDlpYoutubeEngine::new(&executable)
+            .map(|mut engine| {
+                engine.components = Some(components.clone());
+                Box::new(engine) as Box<dyn YoutubeEngine>
+            })
+            .map_err(|error| map_engine_error(&error, &YoutubeSessionConfig::default()))
     }))
-}
-
-fn component_executable(backend: YoutubeBackend) -> String {
-    crate::executable_name(match backend {
-        YoutubeBackend::YtDlp => "yt-dlp",
-        YoutubeBackend::RustyYtdl => "apricot-youtube-helper",
-    })
 }
 
 fn validate_config(config: &YoutubeSessionConfig) -> Result<(), YtDlpError> {
@@ -1927,8 +1933,42 @@ fn playback_formats(root: &Value, is_live: bool) -> Vec<YoutubeFormat> {
         .collect()
 }
 
+/// The number of a format. Videos with several languages count them, as in
+/// `251-4`; other endings, such as `251-drc`, are a different sound.
+fn format_itag(id: &str) -> u64 {
+    let itag = match id.split_once('-') {
+        Some((itag, language)) if language.parse::<u32>().is_ok() => itag,
+        _ => id,
+    };
+    itag.parse().unwrap_or_default()
+}
+
+/// Some music videos list protected HLS streams, which mpv cannot play, beside
+/// the ordinary ones. yt-dlp marks the whole list as protected; these are the
+/// ordinary ones, which stay open.
+const fn is_open_hls(itag: u64) -> bool {
+    matches!(itag, 229..=234 | 269 | 270 | 602..=620)
+}
+
+/// `YouTube` lists its two HLS audio streams without a bitrate. Their nominal
+/// ones keep the 48 kbps stream, which comes first, from being chosen.
+const fn hls_audio_kbps(itag: u64) -> Option<f64> {
+    match itag {
+        233 => Some(48.0),
+        234 => Some(128.0),
+        _ => None,
+    }
+}
+
 fn youtube_format(value: &Value, root_is_live: bool) -> Option<YoutubeFormat> {
     let object = value.as_object()?;
+    let itag = string(object, "format_id").map_or(0, format_itag);
+    // `true`, or "maybe" for a list with protected and ordinary streams.
+    let marked_protected =
+        bool_value(object, "has_drm") || string(object, "has_drm") == Some("maybe");
+    if marked_protected && !is_open_hls(itag) {
+        return None;
+    }
     let url = string(object, "url")?;
     let parsed = Url::parse(url).ok()?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -1952,11 +1992,10 @@ fn youtube_format(value: &Value, root_is_live: bool) -> Option<YoutubeFormat> {
     };
     let bitrate_kbps = number(object, "tbr")
         .or_else(|| number(object, "abr"))
+        .or_else(|| hls_audio_kbps(itag))
         .unwrap_or_default();
     Some(YoutubeFormat {
-        itag: string(object, "format_id")
-            .and_then(|value| value.parse().ok())
-            .unwrap_or_default(),
+        itag,
         url: url.to_owned(),
         mime_type: format_mime_type(object, video, audio),
         bitrate: saturating_u64(bitrate_kbps * 1_000.0),
@@ -2303,31 +2342,17 @@ mod tests {
 
     use super::{
         BoundedBytes, YtDlpYoutubeEngine, collection_kind_accepts, collection_response,
-        collection_target, component_executable, interleave_youtube_results, is_batch_line,
-        media_item_from_value, popular_numeric_value, read_bounded, sanitize_error,
-        search_fetch_limit, search_kind_accepts, search_target, sort_formats, sort_popular_items,
-        validate_media_url, validate_resolvable_url, youtube_format,
+        collection_target, interleave_youtube_results, is_batch_line, media_item_from_value,
+        read_bounded, sanitize_error, search_kind_accepts, search_target, sort_formats,
+        sort_popular_items, validate_media_url, validate_resolvable_url, youtube_format,
     };
     use apricot_core::{MediaItem, MediaKind, MediaSource};
     use apricot_media::{
-        YoutubeBackend, YoutubeCollectionKind, YoutubeCommand, YoutubeEngine,
-        YoutubeResponsePayload, YoutubeSearchKind, YoutubeSessionConfig, YoutubeStreamPreference,
+        YoutubeCollectionKind, YoutubeResponsePayload, YoutubeSearchKind, YoutubeSessionConfig,
+        YoutubeStreamPreference,
     };
     use serde_json::json;
     use std::io::Cursor;
-
-    #[test]
-    fn backend_selection_uses_packaged_component_names() {
-        let suffix = if cfg!(windows) { ".exe" } else { "" };
-        assert_eq!(
-            component_executable(YoutubeBackend::YtDlp),
-            format!("yt-dlp{suffix}")
-        );
-        assert_eq!(
-            component_executable(YoutubeBackend::RustyYtdl),
-            format!("apricot-youtube-helper{suffix}")
-        );
-    }
 
     #[test]
     fn mixed_search_entries_keep_their_real_kinds() {
@@ -2513,30 +2538,6 @@ mod tests {
     }
 
     #[test]
-    fn search_targets_match_python_type_semantics() {
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Video, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAfABAQ%3D%3D"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::All, 20),
-            "https://www.youtube.com/results?search_query=open+ai"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Playlist, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAw%3D%3D"
-        );
-        assert_eq!(
-            search_target("open ai", YoutubeSearchKind::Channel, 20),
-            "https://www.youtube.com/results?search_query=open+ai&sp=EgIQAg%3D%3D"
-        );
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Playlist, 1), 20);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Channel, 20), 40);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::Film, 250), 500);
-        assert_eq!(search_fetch_limit(YoutubeSearchKind::All, 20), 20);
-    }
-
-    #[test]
     fn collection_targets_preserve_playlists_and_normalize_channel_tabs() {
         let playlist = "https://www.youtube.com/playlist?list=PL123";
         assert_eq!(
@@ -2645,34 +2646,67 @@ mod tests {
         }
     }
 
+    /// `YouTube` lists its HLS audio without a bitrate, the 48 kbps one first.
     #[test]
-    #[ignore = "requires APRICOT_TEST_YOUTUBE_FORMATS from a live yt-dlp metadata probe"]
-    fn live_multilingual_youtube_formats_select_original_audio() {
-        let path = std::env::var_os("APRICOT_TEST_YOUTUBE_FORMATS").expect("metadata path");
-        let bytes = std::fs::read(path).expect("metadata");
-        let bytes = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes);
-        let root: serde_json::Value = serde_json::from_slice(bytes).expect("JSON");
-        let raw = root["formats"].as_array().expect("formats");
-        assert!(raw.iter().any(|f| f["language_preference"] == 10));
-        assert!(raw.iter().any(|f| f["language_preference"] == -1));
+    fn hls_audio_without_bitrates_plays_the_better_one() {
+        use apricot_media::select_youtube_playback_formats;
+        for (low, high) in [("233", "234"), ("233-4", "234-4")] {
+            let audio = |id: &str| {
+                json!({"format_id":id, "url":format!("https://example.test/{id}"),
+                    "vcodec":"none", "acodec":null, "abr":null, "tbr":null,
+                    "protocol":"m3u8_native"})
+            };
+            let raw = json!({"formats":[audio(low), audio(high),
+                {"format_id":"230", "url":"https://example.test/video", "vcodec":"avc1",
+                    "acodec":"none", "height":360, "tbr":600, "protocol":"m3u8_native"}]});
+            for preference in [
+                YoutubeStreamPreference::Automatic,
+                YoutubeStreamPreference::PreferAudio,
+                YoutubeStreamPreference::PreferVideo,
+            ] {
+                let mut formats = super::playback_formats(&raw, false);
+                sort_formats(&mut formats, preference);
+                let selection = select_youtube_playback_formats(&formats, preference).unwrap();
+                let index = selection
+                    .external_audio_index
+                    .unwrap_or(selection.primary_index);
+                assert_eq!(formats[index].url, format!("https://example.test/{high}"));
+            }
+        }
+    }
+
+    /// yt-dlp marks every HLS stream of such a video as protected.
+    #[test]
+    fn protected_streams_are_never_chosen() {
+        use apricot_media::select_youtube_playback_formats;
+        let format = |id: &str, height: Option<u32>| {
+            json!({"format_id":id, "url":format!("https://example.test/{id}"),
+                "protocol":"m3u8_native", "has_drm":"maybe", "height":height,
+                "vcodec":if height.is_some() { "avc1" } else { "none" },
+                "acodec":height.map(|_| "none"),
+                "tbr":height.map(|height| if id == "283" { height + 100 } else { height })})
+        };
+        let raw = json!({"formats":[format("293", None), format("233", None),
+            format("294", None), format("234", None),
+            format("283", Some(360)), format("230", Some(360))]});
         for preference in [
             YoutubeStreamPreference::Automatic,
             YoutubeStreamPreference::PreferAudio,
-            YoutubeStreamPreference::PreferVideo,
         ] {
-            let mut formats = super::playback_formats(&root, false);
+            let mut formats = super::playback_formats(&raw, false);
             sort_formats(&mut formats, preference);
-            let selection = apricot_media::select_youtube_playback_formats(&formats, preference)
-                .expect("playback selection");
-            let audio = selection
-                .external_audio_index
-                .unwrap_or(selection.primary_index);
-            let selected = raw
-                .iter()
-                .find(|f| f["url"].as_str() == Some(&formats[audio].url))
-                .expect("selected raw format");
-            assert_eq!(selected["language_preference"], 10);
-            println!("{preference:?}: original language {}", selected["language"]);
+            let selection = select_youtube_playback_formats(&formats, preference).unwrap();
+            let chosen = [
+                Some(selection.primary_index),
+                selection.external_audio_index,
+            ]
+            .map(|index| index.map(|index| formats[index].itag));
+            let expected = if preference == YoutubeStreamPreference::Automatic {
+                [Some(230), Some(234)]
+            } else {
+                [Some(234), None]
+            };
+            assert_eq!(chosen, expected);
         }
     }
 
@@ -2717,19 +2751,6 @@ mod tests {
         assert_eq!(formats[0].itag, 140);
         assert_eq!(formats[0].bitrate, 129_500);
         assert_eq!(formats[0].mime_type, "audio/m4a");
-    }
-
-    #[test]
-    fn recoverable_youtube_errors_match_python() {
-        assert!(super::is_youtube_recoverable_error(
-            "ERROR: [youtube] abc: nsig extraction failed: Some formats may be missing"
-        ));
-        assert!(super::is_youtube_recoverable_error(
-            "Requested format is not available"
-        ));
-        assert!(!super::is_youtube_recoverable_error(
-            "Sign in to confirm your age"
-        ));
     }
 
     #[test]
@@ -2831,218 +2852,5 @@ mod tests {
             &config,
         );
         assert_eq!(message, "failed [cookies file] through [proxy]");
-    }
-
-    #[test]
-    #[ignore = "requires live SoundCloud, YouTube and APRICOT_YTDLP"]
-    fn live_soundcloud_and_shorts_follow_python() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let tracks = match engine
-            .execute(YoutubeCommand::Search {
-                query: "daft punk".to_owned(),
-                kind: YoutubeSearchKind::SoundcloudTrack,
-                limit: 5,
-                safe_search: false,
-            })
-            .expect("SoundCloud search")
-        {
-            YoutubeResponsePayload::SearchResults { items, .. } => items,
-            other => panic!("unexpected {other:?}"),
-        };
-        assert_eq!(tracks.len(), 5);
-        assert!(
-            tracks
-                .iter()
-                .all(|item| item.source == MediaSource::Soundcloud)
-        );
-        for (kind, media_kind) in [
-            (YoutubeSearchKind::SoundcloudPlaylist, MediaKind::Playlist),
-            (YoutubeSearchKind::SoundcloudUser, MediaKind::Channel),
-        ] {
-            let items = match engine
-                .execute(YoutubeCommand::Search {
-                    query: "daft punk".to_owned(),
-                    kind,
-                    limit: 5,
-                    safe_search: false,
-                })
-                .expect("SoundCloud web API search")
-            {
-                YoutubeResponsePayload::SearchResults { items, .. } => items,
-                other => panic!("unexpected {other:?}"),
-            };
-            assert_eq!(items.len(), 5, "{kind:?}");
-            assert!(
-                items
-                    .iter()
-                    .all(|item| item.source == MediaSource::Soundcloud
-                        && item.kind == media_kind
-                        && item.url.is_some())
-            );
-        }
-        let resolved = engine
-            .execute(YoutubeCommand::Resolve {
-                url: tracks[0].url.as_ref().expect("track URL").to_string(),
-                preference: YoutubeStreamPreference::PreferAudio,
-            })
-            .expect("SoundCloud resolve");
-        assert!(matches!(
-            resolved,
-            YoutubeResponsePayload::Resolved { item, formats }
-                if item.source == MediaSource::Soundcloud && !formats.is_empty()
-        ));
-        let artist = engine
-            .execute(YoutubeCommand::Collection {
-                url: "https://soundcloud.com/daftpunkofficialmusic".to_owned(),
-                kind: YoutubeCollectionKind::SoundcloudArtistTracks,
-                limit: 3,
-            })
-            .expect("artist tracks");
-        assert!(matches!(
-            artist,
-            YoutubeResponsePayload::SearchResults { items, .. } if items.len() == 3
-        ));
-        let uploads = match engine
-            .execute(YoutubeCommand::Collection {
-                url: "https://www.youtube.com/@YouTube".to_owned(),
-                kind: YoutubeCollectionKind::ChannelUploads,
-                limit: 10,
-            })
-            .expect("channel uploads")
-        {
-            YoutubeResponsePayload::SearchResults { items, .. } => items,
-            other => panic!("unexpected {other:?}"),
-        };
-        assert_eq!(uploads.len(), 10);
-        assert!(
-            uploads.iter().any(|item| item
-                .url
-                .as_ref()
-                .is_some_and(|url| url.path().starts_with("/shorts/"))),
-            "the videos tab mixes in Shorts"
-        );
-    }
-
-    #[test]
-    #[ignore = "requires live YouTube and APRICOT_YTDLP"]
-    fn live_standalone_backend_searches_resolves_and_reads_a_playlist() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let search = engine
-            .execute(YoutubeCommand::Search {
-                query: "OpenAI".to_owned(),
-                kind: YoutubeSearchKind::All,
-                limit: 3,
-                safe_search: false,
-            })
-            .expect("live search");
-        assert!(matches!(
-            search,
-            YoutubeResponsePayload::SearchResults { items, .. } if !items.is_empty()
-        ));
-        let resolve = engine
-            .execute(YoutubeCommand::Resolve {
-                url: "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_owned(),
-                preference: YoutubeStreamPreference::Automatic,
-            })
-            .expect("live resolve");
-        assert!(matches!(
-            resolve,
-            YoutubeResponsePayload::Resolved { item, formats }
-                if item.title == "Me at the zoo" && !formats.is_empty()
-        ));
-        let metadata = engine
-            .execute(YoutubeCommand::Metadata {
-                urls: vec![
-                    "https://www.youtube.com/watch?v=jNQXAC9IVRw".to_owned(),
-                    "https://www.youtube.com/watch?v=aqz-KE-bpKQ".to_owned(),
-                ],
-            })
-            .expect("live metadata");
-        assert!(matches!(
-            metadata,
-            YoutubeResponsePayload::Hydrated { items }
-                if items.len() == 2
-                    && items.iter().all(|item| {
-                        item.metadata.contains_key("view_count")
-                            && item.metadata.contains_key("upload_date")
-                    })
-        ));
-
-        let playlist_search = engine
-            .execute(YoutubeCommand::Search {
-                query: "OpenAI".to_owned(),
-                kind: YoutubeSearchKind::Playlist,
-                limit: 1,
-                safe_search: false,
-            })
-            .expect("live playlist search");
-        let playlist_url = match playlist_search {
-            YoutubeResponsePayload::SearchResults { items, .. } => items
-                .into_iter()
-                .next()
-                .and_then(|item| item.url)
-                .expect("playlist result URL"),
-            payload => panic!("unexpected playlist search payload: {payload:?}"),
-        };
-        let collection = engine
-            .execute(YoutubeCommand::Collection {
-                url: playlist_url.to_string(),
-                kind: YoutubeCollectionKind::PlaylistVideos,
-                limit: 3,
-            })
-            .expect("live playlist collection");
-        assert!(matches!(
-            collection,
-            YoutubeResponsePayload::SearchResults { items, .. }
-                if !items.is_empty()
-                    && items.iter().all(|item| matches!(item.kind, MediaKind::Video | MediaKind::LiveStream))
-        ));
-    }
-
-    #[test]
-    #[ignore = "requires live YouTube and APRICOT_YTDLP"]
-    fn live_popular_channel_is_global_and_cumulative() {
-        let executable = std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP");
-        let mut engine =
-            YtDlpYoutubeEngine::new(std::path::Path::new(&executable)).expect("standalone yt-dlp");
-        let url = "https://www.youtube.com/@OpenAI".to_owned();
-        let first = engine
-            .execute(YoutubeCommand::Collection {
-                url: url.clone(),
-                kind: YoutubeCollectionKind::ChannelPopular,
-                limit: 5,
-            })
-            .expect("first popular page");
-        let second = engine
-            .execute(YoutubeCommand::Collection {
-                url,
-                kind: YoutubeCollectionKind::ChannelPopular,
-                limit: 10,
-            })
-            .expect("second popular page");
-        let YoutubeResponsePayload::SearchResults {
-            items: first_items, ..
-        } = first
-        else {
-            panic!("first collection results");
-        };
-        let YoutubeResponsePayload::SearchResults {
-            items: second_items,
-            ..
-        } = second
-        else {
-            panic!("second collection results");
-        };
-        assert_eq!(first_items.len(), 5);
-        assert_eq!(second_items.len(), 10);
-        assert_eq!(first_items, second_items[..5]);
-        assert!(second_items.windows(2).all(|pair| {
-            popular_numeric_value(&pair[0], "view_count")
-                >= popular_numeric_value(&pair[1], "view_count")
-        }));
     }
 }

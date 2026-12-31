@@ -23,6 +23,25 @@ struct Dialogs {
 }
 
 impl DriveSyncUi for Dialogs {
+    fn finish_pending(&mut self, sync: &mut DriveSync, catalog: &apricot_core::TranslationCatalog) {
+        // SAFETY: the choice dialog has returned. with_sync still owns
+        // the sync state, preventing reentry from the window timer.
+        unsafe {
+            let Some(state) = state_mut(self.owner) else {
+                return;
+            };
+            let busy = state.settings_open
+                || !IsWindowEnabled(self.owner).as_bool()
+                || !matches!(state.view, MainView::MainMenu | MainView::Player);
+            if let Some(report) = sync.tick(&mut state.application, catalog, busy) {
+                apply(self.owner, &report);
+                if report.prompt {
+                    sync.show_pending(catalog, self);
+                }
+            }
+        }
+    }
+
     fn form(&mut self, form: &apricot_shell::FeatureForm) -> Option<apricot_shell::FormValues> {
         crate::feature_form_win32::show(self.owner, form)
     }
@@ -131,6 +150,12 @@ pub(super) unsafe fn show(window: HWND) {
     with_sync(window, |sync, catalog, dialogs| sync.open(catalog, dialogs));
 }
 
+pub(super) unsafe fn settings(window: HWND) {
+    with_sync(window, |sync, catalog, dialogs| {
+        sync.open_settings(catalog, dialogs);
+    });
+}
+
 /// `drive_sync_now`.
 pub(super) unsafe fn sync_now(window: HWND) {
     with_sync(window, |sync, catalog, dialogs| {
@@ -170,7 +195,7 @@ unsafe fn apply(window: HWND, report: &Report) {
         state.source_tools.invalidate_synced_lists();
     }
     if report.settings_changed() {
-        super::apply_integrations(window);
+        let _ = super::apply_integrations(window);
         let _ = super::apply_global_shortcuts(window);
     }
     // As after Settings: a synced equalizer replaces the player's own, but

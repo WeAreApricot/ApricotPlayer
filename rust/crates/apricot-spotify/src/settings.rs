@@ -136,6 +136,11 @@ pub fn set_folder(app_data: &Path) {
     let _ = FILE.set(app_data.join("spotify").join("settings.json"));
 }
 
+/// Another file next to the settings.
+pub(crate) fn file(name: &str) -> Option<PathBuf> {
+    Some(FILE.get()?.with_file_name(name))
+}
+
 /// The saved settings, or the defaults.
 pub fn load() -> SpotifySettings {
     FILE.get()

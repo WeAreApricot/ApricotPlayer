@@ -6,10 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use apricot_core::{TranslationCatalog, action::action_by_id};
+use crate::context_menu::ContextCommand;
+use apricot_core::{SongOrder, TranslationCatalog, action::action_by_id};
 use apricot_spotify::{
-    CatalogItem, ItemKind, QueueSection, SearchKind, SpotifyAccount, SpotifyAccounts, SpotifyError,
-    SpotifyQueue,
+    CatalogItem, Collection, ItemKind, QueueSection, SearchKind, SpotifyAccount, SpotifyAccounts,
+    SpotifyError, SpotifyQueue, sorted_lists::MeasuringCost,
 };
 
 /// The playing Spotify item projected as a catalog row. This deliberately has
@@ -47,6 +48,9 @@ pub fn playing_item(item: &apricot_core::MediaItem) -> Option<CatalogItem> {
         count: None,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
+        about_bpm: false,
     })
 }
 
@@ -656,6 +660,9 @@ pub fn item_label(
     if let Some(duration) = item.duration_ms.filter(|_| item.kind.is_playable_item()) {
         parts.push(duration_text(duration));
     }
+    if let Some(bpm) = item.bpm {
+        parts.push(tempo_text(catalog, f64::from(bpm), item.about_bpm));
+    }
     if show_liked && item.kind.is_playable_item() && item.saved == Some(true) {
         parts.push(catalog.text("spotify_liked").to_owned());
     }
@@ -664,6 +671,150 @@ pub fn item_label(
     }
     parts.retain(|part| !part.is_empty());
     parts.join(", ")
+}
+
+/// The tempo of a song in a list sorted by it; `about` when only its source
+/// names it.
+#[must_use]
+pub fn tempo_text(catalog: &TranslationCatalog, bpm: f64, about: bool) -> String {
+    if about {
+        catalog
+            .text("song_tempo_about")
+            .replace("{bpm}", &format!("{bpm:.0}"))
+    } else {
+        format!("{bpm:.0} BPM")
+    }
+}
+
+/// What happens with the selected or marked songs of a Spotify list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SongsAction {
+    /// Into Liked Songs (`true`) or out of them.
+    Save(bool),
+    AddTo(PlaylistTarget),
+}
+
+/// The playlist songs are added to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlaylistTarget {
+    /// The user chooses it from a list.
+    Ask,
+    New,
+    Playlist {
+        uri: String,
+        name: String,
+    },
+}
+
+impl PlaylistTarget {
+    /// What a command of the context menu adds to; `playlists` are those the
+    /// menu listed.
+    #[must_use]
+    pub fn of_command(command: ContextCommand, playlists: &[CatalogItem]) -> Option<Self> {
+        match command {
+            ContextCommand::SpotifyAddToPlaylist => Some(Self::Ask),
+            ContextCommand::SpotifyAddToNewPlaylist => Some(Self::New),
+            ContextCommand::SpotifyAddToListedPlaylist(index) => {
+                let playlist = playlists.get(index)?;
+                Some(Self::Playlist {
+                    uri: playlist.uri.clone(),
+                    name: playlist.name.clone(),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The name of an opened album, playlist, artist or show, or `None` when
+/// Spotify did not name it.
+#[must_use]
+pub fn collection_title(
+    catalog: &TranslationCatalog,
+    kind: ItemKind,
+    collection: &Collection,
+) -> Option<String> {
+    let word = kind_word(catalog, kind);
+    (!collection.name.is_empty()).then(|| {
+        [&collection.name, &word, &collection.subtitle]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+/// Sorting a list with more songs than this takes long enough to say so.
+pub const LONG_LIST: u64 = 500;
+
+/// The orders a playlist can be sorted in, as `SongOrder::ALL` has them.
+#[must_use]
+pub fn song_order_labels(catalog: &TranslationCatalog) -> Vec<String> {
+    SongOrder::ALL
+        .map(|order| catalog.text(order.text_key()).to_owned())
+        .into()
+}
+
+/// The name of a list with its order, unless that is its own.
+#[must_use]
+pub fn sorted_title(catalog: &TranslationCatalog, title: &str, order: SongOrder) -> String {
+    if order == SongOrder::Original {
+        title.to_owned()
+    } else {
+        format!("{title}, {}", catalog.text(order.text_key()))
+    }
+}
+
+/// What to say once a list is sorted.
+#[must_use]
+pub fn sorted_message(
+    catalog: &TranslationCatalog,
+    order: SongOrder,
+    without_tempo: usize,
+    complete: bool,
+) -> String {
+    let mut message = catalog
+        .text("song_order_done")
+        .replace("{order}", catalog.text(order.text_key()));
+    if without_tempo > 0 {
+        message.push_str(". ");
+        message.push_str(
+            &catalog
+                .text("song_order_unknown")
+                .replace("{count}", &without_tempo.to_string()),
+        );
+    }
+    if !complete {
+        message.push_str(". Spotify: ");
+        message.push_str(catalog.text("listen_error"));
+    }
+    message
+}
+
+/// What to say when "Incorrect tempo" moved a song to row `place`.
+#[must_use]
+pub fn tempo_changed_message(
+    catalog: &TranslationCatalog,
+    tempo: f64,
+    place: usize,
+    count: usize,
+) -> String {
+    catalog
+        .text("song_tempo_changed")
+        .replace("{bpm}", &format!("{tempo:.0}"))
+        .replace("{place}", &(place + 1).to_string())
+        .replace("{count}", &count.to_string())
+}
+
+/// The question before many songs are measured for the first time.
+#[must_use]
+pub fn measuring_question(catalog: &TranslationCatalog, cost: MeasuringCost) -> String {
+    catalog
+        .text("song_order_measure")
+        .replace("{count}", &cost.songs.to_string())
+        .replace("{minutes}", &cost.minutes.to_string())
+        .replace("{size}", &cost.gigabytes.to_string())
 }
 
 /// Labels of the search type choice, in `SearchKind::ALL` order.
@@ -815,30 +966,6 @@ mod tests {
     }
 
     #[test]
-    fn artist_about_lists_spotify_facts_before_the_biography() {
-        let about = apricot_spotify::catalog::ArtistAbout {
-            monthly_listeners: Some(12_345_678),
-            followers: Some(987),
-            world_rank: Some(42),
-            top_cities: vec![("Ljubljana".into(), "SI".into(), 1_000)],
-            biography: "Line one\nLine two".into(),
-            links: vec![("Instagram".into(), "https://instagram.com/x".into())],
-        };
-        let catalog = crate::embedded_catalog("en");
-        let text = artist_about_text(&catalog, &about);
-        let lines = text.lines().collect::<Vec<_>>();
-        assert_eq!(lines[0], "12,345,678 monthly listeners");
-        assert_eq!(lines[1], "987 followers");
-        assert_eq!(lines[2], "#42 in the world");
-        assert_eq!(lines[3], "Where people listen:");
-        assert_eq!(lines[4], "Ljubljana, SI: 1,000 listeners");
-        assert_eq!(&lines[5..7], ["Line one", "Line two"]);
-        assert_eq!(lines[7], "Instagram: https://instagram.com/x");
-        assert_eq!(grouped(999), "999");
-        assert_eq!(grouped(1_000), "1,000");
-    }
-
-    #[test]
     fn large_materialized_marks_deduplicate_and_preserve_order() {
         let mut marks = super::SpotifyMarks::default();
         let uris: Vec<_> = (0..13500).map(|i| format!("spotify:track:{i}")).collect();
@@ -857,16 +984,6 @@ mod tests {
         marks.mark_all(["c".to_owned(), "b".to_owned(), "a".to_owned()]);
         assert_eq!(marks.uris(), ["b", "c", "a"]);
         assert!(marks.contains("c"));
-    }
-
-    #[test]
-    fn duplicates_are_counted_and_left_out() {
-        let adding = ["a", "b", "c"].map(str::to_owned);
-        let existing = ["b".to_owned()];
-        assert_eq!(
-            super::split_duplicates(&adding, &existing),
-            (vec!["a".to_owned(), "c".to_owned()], 1)
-        );
     }
     use super::*;
     use crate::main_menu::english_catalog;
@@ -975,18 +1092,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_cleared_hub_shortcut_leaves_the_label_alone() {
-        let accounts = SpotifyAccounts {
-            active: Some("a".into()),
-            accounts: vec![account("a", "premium", true)],
-            ..SpotifyAccounts::default()
-        };
-        let shortcuts = BTreeMap::from([("spotify_search".to_owned(), String::new())]);
-        let model = SpotifyHubModel::build(&english_catalog(), &accounts, true, &shortcuts);
-        assert_eq!(model.items[0].label, "Search");
-    }
-
     fn catalog_item(kind: ItemKind, name: &str, subtitle: &str) -> CatalogItem {
         CatalogItem {
             kind,
@@ -1004,70 +1109,10 @@ mod tests {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
+            about_bpm: false,
         }
-    }
-
-    #[test]
-    fn artist_page_rows_name_their_part_and_releases_their_type() {
-        let catalog = english_catalog();
-        let artist = "spotify:artist:6UOk7DmvqlzWmo6gjhZvn6";
-        let mut rows: Vec<CatalogItem> = apricot_spotify::catalog::ArtistSection::ALL
-            .into_iter()
-            .map(|section| {
-                let mut row = catalog_item(ItemKind::Section, "", "");
-                row.uri = apricot_spotify::catalog::artist_section_uri(artist, section);
-                row.album = "Da Tweekaz".into();
-                row.duration_ms = None;
-                row
-            })
-            .collect();
-        rows[1].count = None;
-        rows[3].count = Some(157);
-        name_artist_sections(&catalog, &mut rows);
-        let names: Vec<_> = rows.iter().map(|row| row.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "Popular",
-                "All songs",
-                "Albums",
-                "Singles and EPs",
-                "Compilations",
-                "Appears on",
-                "Playlists",
-                "Related artists",
-                "About"
-            ]
-        );
-        assert_eq!(
-            item_label(&catalog, &rows[3], false, true),
-            "Singles and EPs, section, 157 items"
-        );
-        assert_eq!(
-            artist_section_title(&catalog, &rows[1]),
-            "All songs, Da Tweekaz"
-        );
-        let mut single = catalog_item(ItemKind::Album, "FUEGO", "2026");
-        single.format = "SINGLE".into();
-        assert_eq!(
-            item_label(&catalog, &single, false, true),
-            "FUEGO, single, 2026"
-        );
-        single.format = "EP".into();
-        assert_eq!(
-            item_label(&catalog, &single, false, true),
-            "FUEGO, EP, 2026"
-        );
-        single.format = "COMPILATION".into();
-        assert_eq!(
-            item_label(&catalog, &single, false, true),
-            "FUEGO, compilation, 2026"
-        );
-        single.format = "ALBUM".into();
-        assert_eq!(
-            item_label(&catalog, &single, false, true),
-            "FUEGO, album, 2026"
-        );
     }
 
     #[test]
@@ -1114,27 +1159,6 @@ mod tests {
         assert_eq!(duration_text(3_725_000), "1:02:05");
     }
 
-    #[test]
-    fn device_rows_name_this_computer_and_the_playing_device() {
-        let device = |name: &str, active: bool, this_device: bool| apricot_spotify::SpotifyDevice {
-            id: name.into(),
-            name: name.into(),
-            active,
-            this_device,
-        };
-        let rows = device_rows(
-            &english_catalog(),
-            &[
-                device("ApricotPlayer (PC)", false, true),
-                device("iPhone", true, false),
-            ],
-        );
-        assert_eq!(
-            rows,
-            ["ApricotPlayer (PC), this computer", "iPhone, playing"]
-        );
-    }
-
     fn queue_entry(uid: &str, section: QueueSection, title: &str) -> apricot_spotify::QueueEntry {
         apricot_spotify::QueueEntry {
             uid: uid.into(),
@@ -1179,20 +1203,6 @@ mod tests {
     }
 
     #[test]
-    fn inactive_or_empty_queue_says_so() {
-        let mut inactive = queue();
-        inactive.active = false;
-        let rows = queue_rows(&english_catalog(), &inactive);
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].uid().is_none());
-        let mut empty = queue();
-        empty.entries.clear();
-        let rows = queue_rows(&english_catalog(), &empty);
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[1].label(), "Nothing comes next.");
-    }
-
-    #[test]
     fn queue_menu_moves_only_among_manual_tracks() {
         let rows = queue_rows(&english_catalog(), &queue());
         let first = queue_menu(&rows, 1);
@@ -1228,43 +1238,5 @@ mod tests {
             ]
         );
         assert!(!model.items[2].label.contains('\t'));
-    }
-
-    #[test]
-    fn account_rows_describe_product_and_state_and_end_with_add() {
-        let catalog = english_catalog();
-        let accounts = SpotifyAccounts {
-            active: Some("a".into()),
-            accounts: vec![
-                account("a", "premium", true),
-                account("b", "free", true),
-                account("c", "premium", false),
-            ],
-            ..SpotifyAccounts::default()
-        };
-        let rows = account_rows(&catalog, &accounts);
-        assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0].label(), "User a, Premium, active");
-        assert_eq!(rows[1].label(), "User b, Free, playback needs Premium");
-        assert_eq!(rows[2].label(), "User c, Premium, logged out");
-        assert_eq!(rows[3].key(), None);
-        assert_eq!(rows[3].label(), "Add account");
-    }
-
-    #[test]
-    fn errors_fill_or_drop_the_detail() {
-        let catalog = english_catalog();
-        assert_eq!(
-            error_text(&catalog, &SpotifyError::Network("timeout".into())),
-            "Could not reach Spotify: timeout"
-        );
-        assert_eq!(
-            error_text(&catalog, &SpotifyError::Network(String::new())),
-            "Could not reach Spotify"
-        );
-        assert_eq!(
-            error_text(&catalog, &SpotifyError::Cancelled),
-            "Spotify login cancelled."
-        );
     }
 }

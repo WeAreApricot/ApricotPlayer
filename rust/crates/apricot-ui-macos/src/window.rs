@@ -443,7 +443,10 @@ define_class!(
         /// Windows `drive_sync::TIMER_ID`.
         #[unsafe(method(driveSyncTimer:))]
         fn drive_sync_timer(&self, _timer: Option<&AnyObject>) {
-            self.with_shell(|shell, ui| shell.drive_sync_tick(ui));
+            self.with_shell(|shell, ui| {
+                shell.transcript_library_tick(ui);
+                shell.drive_sync_tick(ui);
+            });
         }
 
         #[unsafe(method(screenButton:))]
@@ -488,7 +491,7 @@ impl MainWindowController {
             shell: RefCell::new(Some({
                 let mut shell = Shell::new(application);
                 // Now Playing and media keys when turned on.
-                shell.apply_integrations();
+                let _ = shell.apply_integrations();
                 shell
             })),
             window: RefCell::new(None),
@@ -2212,12 +2215,56 @@ fn set_allowed_extensions(panel: &objc2_app_kit::NSSavePanel, extensions: &[&str
     }
 }
 
-fn run_in_modal_loops(timer: &NSTimer) {
+struct FilePreviewIvars {
+    panel: Retained<NSOpenPanel>,
+    checkbox: Retained<objc2_app_kit::NSButton>,
+    preview: RefCell<Option<apricot_shell::quick_preview::Preview>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclassing requirements. The picker and
+    // timer live on the AppKit thread and do not borrow the shell.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ApricotFilePreview"]
+    #[ivars = FilePreviewIvars]
+    struct FilePreview;
+
+    unsafe impl NSObjectProtocol for FilePreview {}
+
+    impl FilePreview {
+        #[unsafe(method(pollPreview:))]
+        fn poll_preview(&self, _sender: Option<&AnyObject>) {
+            let state = self.ivars();
+            let path = (state.checkbox.state() == objc2_app_kit::NSControlStateValueOn)
+                .then(|| state.panel.URLs().firstObject())
+                .flatten()
+                .and_then(|url| url.path())
+                .map(|path| PathBuf::from(path.to_string()));
+            if let Some(preview) = state.preview.borrow_mut().as_mut() {
+                preview.select_file(path);
+            }
+        }
+    }
+);
+
+pub(crate) fn run_in_modal_loops(timer: &NSTimer) {
     // SAFETY: AppKit's static run loop mode name.
     unsafe {
         objc2_foundation::NSRunLoop::currentRunLoop()
             .addTimer_forMode(timer, objc2_foundation::NSRunLoopCommonModes);
     }
+}
+
+/// A question with Yes and No.
+pub(crate) fn ask_yes_no(mtm: MainThreadMarker, message: &str, yes: &str, no: &str) -> bool {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(message));
+    // No comes first so Return answers No, as `MB_DEFBUTTON2` does on
+    // Windows: these questions guard overwrites and deletions.
+    alert.addButtonWithTitle(&NSString::from_str(no));
+    alert.addButtonWithTitle(&NSString::from_str(yes));
+    alert.runModal() == objc2_app_kit::NSAlertSecondButtonReturn
 }
 
 /// The shell's view of the macOS main window.
@@ -2472,17 +2519,11 @@ impl ShellUi for MacUi<'_> {
     fn ask_yes_no(&mut self, message: &str, yes: &str, no: &str) -> bool {
         let window = self.controller.window();
         let previous = window.as_ref().and_then(|window| window.firstResponder());
-        let alert = NSAlert::new(self.controller.mtm());
-        alert.setMessageText(&NSString::from_str(message));
-        // No comes first so Return answers No, as `MB_DEFBUTTON2` does on
-        // Windows: these questions guard overwrites and deletions.
-        alert.addButtonWithTitle(&NSString::from_str(no));
-        alert.addButtonWithTitle(&NSString::from_str(yes));
-        let answer = alert.runModal();
+        let answer = ask_yes_no(self.controller.mtm(), message, yes, no);
         if let (Some(window), Some(previous)) = (window, previous) {
             window.makeFirstResponder(Some(&previous));
         }
-        answer == objc2_app_kit::NSAlertSecondButtonReturn
+        answer
     }
 
     fn confirm_spotify_history(
@@ -2679,6 +2720,12 @@ impl ShellUi for MacUi<'_> {
 
     fn app_is_active(&self) -> bool {
         NSApplication::sharedApplication(self.controller.mtm()).isActive()
+    }
+
+    fn modal_open(&self) -> bool {
+        NSApplication::sharedApplication(self.controller.mtm())
+            .modalWindow()
+            .is_some()
     }
 
     fn set_rss_timer(&mut self, interval_seconds: Option<f64>) {
@@ -3097,6 +3144,13 @@ impl ShellUi for MacUi<'_> {
 
     /// Files copied in Finder (file URLs), or absolute paths copied as text,
     /// one per line.
+    fn listening_clipboard(&mut self) -> Option<String> {
+        let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+        pasteboard
+            .stringForType(unsafe { objc2_app_kit::NSPasteboardTypeString })
+            .map(|s| s.to_string())
+    }
+
     fn clipboard_paths(&mut self) -> Vec<std::path::PathBuf> {
         let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
         let mut paths = Vec::new();
@@ -3317,7 +3371,12 @@ impl ShellUi for MacUi<'_> {
         }
     }
 
-    fn choose_media_file(&mut self, title: &str) -> Result<Option<PathBuf>, String> {
+    fn choose_media_file(
+        &mut self,
+        title: &str,
+        preview_label: &str,
+        preview: apricot_shell::quick_preview::Preview,
+    ) -> Result<Option<PathBuf>, String> {
         let mtm = self.controller.mtm();
         let panel = NSOpenPanel::openPanel(mtm);
         panel.setTitle(Some(&NSString::from_str(title)));
@@ -3335,7 +3394,37 @@ impl ShellUi for MacUi<'_> {
         unsafe {
             let _: () = msg_send![&panel, setAllowedFileTypes: &*extensions];
         }
-        if panel.runModal() != NSModalResponseOK {
+        let checkbox = objc2_app_kit::NSButton::new(mtm);
+        checkbox.setButtonType(objc2_app_kit::NSButtonType::Switch);
+        checkbox.setTitle(&NSString::from_str(preview_label));
+        checkbox.sizeToFit();
+        panel.setAccessoryView(Some(&checkbox));
+        panel.setAccessoryViewDisclosed(true);
+        let observer: Retained<FilePreview> = {
+            let this = FilePreview::alloc(mtm).set_ivars(FilePreviewIvars {
+                panel: panel.clone(),
+                checkbox,
+                preview: RefCell::new(Some(preview)),
+            });
+            // SAFETY: NSObject's designated initializer.
+            unsafe { msg_send![super(this), init] }
+        };
+        // SAFETY: observer implements pollPreview: and is retained through
+        // invalidation, including when the user cancels the modal panel.
+        let timer = unsafe {
+            NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+                0.09,
+                &observer,
+                sel!(pollPreview:),
+                None,
+                true,
+            )
+        };
+        run_in_modal_loops(&timer);
+        let response = panel.runModal();
+        timer.invalidate();
+        observer.ivars().preview.take();
+        if response != NSModalResponseOK {
             return Ok(None);
         }
         Ok(panel

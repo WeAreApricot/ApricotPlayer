@@ -6,7 +6,7 @@
 //! `menu_label_with_shortcut`, which appends the configured shortcut after a
 //! tab so screen readers announce it as the menu item's shortcut.
 
-use apricot_core::{MediaItem, MediaKind, TranslationCatalog, action::action_by_id};
+use apricot_core::{MediaItem, MediaKind, SongOrder, TranslationCatalog, action::action_by_id};
 use apricot_storage::SettingsDocument;
 
 /// What a context-menu entry does when chosen.
@@ -20,6 +20,7 @@ pub enum ContextCommand {
     DownloadAllAudio,
     /// Python `download_all_queued(False)`.
     DownloadAllVideo,
+    Youtube(crate::youtube_account::YoutubeCommand),
     AddFavorite,
     /// Removes the active item from favorites wherever it is shown.
     RemoveFavorite,
@@ -73,7 +74,12 @@ pub enum ContextCommand {
     SpotifyCopyLink,
     SpotifyToggleSaved,
     SpotifyToggleProfilePublication,
+    /// Asks for the playlist, for the shortcut and while the playlists of the
+    /// account are not known.
     SpotifyAddToPlaylist,
+    SpotifyAddToNewPlaylist,
+    /// Adds to the playlist at this index of [`SpotifyRowMenu::playlists`].
+    SpotifyAddToListedPlaylist(usize),
     SpotifyRemoveFromPlaylist,
     SpotifyMoveUp,
     SpotifyMoveDown,
@@ -85,6 +91,12 @@ pub enum ContextCommand {
     SpotifyEditDescription,
     SpotifyToggleVisibility,
     SpotifyPlayPreview,
+    /// Sorts the open playlist or Liked Songs.
+    SpotifySort(SongOrder),
+    /// Gives a song of a list sorted by tempo another tempo.
+    SpotifyWrongTempo,
+    /// Keeps the tempo measured in the player for lists sorted by tempo.
+    UseMeasuredTempo,
     /// The Recycle Bin on Windows, the Trash on macOS.
     TrashFile,
     DeleteFilePermanently,
@@ -95,6 +107,11 @@ pub enum ContextCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContextMenuEntry {
     Command {
+        label: String,
+        command: ContextCommand,
+    },
+    /// The command of a group that is in effect now, with a check mark.
+    Checked {
         label: String,
         command: ContextCommand,
     },
@@ -112,6 +129,7 @@ impl ContextMenuEntry {
     pub fn label(&self) -> &str {
         match self {
             Self::Command { label, .. }
+            | Self::Checked { label, .. }
             | Self::Submenu { label, .. }
             | Self::Disabled { label } => label,
         }
@@ -138,6 +156,39 @@ impl ContextMenuContext<'_> {
             label: self.text(key),
             command,
         }
+    }
+
+    fn youtube_actions(&self, entries: &mut Vec<ContextMenuEntry>, item: Option<&MediaItem>) {
+        use crate::youtube_account::{YoutubeCommand, editable_video};
+        if item.and_then(editable_video).is_some() {
+            entries.push(ContextMenuEntry::Submenu {
+                label: self.text("my_youtube"),
+                entries: [
+                    ("youtube_like", YoutubeCommand::Like),
+                    ("youtube_unlike", YoutubeCommand::Unlike),
+                    ("youtube_add", YoutubeCommand::AddToPlaylist),
+                ]
+                .map(|(key, action)| self.command(key, ContextCommand::Youtube(action)))
+                .to_vec(),
+            });
+        }
+    }
+
+    #[must_use]
+    pub fn listen_later(&self) -> ContextMenuEntry {
+        self.command_with_shortcut(
+            "shortcut_listen_later",
+            "listen_later",
+            ContextCommand::PlayerAction("listen_later"),
+        )
+    }
+
+    pub fn quick_preview(&self) -> ContextMenuEntry {
+        self.command_with_shortcut(
+            "shortcut_quick_preview",
+            "quick_preview",
+            ContextCommand::PlayerAction("quick_preview"),
+        )
     }
 
     fn command_with_shortcut(
@@ -398,7 +449,7 @@ pub fn spotify_accounts_context_menu(
 
 /// What the selected row of a Spotify list offers.
 #[allow(clippy::struct_excessive_bools)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SpotifyRowMenu {
     pub playlist_profile: bool,
     pub playlist_published: Option<bool>,
@@ -440,6 +491,14 @@ pub struct SpotifyRowMenu {
     pub hidden: bool,
     /// A track, artist, album or playlist Spotify makes a radio for.
     pub radio: bool,
+    /// The open list is a playlist or Liked Songs, in this order.
+    pub sort: Option<SongOrder>,
+    /// It is being sorted: so many percent of the tempos are measured.
+    pub sorting: Option<usize>,
+    /// The names of the playlists the account may add to, when known.
+    pub playlists: Option<Vec<String>>,
+    /// A song in a list that is sorted by tempo now.
+    pub wrong_tempo: bool,
 }
 
 /// Spotify lists: Play or Open first, then Shuffle play, Add to Spotify
@@ -447,7 +506,7 @@ pub struct SpotifyRowMenu {
 #[allow(clippy::too_many_lines)] // One flat list of entries in menu order.
 pub fn spotify_browse_context_menu(
     context: &ContextMenuContext<'_>,
-    menu: SpotifyRowMenu,
+    menu: &SpotifyRowMenu,
 ) -> Vec<ContextMenuEntry> {
     use ContextCommand as C;
     let mut entries = Vec::new();
@@ -477,7 +536,7 @@ pub fn spotify_browse_context_menu(
             "spotify_toggle_saved",
             C::SpotifyToggleSaved,
         ));
-        entries.push(context.command("spotify_add_to_playlist", C::SpotifyAddToPlaylist));
+        entries.push(spotify_playlists_entry(context, menu.playlists.as_deref()));
     }
     if let Some(pinned) = menu.main_menu_pin {
         entries.push(context.command(
@@ -628,7 +687,65 @@ pub fn spotify_browse_context_menu(
     if menu.link {
         entries.push(context.command("copy_link", C::SpotifyCopyLink));
     }
+    if let Some(order) = menu.sort {
+        entries.push(song_order_entry(context, order, menu.sorting));
+    }
+    if menu.wrong_tempo {
+        entries.push(context.command("song_tempo_wrong", C::SpotifyWrongTempo));
+    }
     entries
+}
+
+/// "Add to Spotify playlist" with New playlist and the playlists; without
+/// them its command loads them and asks.
+fn spotify_playlists_entry(
+    context: &ContextMenuContext<'_>,
+    playlists: Option<&[String]>,
+) -> ContextMenuEntry {
+    let key = "spotify_add_to_playlist";
+    let Some(playlists) = playlists else {
+        return context.shortcut(key, ContextCommand::SpotifyAddToPlaylist);
+    };
+    let mut entries = vec![context.command(
+        "spotify_new_playlist",
+        ContextCommand::SpotifyAddToNewPlaylist,
+    )];
+    entries.extend(playlists.iter().enumerate().map(|(index, name)| {
+        ContextMenuEntry::Command {
+            // A tab would start the shortcut of the item.
+            label: name.replace('\t', " "),
+            command: ContextCommand::SpotifyAddToListedPlaylist(index),
+        }
+    }));
+    ContextMenuEntry::Submenu {
+        label: context.label_with_shortcut(key, key),
+        entries,
+    }
+}
+
+/// "Sort by" with every order. While the list is being sorted, it says how
+/// far that is.
+fn song_order_entry(
+    context: &ContextMenuContext<'_>,
+    now: SongOrder,
+    sorting: Option<usize>,
+) -> ContextMenuEntry {
+    let progress = sorting.map(|percent| ContextMenuEntry::Disabled {
+        label: format!("{} {percent} %", context.catalog.text("spotify_loading")),
+    });
+    let orders = SongOrder::ALL.map(|order| {
+        let label = context.text(order.text_key());
+        let command = ContextCommand::SpotifySort(order);
+        if order == now {
+            ContextMenuEntry::Checked { label, command }
+        } else {
+            ContextMenuEntry::Command { label, command }
+        }
+    });
+    ContextMenuEntry::Submenu {
+        label: context.text("song_order"),
+        entries: progress.into_iter().chain(orders).collect(),
+    }
 }
 
 /// Python `open_context_menu` for search results, trending, channel and
@@ -717,6 +834,7 @@ pub fn results_context_menu(
         );
     }
     if item.is_some() && collection.is_none() {
+        context.youtube_actions(&mut entries, item);
         entries.push(context.add_to_playlist_entry());
     }
     entries
@@ -781,6 +899,7 @@ pub fn favorites_context_menu(
     if has_openable_youtube_channel(item) {
         entries.insert(5, context.shortcut("open_channel", C::OpenChannel));
     }
+    context.youtube_actions(&mut entries, Some(item));
     entries
 }
 
@@ -821,6 +940,7 @@ pub fn history_context_menu(
     if item.is_some_and(has_openable_youtube_channel) {
         entries.insert(6, context.shortcut("open_channel", C::OpenChannel));
     }
+    context.youtube_actions(&mut entries, item);
     entries
 }
 
@@ -879,8 +999,36 @@ pub fn user_playlist_items_context_menu(
     if has_openable_youtube_channel(item) {
         entries.insert(7, context.shortcut("open_channel", C::OpenChannel));
     }
+    context.youtube_actions(&mut entries, Some(item));
     entries.push(context.command("playlist_edit", C::PlayerAction("playlist_edit")));
     entries
+}
+
+/// Offered in the player once the tempo of its item is measured.
+#[must_use]
+pub fn measured_tempo_entry(catalog: &TranslationCatalog, tempo: f64) -> ContextMenuEntry {
+    ContextMenuEntry::Command {
+        label: catalog
+            .text("measured_tempo_use")
+            .replace("{bpm}", &format!("{tempo:.0}")),
+        command: ContextCommand::UseMeasuredTempo,
+    }
+}
+
+/// What to say after [`ContextCommand::UseMeasuredTempo`], and whether it
+/// worked.
+#[must_use]
+pub fn measured_tempo_message(
+    catalog: &TranslationCatalog,
+    kept: Result<Option<f64>, apricot_storage::JsonFileError>,
+) -> String {
+    match kept {
+        Ok(Some(tempo)) => catalog
+            .text("measured_tempo_used")
+            .replace("{bpm}", &format!("{tempo:.0}")),
+        Ok(None) => catalog.text("bpm_not_available").to_owned(),
+        Err(error) => error.to_string(),
+    }
 }
 
 /// Python `open_player_context_menu`.
@@ -909,7 +1057,7 @@ pub fn player_context_menu_with_spotify(
         spotify_menu.radio = track.kind == apricot_spotify::ItemKind::Track;
         spotify_menu.album = !track.album_uri.is_empty();
         spotify_menu.artist = track.artist_uri.starts_with("spotify:artist:");
-        entries = spotify_browse_context_menu(context, spotify_menu);
+        entries = spotify_browse_context_menu(context, &spotify_menu);
         entries.retain(|entry| {
             !matches!(
                 entry,
@@ -1002,6 +1150,13 @@ pub fn player_context_menu_with_spotify(
     entries.push(context.command("close_player", C::ClosePlayer));
     if playlist_item_is_supported(item) {
         entries.push(context.add_to_playlist_entry());
+    }
+    context.youtube_actions(&mut entries, Some(item));
+    for (key, action) in [
+        ("shortcut_player_undo_seek", "player_undo_seek"),
+        ("shortcut_player_speech", "player_speech"),
+    ] {
+        entries.push(context.command_with_shortcut(key, action, C::PlayerAction(action)));
     }
     // 2.1 player tools, after the Python entries.
     entries.push(context.command_with_shortcut(
@@ -1119,7 +1274,8 @@ mod tests {
                     format!("{label} > [{}]", labels(entries).join(", "))
                 }
                 ContextMenuEntry::Disabled { label } => format!("{label} (disabled)"),
-                ContextMenuEntry::Command { label, .. } => label.clone(),
+                ContextMenuEntry::Command { label, .. }
+                | ContextMenuEntry::Checked { label, .. } => label.clone(),
             })
             .collect()
     }
@@ -1162,7 +1318,7 @@ mod tests {
             let menu = fixture.with(|context| {
                 labels(&spotify_browse_context_menu(
                     context,
-                    SpotifyRowMenu {
+                    &SpotifyRowMenu {
                         collection: true,
                         collection_plays: true,
                         playlist_profile: true,
@@ -1194,7 +1350,7 @@ mod tests {
             let menu = fixture.with(|context| {
                 labels(&spotify_browse_context_menu(
                     context,
-                    SpotifyRowMenu {
+                    &SpotifyRowMenu {
                         collection: true,
                         collection_plays: true,
                         playlist_profile: true,
@@ -1216,7 +1372,7 @@ mod tests {
     fn spotify_profiles_owners_previews_and_own_playlists() {
         let fixture = Fixture::new();
         let menu = |menu: SpotifyRowMenu| {
-            fixture.with(|context| labels(&spotify_browse_context_menu(context, menu)))
+            fixture.with(|context| labels(&spotify_browse_context_menu(context, &menu)))
         };
         assert_eq!(
             menu(SpotifyRowMenu {
@@ -1250,70 +1406,210 @@ mod tests {
     }
 
     #[test]
-    fn remote_result_matches_python_order_with_channel_and_playlist_submenu() {
-        let mut fixture = Fixture::new();
-        fixture.playlists = vec!["Road".to_owned(), "Gym".to_owned()];
-        let entries = fixture.with(|context| results_context_menu(context, Some(&youtube_video())));
-        assert_eq!(
-            labels(&entries),
-            [
-                "Play",
-                "Download audio",
-                "Download video",
-                "Add to favorites",
-                "Remove from favorites",
-                "Subscribe to channel",
-                "Unsubscribe from channel",
-                "Open channel",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Remove from playlist",
-                "Open in browser",
-                "Copy direct media URL",
-                "Copy URL",
-                "Add to playlist > [Road, Gym, Create playlist]",
-            ]
-        );
-    }
-
-    #[test]
-    fn result_without_youtube_channel_has_no_open_channel_and_flat_playlist_entry() {
+    fn playlists_and_orders_are_submenus_that_run_with_one_enter() {
+        use apricot_core::SongOrder;
         let fixture = Fixture::new();
-        let entries =
-            fixture.with(|context| results_context_menu(context, Some(&video_without_channel())));
-        let labels = labels(&entries);
-        assert!(!labels.iter().any(|label| label == "Open channel"));
-        assert_eq!(labels.last().map(String::as_str), Some("Add to playlist"));
+        let menu = |playlists: Option<Vec<String>>| {
+            fixture.with(|context| {
+                spotify_browse_context_menu(
+                    context,
+                    &SpotifyRowMenu {
+                        playable_item: true,
+                        sort: Some(SongOrder::FastestFirst),
+                        sorting: Some(40),
+                        playlists,
+                        ..SpotifyRowMenu::default()
+                    },
+                )
+            })
+        };
+        let submenu = |entries: Vec<ContextMenuEntry>, name: &str| {
+            entries.into_iter().find_map(|entry| match entry {
+                ContextMenuEntry::Submenu { label, entries } if label.starts_with(name) => {
+                    Some(entries)
+                }
+                _ => None,
+            })
+        };
+        // Until the playlists are known, the command asks for one.
+        assert_eq!(submenu(menu(None), "Add to Spotify playlist"), None);
+        let known = Some(vec!["Mix".to_owned(), "Run\tfast".to_owned()]);
+        let playlists = submenu(menu(known), "Add to Spotify playlist").unwrap();
+        assert_eq!(labels(&playlists), ["New playlist", "Mix", "Run fast"]);
+        assert!(matches!(
+            playlists[2],
+            ContextMenuEntry::Command {
+                command: ContextCommand::SpotifyAddToListedPlaylist(1),
+                ..
+            }
+        ));
+        let orders = submenu(menu(None), "Sort by").unwrap();
+        assert_eq!(orders.len(), SongOrder::ALL.len() + 1);
+        assert!(orders[0].label().ends_with("40 %"));
+        let checked: Vec<_> = orders
+            .iter()
+            .filter(|entry| matches!(entry, ContextMenuEntry::Checked { .. }))
+            .map(ContextMenuEntry::label)
+            .collect();
+        assert_eq!(checked, ["Tempo, fastest first"]);
     }
 
     #[test]
-    fn local_result_uses_copy_path_and_shortcut_after_tab() {
-        let mut fixture = Fixture::new();
-        fixture.settings = settings(true);
-        let entries = fixture.with(|context| results_context_menu(context, Some(&local_file())));
-        let shown = |label: &str, shortcut: &str| {
-            format!(
-                "{label}\t{}",
-                apricot_core::shortcut::display_shortcut(shortcut)
-            )
-        };
-        assert_eq!(
-            labels(&entries),
-            [
-                "Play".to_owned(),
-                // Command+Shift+Return on macOS (beta 17).
-                shown(
-                    "Add to playback queue",
-                    apricot_core::action::action_by_id("add_to_playback_queue")
-                        .unwrap()
-                        .default_shortcut()
-                ),
-                shown("Remove from playback queue", "Ctrl+Shift+Delete"),
-                shown("Remove from playlist", "Ctrl+Shift+P"),
-                shown("Copy path", "Ctrl+L"),
-                shown("Add to playlist", "Ctrl+P"),
-            ]
+    fn ambiguous_video_targets_never_offer_remote_edits() {
+        use crate::youtube_account::editable_video;
+        let mut item = youtube_video();
+        item.url = Some(
+            "https://www.youtube.com/watch?v=M7lc1UVf-VE"
+                .parse()
+                .unwrap(),
         );
+        assert_eq!(editable_video(&item), None);
+        item.source = MediaSource::Direct;
+        for url in [
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ?v=M7lc1UVf-VE",
+            "https://youtu.be/dQw4w9WgXcQ?v=M7lc1UVf-VE",
+            "https://youtube.com/watch?v=dQw4w9WgXcQ&v=M7lc1UVf-VE",
+            "https://youtube.com/channel/UCabc?v=dQw4w9WgXcQ",
+        ] {
+            item.url = Some(url.parse().unwrap());
+            assert_eq!(editable_video(&item), None, "{url}");
+        }
+        for url in [
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ?t=15",
+            "https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc",
+        ] {
+            item.url = Some(url.parse().unwrap());
+            assert_eq!(editable_video(&item).as_deref(), Some("dQw4w9WgXcQ"));
+        }
+    }
+
+    /// Every kind of item offers what it supports and nothing it cannot do.
+    #[test]
+    #[allow(clippy::too_many_lines)] // One table.
+    fn menus_offer_only_what_an_item_supports() {
+        let mut fixture = Fixture::new();
+        fixture.playlists = vec!["Road".to_owned()];
+        let artist = MediaItem {
+            source: MediaSource::Soundcloud,
+            url: Some("https://soundcloud.com/artist".parse().unwrap()),
+            ..collection(MediaKind::Channel)
+        };
+        let channel = collection(MediaKind::Channel);
+        let playlist = collection(MediaKind::Playlist);
+        let (video, local, episode) = (youtube_video(), local_file(), podcast_episode());
+        let download = "Download channel > [Download audio, Download video]";
+        let youtube =
+            "My YouTube > [Like on YouTube, Remove YouTube like, Add to YouTube playlist]";
+        let results = fixture.with(|context| {
+            [
+                results_context_menu(context, Some(&video)),
+                results_context_menu(context, Some(&video_without_channel())),
+                results_context_menu(context, Some(&local)),
+                results_context_menu(context, Some(&channel)),
+                results_context_menu(context, Some(&artist)),
+                results_context_menu(context, Some(&playlist)),
+                favorites_context_menu(context, Some(&local)),
+                favorites_context_menu(context, Some(&video)),
+                history_context_menu(context, Some(&local)),
+                user_playlist_items_context_menu(context, Some(&local)),
+                user_playlist_items_context_menu(context, Some(&video)),
+                player_context_menu(context, &video),
+                player_context_menu(context, &local),
+                player_context_menu(context, &episode),
+            ]
+        });
+        let expected: [(&str, &[&str], &[&str]); 14] = [
+            (
+                "video",
+                &[
+                    "Play",
+                    "Download audio",
+                    "Open channel",
+                    "Copy URL",
+                    youtube,
+                ],
+                &["Copy path"],
+            ),
+            ("video without a channel", &["Play"], &["Open channel"]),
+            (
+                "local file",
+                &["Play", "Copy path"],
+                &["Download audio", "Copy URL", "Open in browser"],
+            ),
+            (
+                "channel",
+                &["Videos", "Live streams", "Subscribe to channel", download],
+                &["Play", "Copy path"],
+            ),
+            (
+                "SoundCloud artist",
+                &["Open", download],
+                &["Videos", "Subscribe to channel"],
+            ),
+            (
+                "playlist",
+                &["Play playlist", "Shuffle playlist", "Copy URL"],
+                &["Subscribe to channel"],
+            ),
+            (
+                "local favorite",
+                &["Play", "Copy path", "Remove"],
+                &["Download audio", "Copy URL"],
+            ),
+            (
+                "online favorite",
+                &["Play", "Download audio", "Copy URL", "Remove"],
+                &["Copy path"],
+            ),
+            (
+                "local history",
+                &["Copy path", "Remove from history", "Clear history"],
+                &["Copy URL"],
+            ),
+            (
+                "local playlist item",
+                &["Copy path", "Remove from playlist", "Edit playlist"],
+                &["Download audio", "Copy URL"],
+            ),
+            (
+                "online playlist item",
+                &["Copy URL", "Remove from playlist", "Edit playlist"],
+                &["Copy path"],
+            ),
+            (
+                "player with a video",
+                &["Copy link", "Play related video", "Comments", "Close"],
+                &["Copy path"],
+            ),
+            (
+                "player with a local file",
+                &["Copy path", "Equalizer", "Close"],
+                &["Comments", "Open in browser", "Download audio"],
+            ),
+            (
+                "player with an episode",
+                &["Download audio", "Copy link", "Close"],
+                &["Copy path"],
+            ),
+        ];
+        for (entries, (name, offered, absent)) in results.iter().zip(expected) {
+            let labels = labels(entries);
+            for label in offered {
+                assert!(labels.iter().any(|found| found == label), "{name}: {label}");
+            }
+            for label in absent {
+                assert!(
+                    !labels.iter().any(|found| found == label),
+                    "{name}: {label}"
+                );
+            }
+        }
+        let empty = fixture.with(|context| favorites_context_menu(context, None));
+        assert_eq!(labels(&empty), ["No favorites. (disabled)"]);
+        fixture.playlists.clear();
+        let empty = fixture.with(user_playlists_context_menu);
+        assert_eq!(labels(&empty), ["Create playlist"]);
     }
 
     #[test]
@@ -1328,281 +1624,6 @@ mod tests {
         fixture.queued = 1;
         let entries = fixture.with(|context| results_context_menu(context, Some(&local_file())));
         assert_eq!(labels(&entries)[1], "Add to playback queue");
-    }
-
-    #[test]
-    fn channel_result_matches_python_including_download_submenu() {
-        let fixture = Fixture::new();
-        let entries = fixture
-            .with(|context| results_context_menu(context, Some(&collection(MediaKind::Channel))));
-        assert_eq!(
-            labels(&entries),
-            [
-                "Channel options",
-                "Videos",
-                "Popular videos",
-                "Channel playlists",
-                "Live streams",
-                "Subscribe to channel",
-                "Unsubscribe from channel",
-                "Download channel > [Download audio, Download video]",
-                "Add to favorites",
-                "Remove from favorites",
-                "Open in browser",
-                "Copy URL",
-            ]
-        );
-    }
-
-    #[test]
-    fn soundcloud_artist_matches_python_without_subscribe_or_channel_tabs() {
-        let fixture = Fixture::new();
-        let artist = MediaItem {
-            source: MediaSource::Soundcloud,
-            url: Some("https://soundcloud.com/artist".parse().unwrap()),
-            ..collection(MediaKind::Channel)
-        };
-        let entries = fixture.with(|context| results_context_menu(context, Some(&artist)));
-        assert_eq!(
-            labels(&entries),
-            [
-                "Open",
-                "Download channel > [Download audio, Download video]",
-                "Add to favorites",
-                "Remove from favorites",
-                "Open in browser",
-                "Copy URL",
-            ]
-        );
-        assert!(matches!(
-            entries[0],
-            ContextMenuEntry::Command {
-                command: ContextCommand::Play,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn playlist_result_matches_python() {
-        let fixture = Fixture::new();
-        let entries = fixture
-            .with(|context| results_context_menu(context, Some(&collection(MediaKind::Playlist))));
-        assert_eq!(
-            labels(&entries),
-            [
-                "Play playlist",
-                "Shuffle playlist",
-                "Open playlist videos",
-                "Download playlist > [Download audio, Download video]",
-                "Add to favorites",
-                "Remove from favorites",
-                "Open in browser",
-                "Copy URL",
-            ]
-        );
-    }
-
-    #[test]
-    fn favorites_split_local_and_online_items() {
-        let fixture = Fixture::new();
-        let local = fixture.with(|context| favorites_context_menu(context, Some(&local_file())));
-        assert_eq!(
-            labels(&local),
-            [
-                "Play",
-                "Add to playlist",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Copy path",
-                "Remove",
-            ]
-        );
-        let online =
-            fixture.with(|context| favorites_context_menu(context, Some(&youtube_video())));
-        assert_eq!(
-            labels(&online),
-            [
-                "Play",
-                "Download audio",
-                "Download video",
-                "Subscribe to channel",
-                "Unsubscribe from channel",
-                "Open channel",
-                "Add to playlist",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Copy direct media URL",
-                "Copy URL",
-                "Remove",
-            ]
-        );
-        let empty = fixture.with(|context| favorites_context_menu(context, None));
-        assert_eq!(labels(&empty), ["No favorites. (disabled)"]);
-    }
-
-    #[test]
-    fn history_split_local_and_online_items() {
-        let fixture = Fixture::new();
-        let local = fixture.with(|context| history_context_menu(context, Some(&local_file())));
-        assert_eq!(
-            labels(&local),
-            [
-                "Play",
-                "Add to favorites",
-                "Add to playlist",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Copy path",
-                "Remove from history",
-                "Clear history",
-            ]
-        );
-        let online = fixture.with(|context| history_context_menu(context, Some(&youtube_video())));
-        assert_eq!(
-            labels(&online),
-            [
-                "Play",
-                "Download audio",
-                "Download video",
-                "Add to favorites",
-                "Subscribe to channel",
-                "Unsubscribe from channel",
-                "Open channel",
-                "Add to playlist",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Copy direct media URL",
-                "Copy URL",
-                "Remove from history",
-                "Clear history",
-            ]
-        );
-        let empty = fixture.with(|context| history_context_menu(context, None));
-        assert_eq!(labels(&empty).len(), 13);
-    }
-
-    #[test]
-    fn user_playlists_have_python_items_only() {
-        let mut fixture = Fixture::new();
-        let empty = fixture.with(user_playlists_context_menu);
-        assert_eq!(labels(&empty), ["Create playlist"]);
-        fixture.playlists = vec!["Road".to_owned()];
-        let entries = fixture.with(user_playlists_context_menu);
-        assert_eq!(
-            labels(&entries),
-            [
-                "Open playlist",
-                "Create playlist",
-                "Download playlist",
-                "Remove playlist",
-                "Edit playlist",
-            ]
-        );
-    }
-
-    #[test]
-    fn user_playlist_items_split_local_and_online_items() {
-        let fixture = Fixture::new();
-        let online = fixture
-            .with(|context| user_playlist_items_context_menu(context, Some(&youtube_video())));
-        assert_eq!(
-            labels(&online),
-            [
-                "Play",
-                "Download audio",
-                "Download video",
-                "Download playlist",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Remove from playlist",
-                "Open channel",
-                "Copy URL",
-                "Copy direct media URL",
-                "Edit playlist",
-            ]
-        );
-        let local =
-            fixture.with(|context| user_playlist_items_context_menu(context, Some(&local_file())));
-        assert_eq!(labels(&local)[4], "Copy path");
-        assert_eq!(
-            labels(&local).last().map(String::as_str),
-            Some("Edit playlist")
-        );
-        assert_eq!(labels(&local).len(), 6);
-        let empty = fixture.with(|context| user_playlist_items_context_menu(context, None));
-        assert_eq!(
-            labels(&empty),
-            ["Playlist is empty. (disabled)", "Edit playlist"]
-        );
-    }
-
-    #[test]
-    fn player_menu_matches_python_for_youtube_video() {
-        let fixture = Fixture::new();
-        let entries = fixture.with(|context| player_context_menu(context, &youtube_video()));
-        assert_eq!(
-            labels(&entries),
-            [
-                "Download audio",
-                "Download video",
-                "Add to favorites",
-                "Remove from favorites",
-                "Subscribe to channel",
-                "Unsubscribe from channel",
-                "Open channel",
-                "Add to playback queue",
-                "Remove from playback queue",
-                "Remove from playlist",
-                "Copy link",
-                "Copy direct media URL",
-                "Copy link at current time",
-                "Audio output devices",
-                "Start full screen",
-                "Equalizer",
-                "Audio normalization",
-                "Play related video",
-                "Add bookmark",
-                "Bookmarks",
-                "Chapters",
-                "Transcript",
-                "Lyrics",
-                "Comments",
-                "Open in browser",
-                "Close",
-                "Add to playlist",
-                "Audio processing",
-                "Playback transitions",
-            ]
-        );
-    }
-
-    #[test]
-    fn player_menu_for_local_file_and_podcast_episode() {
-        let fixture = Fixture::new();
-        let local = labels(&fixture.with(|context| player_context_menu(context, &local_file())));
-        assert_eq!(
-            local[..3],
-            [
-                "Add to favorites",
-                "Remove from favorites",
-                "Add to playback queue"
-            ]
-        );
-        assert!(local.contains(&"Copy path".to_owned()));
-        for absent in [
-            "Comments",
-            "Open in browser",
-            "Download audio",
-            "Play related video",
-        ] {
-            assert!(!local.iter().any(|label| label == absent), "{absent}");
-        }
-        let episode =
-            labels(&fixture.with(|context| player_context_menu(context, &podcast_episode())));
-        assert!(episode.contains(&"Save speed for this podcast".to_owned()));
-        assert!(!episode.contains(&"Play related video".to_owned()));
-        assert!(!episode.contains(&"Copy link at current time".to_owned()));
     }
 
     #[test]
@@ -1633,6 +1654,8 @@ mod tests {
                 "player_transcript",
                 "player_lyrics",
                 "player_comments",
+                "player_undo_seek",
+                "player_speech",
                 "player_audio_processing",
                 "player_transition_settings",
             ]

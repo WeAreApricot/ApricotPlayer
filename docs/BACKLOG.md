@@ -2,58 +2,36 @@
 
 Ta datoteka vsebuje samo potrjeno prihodnje delo. Stare ideje iz chatov niso avtomatsko del backloga.
 
-## ApricotPlayer 2.0 Rust rewrite
+## ApricotPlayer za iPhone in sinhronizacija z računalniki
 
-Status: potrjen in arhitekturno splaniran; implementacija se začne na uporabnikov
-ukaz `začnimo`.
+Potrjeno 30. decembra 2026. [Aplikacija za iPhone](ios/README.md) izhaja iz
+2.3.0-beta.13 in nadomesti zamisel o spletnem vmesniku. Spotify in YouTube
+sta za iOS izpuščena. [VoiceOver](ios/DESIGN.md) je pogoj za vsako funkcijo.
 
-Celotna ApricotPlayerjeva aplikacijska koda se prepiše v Rust brez namernega
-izpuščanja funkcij. Windows izdaja mora najprej doseči popolno pariteto s Python
-baselineom. Razvojne alphe in bete se gradijo ter nameščajo samo lokalno in se ne
-objavljajo na GitHubu. Spotify trenutno ni v obsegu.
+- Nadaljuj na iPhonu, kjer se je poslušanje končalo na Windows ali macOS, in obratno.
+  Preizkusi tudi namerni skok nazaj in različne poti do iste lokalne datoteke.
+- Sinhroniziraj zaznamke, priljubljene, Poslušaj pozneje, sezname, podkaste,
+  zgodovino, postaje in prenosljive nastavitve z obstoječim formatom Drive.
+  Ohrani nepodprte zapise drugih naprav, šifriranje in obnovo kopije.
+- Preizkusi dve napravi brez omrežja, konflikt, izbris, obnovo in povratno
+  združevanje, preden omogočiš pisanje v pravo oddaljeno knjižnico.
+- TestFlight za preizkus na napravi. Pred stabilno izdajo 2.3 potrdi delovanje
+  iPhona ter podpis Developer ID in notarizacijo paketa za macOS.
 
-Izvedbeni plan: `docs/RUST_REWRITE_PLAN.md`.
+## Razvrščanje možnosti v menijih
 
-Obvezni acceptance manifest: `docs/RUST_PARITY_MANIFEST.md`.
+Status: potrjeno 2026-12-22, po `2.3.0-beta.5`; obseg je treba še določiti z uporabnikom.
 
-## macOS feature-parity port
+Uporabnik naj lahko sam določi vrstni red možnosti v menijih, poleg skrivanja v
+Customize main menu. Razvrščanje mora delovati samo s tipkovnico, ohraniti fokus
+na premaknjeni možnosti in na kratko povedati novo mesto. Vrstni red se ob
+posodobitvah ne sme izgubiti; nova možnost se pojavi na svojem privzetem mestu.
 
-Status: potrjeno prihodnje delo po Windows Rust parity gateu; implementacija se
-ni začela.
+## Filmi in serije za vire Stalker (IPTV)
 
-ApricotPlayer mora dobiti macOS arm64 izdajo z vsemi funkcijami trenutne Windows
-izdaje. Port mora ohraniti en skupni codebase, VoiceOver in popolno tipkovnično
-dostopnost, Command namesto Control, native macOS sistemske integracije, DMG ter
-skupen Windows/macOS release pipeline. Prvi DMG je lahko ad-hoc podpisan in
-nenotariziran, dokler projekt nima Apple Developer računa; release mora jasno
-opisati Gatekeeper opozorilo. Noben obstoječ feature ne sme biti namenoma
-izpuščen.
-
-Celoten macOS acceptance manifest je v `docs/MACOS_PORT_PLAN.md`. Njegovo staro
-Python/wxPython izvedbeno zaporedje nadomesti Rust-first zaporedje iz
-`docs/RUST_REWRITE_PLAN.md`; funkcijska pariteta ostane nespremenljiva.
-
-## Pred stabilno 1.0
-
-### AudioVault integracija
-
-Status: prva celovita integracija je dodana v `1.0.0-beta.48`; sledi preverjanje z dejanskim računom in stabilizacija skozi beta izdaje.
-
-AudioVault bo pomemben feature in mora biti najprej dodan ter stabiliziran skozi beta izdaje. Pred implementacijo je treba z uporabnikom natančno določiti:
-
-- katere AudioVault vsebine in dejanja mora Apricot podpirati;
-- način prijave oziroma avtorizacije;
-- iskanje, brskanje, metapodatke in strukturo rezultatov;
-- predvajanje, queue, history, favorites in morebitne prenose;
-- keyboard shortcute, kontekstne menije in Action Finder akcije;
-- NVDA imena, focus flow, loading in error obvestila;
-- cache, offline vedenje, rate limite in varno shranjevanje poverilnic;
-- minimalni prvi beta obseg ter kriterije za pripravljenost stabilne 1.0.
-
-Implementacije ne začni z ugibanjem o AudioVault API-ju. Najprej pripravi raziskavo trenutnih uradnih možnosti in predlog obsega, nato ga potrdi z uporabnikom.
+Status: potrjeno 2026-11-15 za pozneje. Zdaj viri Stalker podpirajo samo TV v živo.
 
 ## Že zaključeno, ne backlog
 
-`docs/ROADMAP_1.0.md` je izveden. Med drugim so že dodani diagnostic report, transcripts, bookmarks, normalization, EQ Profiles 2.0, Action Finder, session restore, Comments 2.0, podcast mode ter stable/beta channel izboljšave.
-
-Chapters, lyrics, SoundCloud, YouTube Shorts, subscription/RSS kategorije in dostopno branje posameznih medijskih polj so prav tako že v trenutni kodi.
+Rust 2.0, izdaja za macOS, AudioVault in `docs/ROADMAP_1.0.md` so izvedeni. Kaj je
+bilo dodano, piše v `CHANGELOG.md`.

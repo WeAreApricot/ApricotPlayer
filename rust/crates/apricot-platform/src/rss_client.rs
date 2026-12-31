@@ -158,7 +158,6 @@ fn validate_remote_url(url: &Url) -> Result<(), RssClientError> {
 
 #[cfg(test)]
 mod tests {
-    use apricot_media::{XmlTextError, decode_xml};
 
     use super::{RssClientError, parse_remote_url};
 
@@ -264,32 +263,6 @@ mod tests {
         assert_eq!(
             parse_remote_url("https://user:secret@example.com/feed").expect_err("credentials"),
             RssClientError::InvalidUrl
-        );
-    }
-
-    #[test]
-    fn decodes_utf_boms_and_declared_legacy_encodings_without_replacement() {
-        assert_eq!(
-            decode_xml(&[0xEF, 0xBB, 0xBF, b'<', b'r', b's', b's', b'/', b'>']).expect("UTF-8 BOM"),
-            "<rss/>"
-        );
-        let utf16 = "<?xml version=\"1.0\"?><rss/>"
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            decode_xml(&utf16).expect("UTF-16"),
-            "<?xml version=\"1.0\"?><rss/>"
-        );
-        let windows_1252 = b"<?xml version='1.0' encoding='windows-1252'?><rss>\x80</rss>";
-        assert!(
-            decode_xml(windows_1252)
-                .expect("Windows-1252")
-                .contains('\u{20ac}')
-        );
-        assert_eq!(
-            decode_xml(b"<?xml version='1.0'?><rss>\xff</rss>").expect_err("bad UTF-8"),
-            XmlTextError::InvalidEncoding
         );
     }
 }

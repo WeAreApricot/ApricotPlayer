@@ -29,9 +29,9 @@ use windows::{
                 ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetClientRect, GetCursorPos,
                 GetMessageW, GetNextDlgTabItem, GetWindowLongPtrW, GetWindowTextLengthW,
                 GetWindowTextW, HMENU, IDC_ARROW, IsChild, IsDialogMessageW, IsWindow, KillTimer,
-                LB_ADDSTRING, LB_GETCURSEL, LB_GETITEMRECT, LB_RESETCONTENT, LB_SETCURSEL,
-                LBN_DBLCLK, LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MF_GRAYED, MF_SEPARATOR,
-                MF_STRING, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW,
+                LB_GETCURSEL, LB_GETITEMRECT, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
+                LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+                MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW,
                 SetForegroundWindow, SetTimer, SetWindowLongPtrW, ShowWindow, TPM_LEFTALIGN,
                 TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU,
@@ -321,15 +321,7 @@ unsafe fn create_controls(window: HWND, instance: HINSTANCE, state: &mut State) 
 unsafe fn set_list(state: &State, labels: &[String], selection: usize) {
     let list = state.list();
     SendMessageW(list, LB_RESETCONTENT, None, None);
-    for label in labels {
-        let text = wide(label);
-        SendMessageW(
-            list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(text.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(list, labels.iter());
     SendMessageW(list, LB_SETCURSEL, Some(WPARAM(selection)), None);
 }
 

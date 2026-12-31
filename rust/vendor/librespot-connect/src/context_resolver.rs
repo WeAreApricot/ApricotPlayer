@@ -1,11 +1,12 @@
 use crate::{
-    core::{Error, Session},
+    core::{Error, Session, SpotifyUri},
     protocol::{
         autoplay_context_request::AutoplayContextRequest, context::Context,
-        transfer_state::TransferState,
+        playlist4_external::SelectedListContent, transfer_state::TransferState,
     },
-    state::{ConnectState, context::ContextType},
+    state::{ConnectState, context::ContextType, order},
 };
+use protobuf::Message;
 use std::{
     cmp::PartialEq,
     collections::{HashMap, VecDeque},
@@ -258,6 +259,9 @@ impl ContextResolver {
             ContextType::Default => {
                 let mut ctx = self.session.spclient().get_context(resolve_uri).await;
                 if let Ok(ctx) = ctx.as_mut() {
+                    if order::is_mixed(ctx) {
+                        self.restore_playlist_order(ctx, resolve_uri).await;
+                    }
                     ctx.uri = Some(next.context_uri().to_string());
                     ctx.url = ctx.uri.as_ref().map(|s| format!("context://{s}"));
                 }
@@ -280,6 +284,26 @@ impl ContextResolver {
                 };
                 self.session.spclient().get_autoplay_context(&request).await
             }
+        }
+    }
+
+    /// ApricotPlayer patch: Spotify resolves a playlist it mixes itself (On
+    /// Repeat, for example) in the order of its mix, while it shows the
+    /// playlist in its own order. Only these playlists need the second
+    /// request; when it fails, the mix plays as it came.
+    async fn restore_playlist_order(&self, context: &mut Context, uri: &str) {
+        const LIMIT: Duration = Duration::from_secs(3);
+        let Ok(SpotifyUri::Playlist { id, .. }) = SpotifyUri::from_uri(uri) else {
+            return;
+        };
+        let spclient = self.session.spclient();
+        match tokio::time::timeout(LIMIT, spclient.get_playlist(&id)).await {
+            Ok(Ok(answer)) => match SelectedListContent::parse_from_bytes(&answer) {
+                Ok(playlist) => order::order_context(context, &order::playlist_order(&playlist)),
+                Err(why) => warn!("the order of the playlist could not be read: {why}"),
+            },
+            Ok(Err(why)) => warn!("the order of the playlist did not load: {why}"),
+            Err(_) => warn!("the order of the playlist took too long"),
         }
     }
 

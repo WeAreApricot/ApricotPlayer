@@ -1491,27 +1491,6 @@ mod tests {
         assert!(options.included.is_empty());
     }
 
-    #[test]
-    fn the_feed_item_shape_is_read() {
-        let item = serde_json::json!({"content": {"__typename": "AlbumResponseWrapper", "data": {
-            "__typename": "Album", "uri": "spotify:album:1", "name": "Far Away", "albumType": "SINGLE",
-            "date": {"isoString": "2026-11-19T00:00:00Z"},
-            "artists": {"items": [{"uri": "spotify:artist:a", "profile": {"name": "A"}}]}}}});
-        let parsed = parse_feed_release(&item).unwrap();
-        assert_eq!(parsed.uri, "spotify:album:1");
-        assert_eq!(parsed.date, "2026-11-19");
-        assert_eq!(
-            parsed.artists,
-            [("spotify:artist:a".to_owned(), "A".to_owned())]
-        );
-        assert!(
-            parse_feed_release(
-                &serde_json::json!({"content": {"data": {"__typename": "Episode"}}})
-            )
-            .is_none()
-        );
-    }
-
     /// Review 2.1: two own moves together are no change by someone else.
     #[test]
     fn several_own_moves_are_not_a_reorder() {

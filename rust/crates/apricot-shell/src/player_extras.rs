@@ -206,7 +206,7 @@ impl Shell {
         if saved.eq_ignore_ascii_case(apricot_app::audio_devices::AUTO_DEVICE) {
             return;
         }
-        let library = apricot_platform::mpv_locations().map(|(_, library)| library);
+        let library = apricot_platform::mpv_library();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             std::thread::sleep(AUDIO_DEVICE_CHECK_DELAY);

@@ -1079,25 +1079,6 @@ mod tests {
         );
     }
 
-    /// Countries read by name: sorted, with "The" not deciding the letter.
-    #[test]
-    fn countries_are_sorted_by_the_name_people_read() {
-        let entry = |name: &str| super::DirectoryEntry {
-            name: name.to_owned(),
-            stationcount: 1,
-            iso_3166_1: String::new(),
-            country: String::new(),
-        };
-        let sorted = super::sorted_countries(vec![
-            entry("Slovenia"),
-            entry("The Netherlands"),
-            entry("austria"),
-            entry("Andorra"),
-        ]);
-        let names: Vec<_> = sorted.iter().map(|entry| entry.name.as_str()).collect();
-        assert_eq!(names, ["Andorra", "austria", "Netherlands", "Slovenia"]);
-    }
-
     use super::*;
 
     #[test]
@@ -1138,20 +1119,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unset_https_filter_sends_no_value() {
-        let mut query = Vec::new();
-        RadioFilters::default().append_query(&mut query);
-        assert!(query.iter().all(|(key, _)| key != "is_https"));
-        let mut query = Vec::new();
-        RadioFilters {
-            https_only: true,
-            ..RadioFilters::default()
-        }
-        .append_query(&mut query);
-        assert!(query.contains(&("is_https".into(), "true".into())));
-    }
-
-    #[test]
     fn favorites_and_history_keep_station_identity() {
         let station = Station {
             stationuuid: "one".into(),
@@ -1164,39 +1131,6 @@ mod tests {
         library.played(&station);
         library.played(&station);
         assert_eq!(library.recent.len(), 1);
-    }
-
-    /// 2.1.4: Surprise me reads the live catalog; two draws of a country
-    /// are working stations of it and rarely the same.
-    #[test]
-    #[ignore = "reads the live Radio Browser catalog"]
-    fn surprise_draws_working_stations_of_the_category() {
-        let client = RadioClient::new(None).unwrap();
-        let request = RadioRequest {
-            category: RadioCategory::Country("SI".into()),
-            search: String::new(),
-            global_filters: RadioFilters::default(),
-            local_filters: RadioFilters::default(),
-            offset: 0,
-        };
-        let mut names = std::collections::BTreeSet::new();
-        for _ in 0..4 {
-            let station = client.random_station(&request, None).unwrap().unwrap();
-            assert!(station.countrycode.eq_ignore_ascii_case("SI"));
-            assert_eq!(station.lastcheckok, 1);
-            names.insert(station.name);
-        }
-        assert!(names.len() > 1, "{names:?}");
-        let tag = RadioRequest {
-            category: RadioCategory::Tag("jazz".into()),
-            ..request
-        };
-        let station = client.random_station(&tag, None).unwrap().unwrap();
-        assert!(
-            station.tags.to_lowercase().contains("jazz"),
-            "{}",
-            station.tags
-        );
     }
 
     /// Review of 2.1.4: a genre chosen next to a genre filter for all

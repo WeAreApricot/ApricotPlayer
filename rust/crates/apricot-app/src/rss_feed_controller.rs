@@ -260,6 +260,21 @@ impl RssFeedController {
         Ok(true)
     }
 
+    pub(crate) fn set_episode_trim(
+        &mut self,
+        index: usize,
+        trim: crate::speech::EpisodeTrim,
+    ) -> Result<(), RssFeedControllerError> {
+        self.ensure_writable()?;
+        let mut candidate = self.feeds.clone();
+        let Some(feed) = candidate.get_mut(index) else {
+            return Ok(());
+        };
+        feed.metadata
+            .insert(crate::speech::TRIM_KEY.into(), serde_json::json!(trim));
+        self.commit(candidate)
+    }
+
     /// Changes one episode's played state and returns the updated episode.
     ///
     /// # Errors
@@ -412,6 +427,11 @@ fn preserve_feed_state(refreshed: &mut RssFeed, existing: &RssFeed) {
     refreshed.created_at = existing.created_at.or(refreshed.created_at);
     refreshed.category = normalize_category(&existing.category);
     refreshed.speed_preset = normalize_speed(existing.speed_preset);
+    if let Some(trim) = existing.metadata.get(crate::speech::TRIM_KEY) {
+        refreshed
+            .metadata
+            .insert(crate::speech::TRIM_KEY.into(), trim.clone());
+    }
     let old_items: HashMap<_, _> = existing
         .items
         .iter()
@@ -588,6 +608,11 @@ mod tests {
             RssFeedFile::new(&current),
             &RssFeedFile::new(root.path().join("missing.json")),
         );
+        let trim = crate::speech::EpisodeTrim {
+            intro: 12.0,
+            outro: 45.0,
+        };
+        controller.set_episode_trim(0, trim).expect("save trims");
         let refreshed = feed("Renamed", &["new-2", "new-1", "known-2", "older"]);
         let summary = controller
             .apply_refreshes(
@@ -602,6 +627,11 @@ mod tests {
         assert_eq!(controller.feeds()[0].category, "Shows");
         assert_eq!(controller.feeds()[0].speed_preset, Some(1.5));
         assert_eq!(controller.feeds()[0].items[2].metadata["played"], true);
+        let saved = RssFeedFile::new(&current).load().expect("reload");
+        assert_eq!(
+            saved[0].metadata[crate::speech::TRIM_KEY],
+            serde_json::json!(trim)
+        );
     }
 
     #[test]

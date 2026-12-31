@@ -10,7 +10,6 @@ use apricot_app::{
     YoutubeCollectionWork, YoutubeCollectionWorkKind,
 };
 use apricot_core::{MediaItem, MediaKind, MediaSource, Route, RouteFrame};
-use apricot_media::YoutubeBackend;
 
 use crate::youtube::{PendingList, components_directory};
 use crate::{ChoiceDialog, Shell, ShellUi, View, result_label};
@@ -164,7 +163,6 @@ impl Shell {
         };
         let config = self.youtube_session_config();
         let started = self.youtube.search.start_collection(
-            YoutubeBackend::YtDlp,
             &components,
             config,
             work.generation,
@@ -370,7 +368,6 @@ impl Shell {
         };
         let config = self.youtube_session_config();
         match self.youtube.search.start_collection_all(
-            YoutubeBackend::YtDlp,
             &components,
             config,
             token,
@@ -409,14 +406,11 @@ impl Shell {
             return;
         };
         let config = self.youtube_session_config();
-        match self.youtube.search.start_collection_all(
-            YoutubeBackend::YtDlp,
-            &components,
-            config,
-            token,
-            url,
-            kind,
-        ) {
+        match self
+            .youtube
+            .search
+            .start_collection_all(&components, config, token, url, kind)
+        {
             Ok(()) => {
                 self.youtube.pending_list = Some(PendingList::ImportSubscriptions { token });
                 ui.set_background_polling(true);

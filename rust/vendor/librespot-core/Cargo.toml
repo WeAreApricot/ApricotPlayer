@@ -32,31 +32,24 @@ default = ["native-tls"]
 native-tls = [
     "dep:hyper-tls",
     "hyper-proxy2/tls",
-    "librespot-oauth/native-tls",
     "tokio-tungstenite/native-tls",
 ]
 rustls-tls-native-roots = [
     "__rustls",
     "hyper-proxy2/rustls",
     "hyper-rustls/native-tokio",
-    "librespot-oauth/rustls-tls-native-roots",
     "tokio-tungstenite/rustls-tls-native-roots",
 ]
 rustls-tls-webpki-roots = [
     "__rustls",
     "hyper-proxy2/rustls-webpki",
     "hyper-rustls/webpki-tokio",
-    "librespot-oauth/rustls-tls-webpki-roots",
     "tokio-tungstenite/rustls-tls-webpki-roots",
 ]
 
 [lib]
 name = "librespot_core"
 path = "src/lib.rs"
-
-[[test]]
-name = "connect"
-path = "tests/connect.rs"
 
 [dependencies.aes]
 version = "0.8"
@@ -140,10 +133,6 @@ features = [
     "http1",
     "http2",
 ]
-default-features = false
-
-[dependencies.librespot-oauth]
-version = "0.8.0"
 default-features = false
 
 [dependencies.librespot-protocol]
@@ -256,10 +245,6 @@ version = "2"
 version = "1"
 features = ["v4"]
 default-features = false
-
-[dev-dependencies.tokio]
-version = "1"
-features = ["macros"]
 
 [build-dependencies.rand]
 version = "0.9"

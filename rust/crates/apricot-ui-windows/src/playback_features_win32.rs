@@ -173,6 +173,7 @@ pub(super) unsafe fn tick(window: HWND) {
     if due {
         if let Some(state) = state_mut(window) {
             super::mark_current_podcast_episode_played(state);
+            apricot_app::listening::finish_inbox_item(&state.application);
         }
         super::navigate_player_relative_after_end(window);
     }

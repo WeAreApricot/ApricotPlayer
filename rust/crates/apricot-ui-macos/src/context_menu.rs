@@ -11,7 +11,7 @@ use apricot_app::context_menu::{ContextCommand, ContextMenuEntry};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSMenu, NSMenuItem, NSView, NSWindow};
+use objc2_app_kit::{NSControlStateValueOn, NSMenu, NSMenuItem, NSView, NSWindow};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
 
 use crate::controls::List;
@@ -51,7 +51,11 @@ fn append(
     for entry in entries {
         // The shortcut after the tab reads as part of the item, as in Python.
         let title = NSString::from_str(&entry.label().replace('\t', "  "));
-        let action = matches!(entry, ContextMenuEntry::Command { .. }).then_some(sel!(choose:));
+        let action = matches!(
+            entry,
+            ContextMenuEntry::Command { .. } | ContextMenuEntry::Checked { .. }
+        )
+        .then_some(sel!(choose:));
         // SAFETY: `initWithTitle:action:keyEquivalent:` of NSMenuItem.
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -62,7 +66,11 @@ fn append(
             )
         };
         match entry {
-            ContextMenuEntry::Command { command, .. } => {
+            ContextMenuEntry::Command { command, .. }
+            | ContextMenuEntry::Checked { command, .. } => {
+                if matches!(entry, ContextMenuEntry::Checked { .. }) {
+                    item.setState(NSControlStateValueOn);
+                }
                 item.setTag(isize::try_from(commands.len()).unwrap_or(isize::MAX));
                 commands.push(*command);
                 // SAFETY: the target lives until the menu closed.

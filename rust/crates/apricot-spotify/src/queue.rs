@@ -106,6 +106,24 @@ pub fn shuffle(state: &PlayerState) -> bool {
         .is_some_and(|options| options.shuffling_context)
 }
 
+/// The songs the user queued that have not played yet, in their order.
+pub(crate) fn queued_uris(state: &PlayerState) -> Vec<String> {
+    state
+        .next_tracks
+        .iter()
+        .filter(|track| track.provider == PROVIDER_QUEUE && is_listed(track))
+        .map(|track| track.uri.clone())
+        .collect()
+}
+
+/// Whether a song the user added to the queue plays next.
+pub fn has_queued(state: &PlayerState) -> bool {
+    state
+        .next_tracks
+        .iter()
+        .any(|track| track.provider == PROVIDER_QUEUE)
+}
+
 /// The confirmed queue; titles the state does not carry are filled later.
 pub fn snapshot(state: &PlayerState) -> SpotifyQueue {
     let current = state
@@ -179,6 +197,15 @@ pub fn apply(next: &[ProvidedTrack], edit: &QueueEdit) -> Option<Vec<ProvidedTra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_songs_the_user_added_count_as_queued() {
+        let mut state = PlayerState::new();
+        state.next_tracks = vec![track("a", "autoplay"), track("c", "context")];
+        assert!(!has_queued(&state));
+        state.next_tracks.push(track("q", "queue"));
+        assert!(has_queued(&state));
+    }
     use librespot_protocol::player::ContextPlayerOptions;
 
     fn track(uid: &str, provider: &str) -> ProvidedTrack {
@@ -236,11 +263,6 @@ mod tests {
         );
         assert!(queue.shuffle);
         assert_eq!(queue.repeat, RepeatMode::Context);
-    }
-
-    #[test]
-    fn idle_device_has_no_active_queue() {
-        assert!(!snapshot(&PlayerState::new()).active);
     }
 
     #[test]

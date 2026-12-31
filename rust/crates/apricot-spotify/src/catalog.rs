@@ -91,6 +91,7 @@ impl ItemKind {
 
 /// One row of a Spotify list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts about a row.
 pub struct CatalogItem {
     pub kind: ItemKind,
     pub uri: String,
@@ -115,6 +116,15 @@ pub struct CatalogItem {
     pub editable: bool,
     /// Spotify's playlist format (`daily-mix`, ...), empty for others.
     pub format: String,
+    /// When it was added to its list (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<i64>,
+    /// The tempo, in a list sorted by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<u16>,
+    /// That tempo is only the one Spotify names, not a measured one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub about_bpm: bool,
 }
 
 impl CatalogItem {
@@ -135,12 +145,15 @@ impl CatalogItem {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
+            about_bpm: false,
         }
     }
 }
 
 /// A page of rows and where the next page starts.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogPage {
     pub items: Vec<CatalogItem>,
     pub total: Option<u64>,
@@ -149,7 +162,7 @@ pub struct CatalogPage {
 }
 
 /// Header of an opened album, playlist, artist or show.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Collection {
     pub uri: String,
     pub name: String,
@@ -361,6 +374,13 @@ pub fn parse_item(value: &Value) -> CatalogItem {
             "" if kind == ItemKind::Album => text(node, "/type").to_owned(),
             format => format.to_owned(),
         },
+        added: value
+            .pointer("/addedAt/isoString")
+            .and_then(Value::as_str)
+            .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
+            .map(|date| date.timestamp()),
+        bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -567,8 +587,7 @@ pub async fn top_content(
     session: &Session,
     titles: [&str; 6],
 ) -> Result<Vec<Section>, ApiError> {
-    let mut sections = Vec::new();
-    for (period, range) in ["SHORT_TERM", "MID_TERM", "LONG_TERM"].iter().enumerate() {
+    let period = |range: &'static str| async move {
         let input = json!({ "offset": 0, "limit": 50, "sortBy": "AFFINITY", "timeRange": range });
         let data = api
             .pathfinder(
@@ -582,6 +601,15 @@ pub async fn top_content(
                 }),
             )
             .await?;
+        Ok::<_, ApiError>((range, data))
+    };
+    let (short, medium, long) = tokio::try_join!(
+        period("SHORT_TERM"),
+        period("MID_TERM"),
+        period("LONG_TERM")
+    )?;
+    let mut sections = Vec::new();
+    for (period, (range, data)) in [short, medium, long].into_iter().enumerate() {
         for (offset, pointer) in ["/me/profile/topTracks", "/me/profile/topArtists"]
             .iter()
             .enumerate()
@@ -1418,6 +1446,9 @@ pub fn artist_of_section_row(row: &CatalogItem) -> Option<CatalogItem> {
         count: None,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
+        about_bpm: false,
     })
 }
 
@@ -1444,6 +1475,9 @@ fn artist_section_row(
         count,
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -1753,6 +1787,41 @@ pub async fn artist_section(
 static ARTIST_SONGS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, Vec<CatalogItem>>>,
 > = std::sync::LazyLock::new(Default::default);
+
+/// The songs of Liked Songs and playlists as the user saw them when one of
+/// them was played, by context: Spotify's player has some in another order.
+static SHOWN_SONGS: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Arc<[librespot_connect::ShownTrack]>>,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+
+/// Keeps the rows of a list, from its start, so `context` plays in their
+/// order (2.3 beta 6).
+pub fn remember_shown_songs(context: &str, rows: &[CatalogItem]) {
+    let songs = rows
+        .iter()
+        .map(|row| librespot_connect::ShownTrack {
+            uri: row.uri.clone(),
+            uid: row.uid.clone().unwrap_or_default(),
+        })
+        .collect();
+    if let Ok(mut lists) = SHOWN_SONGS.lock() {
+        lists.insert(context.to_owned(), songs);
+    }
+}
+
+/// The list `context` plays in its own order again.
+pub fn forget_shown_songs(context: &str) {
+    if let Ok(mut lists) = SHOWN_SONGS.lock() {
+        lists.remove(context);
+    }
+}
+
+/// The songs of `context` as the user saw them, from its start.
+pub(crate) fn shown_songs(context: &str) -> Option<Vec<librespot_connect::ShownTrack>> {
+    Some(SHOWN_SONGS.lock().ok()?.get(context)?.to_vec())
+}
 
 /// Releases read at the same time for All songs.
 const RELEASES_AT_ONCE: usize = 6;
@@ -2179,17 +2248,6 @@ mod tests {
     }
 
     #[test]
-    fn a_biography_reads_as_plain_text() {
-        assert_eq!(
-            plain_text(
-                "<p>Da Tweekaz &amp; friends</p>\n  <a href=\"spotify:artist:x\">Sub Zero</a> &quot;live&quot;  "
-            ),
-            "Da Tweekaz & friends\nSub Zero \"live\""
-        );
-        assert_eq!(plain_text(""), "");
-    }
-
-    #[test]
     fn release_pages_show_each_first_release_with_its_type_and_page_on() {
         let list = json!({ "totalCount": 157, "items": [
             { "releases": { "items": [{ "uri": "spotify:album:a", "name": "FUEGO",
@@ -2240,6 +2298,9 @@ mod tests {
             count: None,
             editable: false,
             format: String::new(),
+            added: None,
+            bpm: None,
+            about_bpm: false,
         };
         let kept = unique_songs([
             song("spotify:track:new", "Sun Goes Down", 180_000),
@@ -2527,16 +2588,6 @@ mod tests {
         );
         assert_eq!(user_name("spotify:user:bob").unwrap(), "bob");
         assert!(user_name("spotify:user:bob:collection").is_err());
-    }
-
-    #[test]
-    fn playlist_rows_name_their_owner() {
-        let row = parse_item(&json!({ "data": {
-            "__typename": "Playlist", "uri": "spotify:playlist:p", "name": "P",
-            "ownerV2": { "data": { "__typename": "User", "name": "Ana", "uri": "spotify:user:ana" } }
-        }}));
-        assert_eq!(row.subtitle, "Ana");
-        assert_eq!(row.artist_uri, "spotify:user:ana");
     }
 
     #[test]

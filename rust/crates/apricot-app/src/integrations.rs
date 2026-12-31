@@ -1,4 +1,5 @@
-//! The 2.1 integrations: the system media controls, on unless turned off.
+//! The integrations: the system media controls, on unless turned off, and
+//! the remote control for the iPhone app, off unless turned on.
 
 use apricot_storage::SettingsDocument;
 use serde::{Deserialize, Serialize};
@@ -10,12 +11,16 @@ pub const INTEGRATIONS_KEY: &str = "integrations_v1";
 #[serde(default)]
 pub struct IntegrationSettings {
     pub media_controls: bool,
+    /// The pairing code of the iPhone app, protected for this user of this
+    /// computer. Empty while the remote control is off.
+    pub phone_remote: String,
 }
 
 impl Default for IntegrationSettings {
     fn default() -> Self {
         Self {
             media_controls: true,
+            phone_remote: String::new(),
         }
     }
 }

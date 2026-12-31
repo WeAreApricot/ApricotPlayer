@@ -200,6 +200,10 @@ pub trait ShellUi {
 
     /// 2.1: files and folders on the clipboard, copied in the file manager
     /// or as text.
+    fn listening_clipboard(&mut self) -> Option<String> {
+        None
+    }
+
     fn clipboard_paths(&mut self) -> Vec<std::path::PathBuf> {
         Vec::new()
     }
@@ -254,7 +258,12 @@ pub trait ShellUi {
     /// # Errors
     ///
     /// Returns a message when the dialog cannot be shown.
-    fn choose_media_file(&mut self, title: &str) -> Result<Option<PathBuf>, String>;
+    fn choose_media_file(
+        &mut self,
+        title: &str,
+        preview_label: &str,
+        preview: crate::quick_preview::Preview,
+    ) -> Result<Option<PathBuf>, String>;
 
     /// Windows `choose_media_folder`: a folder dialog, `None` when cancelled.
     fn choose_folder(&mut self, title: &str) -> Option<PathBuf>;
@@ -385,6 +394,11 @@ pub trait ShellUi {
     /// Whether a window of the application is in front (Windows
     /// `GetForegroundWindow` belongs to the application).
     fn app_is_active(&self) -> bool;
+
+    /// A native dialog owns input even while the background timer is running.
+    fn modal_open(&self) -> bool {
+        false
+    }
 
     /// Windows `RSS_REFRESH_TIMER_ID`: calls
     /// [`crate::Shell::refresh_all_rss_feeds_background`] every

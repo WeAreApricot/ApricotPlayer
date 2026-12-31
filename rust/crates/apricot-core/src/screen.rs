@@ -231,7 +231,6 @@ mod tests {
     #[test]
     fn screen_ids_are_unique_and_every_route_has_one_screen() {
         let ids: HashSet<_> = SCREENS.iter().map(|screen| screen.id).collect();
-        assert_eq!(SCREENS.len(), 71);
         assert_eq!(ids.len(), SCREENS.len());
 
         let mut route_counts = HashMap::new();

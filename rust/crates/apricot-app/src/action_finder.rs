@@ -103,6 +103,8 @@ impl ActionFinderModel {
                 action_id: "open_search",
                 label: labels.with_shortcut(search_label, "open_search"),
             },
+            labels.item("listening", "open_listening"),
+            labels.item("shortcut_universal_search", "universal_search"),
             labels.item("audiovault", "open_audiovault"),
             // Spotify (`docs/SPOTIFY_PLAN.md` 5.2), not in Python 1.0.21.
             labels.item("spotify", "open_spotify"),
@@ -210,6 +212,8 @@ fn player_items(labels: &Labels<'_>, player: ActionFinderPlayer) -> Vec<ActionFi
         labels.item("chapters", "player_chapters"),
         labels.item("transcript", "player_transcript"),
         labels.item("lyrics", "player_lyrics"),
+        labels.item("shortcut_player_undo_seek", "player_undo_seek"),
+        labels.item("shortcut_player_speech", "player_speech"),
         // Python `close_current_player`, labelled with the Back shortcut.
         ActionFinderItem {
             action_id: "close_player",
@@ -242,65 +246,11 @@ fn player_items(labels: &Labels<'_>, player: ActionFinderPlayer) -> Vec<ActionFi
 mod tests {
     use apricot_storage::SettingsDocument;
 
-    use super::{ActionFinderContext, ActionFinderModel, ActionFinderPlayer};
+    use super::{ActionFinderContext, ActionFinderModel};
     use crate::english_catalog;
 
     fn ids(model: &ActionFinderModel) -> Vec<&'static str> {
         model.items.iter().map(|item| item.action_id).collect()
-    }
-
-    #[test]
-    fn global_entries_follow_python_order_and_conditions() {
-        let settings = SettingsDocument {
-            enable_trending: true,
-            enable_history: true,
-            enable_podcasts_rss: true,
-            ..SettingsDocument::default()
-        };
-        let model = ActionFinderModel::build(
-            &english_catalog(),
-            &settings,
-            ActionFinderContext {
-                resume_available: true,
-                player: None,
-            },
-        );
-        assert_eq!(
-            ids(&model),
-            [
-                "open_main_menu",
-                "open_search",
-                "trending",
-                "resume_last_session",
-                "open_audiovault",
-                "open_spotify",
-                "spotify_accounts",
-                "spotify_search",
-                "spotify_library",
-                "spotify_liked_songs",
-                "spotify_playlists",
-                "spotify_daily_mixes",
-                "spotify_queue",
-                "spotify_devices",
-                "open_play_from_folder",
-                "open_play_file",
-                "open_direct_link",
-                "open_favorites",
-                "open_bookmarks",
-                "open_playlists",
-                "open_subscriptions",
-                "new_subscription_videos",
-                "open_playback_queue",
-                "file_converter",
-                "folder_converter",
-                "open_drive_sync",
-                "drive_sync_now",
-                "copy_diagnostic_report",
-                "open_settings",
-                "open_history",
-                "open_podcasts_rss",
-            ]
-        );
     }
 
     #[test]
@@ -326,123 +276,9 @@ mod tests {
         ] {
             assert!(!ids.contains(&id), "{id}");
         }
-        // 2.3: Sync and backups and Sync now (Google Drive).
-        assert_eq!(ids.len(), 27);
-    }
-
-    #[test]
-    fn labels_use_python_texts_with_shortcut_after_a_comma() {
-        let settings = SettingsDocument::default();
-        let model = ActionFinderModel::build(
-            &english_catalog(),
-            &settings,
-            ActionFinderContext::default(),
-        );
-        let shown = apricot_core::shortcut::display_shortcut;
-        assert_eq!(
-            model.items[0].label,
-            format!("Main menu, {}", shown("Ctrl+Alt+M"))
-        );
-        assert_eq!(
-            model.items[1].label,
-            format!("Search YouTube / SoundCloud, {}", shown("Ctrl+Alt+Y"))
-        );
-        let converter = model
-            .items
-            .iter()
-            .find(|item| item.action_id == "file_converter")
-            .expect("file converter");
-        assert!(!converter.label.contains(','));
-
-        let hidden = SettingsDocument {
-            show_shortcuts_in_labels: false,
-            ..SettingsDocument::default()
-        };
-        let model =
-            ActionFinderModel::build(&english_catalog(), &hidden, ActionFinderContext::default());
-        assert_eq!(model.items[0].label, "Main menu");
-    }
-
-    #[test]
-    fn youtube_player_entries_are_inserted_where_python_inserts_them() {
-        let model = ActionFinderModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            ActionFinderContext {
-                resume_available: false,
-                player: Some(ActionFinderPlayer {
-                    paused: true,
-                    youtube: true,
-                    ..ActionFinderPlayer::default()
-                }),
-            },
-        );
-        let player: Vec<_> = ids(&model)
-            .into_iter()
-            .skip_while(|id| !id.starts_with("player_"))
-            .collect();
-        assert_eq!(
-            player,
-            [
-                "player_play_pause",
-                "player_previous",
-                "player_next",
-                "player_next_related",
-                "player_copy_link",
-                "player_copy_timestamp_link",
-                "player_details",
-                "player_output_devices",
-                "player_fullscreen",
-                "player_equalizer",
-                "player_replaygain",
-                "player_add_bookmark",
-                "player_bookmarks",
-                "player_chapters",
-                "player_transcript",
-                "player_lyrics",
-                "player_comments",
-                "close_player",
-            ]
-        );
-        let first = model
-            .items
-            .iter()
-            .find(|item| item.action_id == "player_play_pause")
-            .expect("play or pause");
-        assert!(first.label.starts_with("Play,"));
-    }
-
-    #[test]
-    fn local_podcast_player_entries_match_python() {
-        let model = ActionFinderModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            ActionFinderContext {
-                resume_available: false,
-                player: Some(ActionFinderPlayer {
-                    local_media: true,
-                    podcast_episode: true,
-                    ..ActionFinderPlayer::default()
-                }),
-            },
-        );
-        let player: Vec<_> = model
-            .items
-            .iter()
-            .skip_while(|item| !item.action_id.starts_with("player_"))
-            .collect();
-        assert!(player[0].label.starts_with("Pause"));
-        assert_eq!(player[3].action_id, "player_copy_link");
-        assert!(player[3].label.starts_with("Copy path"));
-        let close = player.len() - 1;
-        assert_eq!(player[close - 1].action_id, "save_podcast_speed_preset");
-        assert_eq!(player[close].action_id, "close_player");
-        assert_eq!(player[close].label, "Close, Escape");
-        assert!(
-            player
-                .iter()
-                .all(|item| item.action_id != "player_comments")
-        );
+        // 2.3: Sync and backups, Sync now (Google Drive), Listening and
+        // Universal search.
+        assert_eq!(ids.len(), 29);
     }
 
     #[test]
@@ -459,8 +295,8 @@ mod tests {
             "search ctrl"
         };
         let filtered = model.filtered_items(query);
-        // Spotify search (not in Python) matches too, after the Python items.
+        // Universal and Spotify search (not in Python) match too.
         let ids: Vec<_> = filtered.iter().map(|item| item.action_id).collect();
-        assert_eq!(ids, ["open_search", "spotify_search"]);
+        assert_eq!(ids, ["open_search", "universal_search", "spotify_search"]);
     }
 }

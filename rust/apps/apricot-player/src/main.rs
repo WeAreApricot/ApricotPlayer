@@ -8,8 +8,8 @@ use apricot_core::{
 };
 use apricot_media::{YoutubeCommand, YoutubeEngine, YoutubeResponsePayload};
 use apricot_platform::{
-    SingleInstanceOutcome, YoutubeHelperProcess, YtDlpYoutubeEngine, acquire_single_instance,
-    discover_app_paths, sync_startup_registration,
+    SingleInstanceOutcome, YtDlpYoutubeEngine, acquire_single_instance, discover_app_paths,
+    sync_startup_registration,
 };
 use apricot_storage::{
     BookmarkFile, LastPlayerSessionFile, MediaListFile, NotificationFile, PlaybackPositionFile,
@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let paths = discover_app_paths()?;
-    let defaults = startup_settings_defaults(&paths);
+    let defaults = startup_settings_defaults(&paths, env!("CARGO_PKG_VERSION"));
     let settings_paths = SettingsPaths::for_app_data(&paths.app_data, &paths.legacy_app_data);
     // Python `first_run_without_settings` and `settings_file_existed`.
     let settings_file_existed = settings_paths.primary.exists();
@@ -162,8 +162,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(Into::into)
 }
 
-fn startup_settings_defaults(paths: &apricot_platform::PlatformPaths) -> SettingsDocument {
-    let channel = if apricot_updater::version_is_prerelease(env!("CARGO_PKG_VERSION")) {
+/// A pre-release such as a 2.1 beta starts new profiles on beta.
+fn startup_settings_defaults(
+    paths: &apricot_platform::PlatformPaths,
+    version: &str,
+) -> SettingsDocument {
+    let channel = if apricot_updater::version_is_prerelease(version) {
         "beta"
     } else {
         "stable"
@@ -203,11 +207,13 @@ fn unix_timestamp() -> f64 {
 }
 
 fn check_package_catalogs() {
-    assert_eq!(SettingId::ALL.len(), 129);
-    // Google Drive adds two shortcuts and one customizable menu item in 2.3.
+    assert_eq!(SettingId::ALL.len(), 130);
+    // Google Drive adds two shortcuts and one customizable menu item in 2.3,
+    // Listening and the spoken audio tools six more shortcuts and one item,
+    // Add to Spotify playlist one shortcut.
     assert_eq!(apricot_core::PYTHON_BASELINE_ACTIONS, 91);
-    assert_eq!(ACTIONS.len(), 236);
-    assert_eq!(CUSTOMIZABLE_MAIN_MENU.len(), 26);
+    assert_eq!(ACTIONS.len(), 243);
+    assert_eq!(CUSTOMIZABLE_MAIN_MENU.len(), 27);
     assert_eq!(LANGUAGES.len(), 27);
 }
 
@@ -226,21 +232,11 @@ fn run_qualification(arguments: &[std::ffi::OsString]) -> Result<bool, Box<dyn s
             )));
             assert_eq!(apricot_updater::APP_PACKAGE.display_name, "ApricotPlayer");
             let paths = apricot_platform::discover_app_paths()?;
-            assert_eq!(startup_settings_defaults(&paths).update_channel, "stable");
+            assert_eq!(
+                startup_settings_defaults(&paths, env!("CARGO_PKG_VERSION")).update_channel,
+                "stable"
+            );
         }
-        return Ok(true);
-    }
-    if arguments
-        .iter()
-        .any(|argument| argument == "--qualification-youtube-helper")
-    {
-        let helper_path = apricot_platform::bundled_runtime_directory()
-            .ok_or("application executable has no parent directory")?
-            .join("components")
-            .join(apricot_platform::executable_name("apricot-youtube-helper"));
-        let helper = YoutubeHelperProcess::start(&helper_path)?;
-        assert!(!helper.helper_version().is_empty());
-        assert!(!helper.backend_revision().is_empty());
         return Ok(true);
     }
     // The installer registers the same current-user values as Settings'
@@ -314,8 +310,6 @@ fn qualify_packaged_playback() -> Result<(), Box<dyn std::error::Error>> {
         MpvLaunchOptions, MpvVideoMode, PlaybackCommand, PlaybackEvent, PlaybackRuntime,
     };
 
-    let root = apricot_platform::bundled_runtime_directory()
-        .ok_or("application executable has no parent directory")?;
     let fixture = std::env::temp_dir().join(format!(
         "apricot-player-qualification-{}.wav",
         std::process::id()
@@ -323,16 +317,8 @@ fn qualify_packaged_playback() -> Result<(), Box<dyn std::error::Error>> {
     write_silent_wav(&fixture)?;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut options = MpvLaunchOptions::new(
-            root.join("mpv")
-                .join(apricot_platform::executable_name("mpv")),
+            apricot_platform::mpv_library().ok_or("packaged libmpv was not found")?,
         );
-        #[cfg(windows)]
-        let library_name = "libmpv-2.dll";
-        #[cfg(target_os = "macos")]
-        let library_name = "libmpv.2.dylib";
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let library_name = "libmpv.so.2";
-        options.library = Some(root.join("mpv").join(library_name));
         options.video_mode = MpvVideoMode::AudioOnly;
         options.audio_driver = Some("null".to_owned());
         let item = MediaItem {
@@ -417,42 +403,28 @@ fn startup_file_argument(arguments: &[std::ffi::OsString]) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-#[test]
-fn package_catalogs_match_the_smoke_check() {
-    check_package_catalogs();
-}
-
-#[cfg(all(test, feature = "release-stable"))]
-mod stable_release_tests {
+#[cfg(test)]
+mod tests {
     use super::*;
 
     #[test]
-    fn fresh_settings_use_stable_without_overwriting_an_existing_channel_choice() {
+    fn new_profiles_follow_the_build_and_an_existing_channel_choice_stays() {
         let paths = apricot_platform::PlatformPaths::from_windows_roots(
             std::path::Path::new("profile"),
             std::path::Path::new("home"),
             std::path::Path::new("application"),
         );
-        let defaults = startup_settings_defaults(&paths);
-        let fresh = SettingsDocument::from_value_with_defaults(
-            &serde_json::json!({"language": "en"}),
-            defaults.clone(),
-        )
-        .unwrap();
-        // A pre-release such as a 2.1 beta starts new profiles on beta.
-        let expected = if apricot_updater::version_is_prerelease(env!("CARGO_PKG_VERSION")) {
-            "beta"
-        } else {
-            "stable"
-        };
-        assert_eq!(fresh.update_channel, expected);
-        for channel in ["stable", "beta"] {
-            let existing = SettingsDocument::from_value_with_defaults(
-                &serde_json::json!({"update_channel": channel}),
-                defaults.clone(),
-            )
-            .unwrap();
-            assert_eq!(existing.update_channel, channel);
+        for (version, expected) in [("2.3.0", "stable"), ("2.3.0-beta.7", "beta")] {
+            let defaults = startup_settings_defaults(&paths, version);
+            for (saved, channel) in [
+                (serde_json::json!({"language": "en"}), expected),
+                (serde_json::json!({"update_channel": "stable"}), "stable"),
+                (serde_json::json!({"update_channel": "beta"}), "beta"),
+            ] {
+                let settings =
+                    SettingsDocument::from_value_with_defaults(&saved, defaults.clone()).unwrap();
+                assert_eq!(settings.update_channel, channel, "{version}: {saved}");
+            }
         }
     }
 }

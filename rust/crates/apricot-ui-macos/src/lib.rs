@@ -49,6 +49,9 @@ pub mod keys;
 mod language;
 #[cfg(target_os = "macos")]
 mod lyrics;
+#[cfg(all(target_os = "macos", debug_assertions))]
+#[doc(hidden)]
+pub mod modal_check;
 #[cfg(target_os = "macos")]
 mod notifications;
 #[cfg(target_os = "macos")]

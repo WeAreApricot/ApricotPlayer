@@ -1,16 +1,18 @@
-//! Non-blocking podcast directory and RSS feed work (a copy of the Windows
-//! `podcast_win32.rs`, which moves here in unit W1).
+//! Non-blocking podcast directory and RSS feed work.
 
 use std::{
     sync::mpsc::{self, Receiver},
     thread,
 };
 
-use apricot_app::{RssFeed, RssRefreshResult};
+use apricot_app::{RssFeed, RssRefreshResult, parallel::map_in_order};
 use apricot_media::{PodcastDirectoryItem, PodcastFeedDocument};
 use apricot_platform::{ApplePodcastDirectoryClient, RssClient};
 
-pub(crate) enum PodcastWorkResult {
+/// Feeds read at the same time while many are refreshed or imported.
+const FEED_WORKERS: usize = 6;
+
+pub enum PodcastWorkResult {
     FeedAdded(Result<Box<RssFeed>, String>),
     FeedsRefreshed {
         results: Vec<RssRefreshResult>,
@@ -30,17 +32,22 @@ pub(crate) enum PodcastWorkResult {
     },
 }
 
-pub(crate) struct PendingPodcastWork {
+pub struct PendingPodcastWork {
     receiver: Receiver<PodcastWorkResult>,
 }
 
 impl PendingPodcastWork {
-    pub(crate) fn try_recv(&self) -> Result<PodcastWorkResult, mpsc::TryRecvError> {
+    /// The finished work, when there is any.
+    ///
+    /// # Errors
+    ///
+    /// Reports whether the work still runs or its thread is gone.
+    pub fn try_recv(&self) -> Result<PodcastWorkResult, mpsc::TryRecvError> {
         self.receiver.try_recv()
     }
 }
 
-pub(crate) fn add_feed(
+pub fn add_feed(
     url: String,
     proxy: String,
     unknown_title: String,
@@ -55,7 +62,7 @@ pub(crate) fn add_feed(
     })
 }
 
-pub(crate) fn refresh_feeds(
+pub fn refresh_feeds(
     feeds: Vec<(String, String)>,
     proxy: String,
     unknown_title: String,
@@ -64,29 +71,22 @@ pub(crate) fn refresh_feeds(
 ) -> PendingPodcastWork {
     spawn(move || {
         let client = RssClient::new(nonempty(&proxy));
-        let results = feeds
-            .into_iter()
-            .map(|(identity_url, request_url)| {
-                let result = client
-                    .as_ref()
-                    .map_err(ToString::to_string)
-                    .and_then(|client| {
-                        client
-                            .fetch(&request_url)
-                            .map_err(|error| error.to_string())
-                    })
-                    .map(|document| feed_from_document(document, &unknown_title, timestamp));
-                RssRefreshResult {
-                    url: identity_url,
-                    result,
-                }
-            })
-            .collect();
+        let results = map_in_order(&feeds, FEED_WORKERS, |(identity_url, request_url)| {
+            let result = client
+                .as_ref()
+                .map_err(ToString::to_string)
+                .and_then(|client| client.fetch(request_url).map_err(|error| error.to_string()))
+                .map(|document| feed_from_document(document, &unknown_title, timestamp));
+            RssRefreshResult {
+                url: identity_url.clone(),
+                result,
+            }
+        });
         PodcastWorkResult::FeedsRefreshed { results, silent }
     })
 }
 
-pub(crate) fn search_directory(
+pub fn search_directory(
     query: String,
     country: String,
     limit: u32,
@@ -100,7 +100,7 @@ pub(crate) fn search_directory(
     })
 }
 
-pub(crate) fn load_category(category: String, genre_id: u32, proxy: String) -> PendingPodcastWork {
+pub fn load_category(category: String, genre_id: u32, proxy: String) -> PendingPodcastWork {
     spawn(move || {
         let result = ApplePodcastDirectoryClient::new(nonempty(&proxy))
             .and_then(|client| client.top_by_genre(genre_id))
@@ -109,7 +109,7 @@ pub(crate) fn load_category(category: String, genre_id: u32, proxy: String) -> P
     })
 }
 
-pub(crate) fn import_feeds(
+pub fn import_feeds(
     entries: Vec<(String, String)>,
     proxy: String,
     unknown_title: String,
@@ -117,25 +117,17 @@ pub(crate) fn import_feeds(
 ) -> PendingPodcastWork {
     spawn(move || {
         let client = RssClient::new(nonempty(&proxy));
-        let mut feeds = Vec::new();
-        let mut failures = 0;
-        for (url, fallback_title) in entries {
-            let result = client
-                .as_ref()
-                .map_err(ToString::to_string)
-                .and_then(|client| client.fetch(&url).map_err(|error| error.to_string()));
-            match result {
-                Ok(document) => {
-                    let title = if fallback_title.trim().is_empty() {
-                        &unknown_title
-                    } else {
-                        fallback_title.trim()
-                    };
-                    feeds.push(feed_from_document(document, title, timestamp));
-                }
-                Err(_) => failures += 1,
-            }
-        }
+        let read = map_in_order(&entries, FEED_WORKERS, |(url, fallback_title)| {
+            let document = client.as_ref().ok()?.fetch(url).ok()?;
+            let title = if fallback_title.trim().is_empty() {
+                &unknown_title
+            } else {
+                fallback_title.trim()
+            };
+            Some(feed_from_document(document, title, timestamp))
+        });
+        let feeds: Vec<_> = read.into_iter().flatten().collect();
+        let failures = entries.len() - feeds.len();
         PodcastWorkResult::FeedsImported { feeds, failures }
     })
 }

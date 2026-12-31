@@ -62,6 +62,7 @@ pub struct PlayerSessionDefaults {
 
 #[derive(Debug, Default)]
 pub struct PlayerSession {
+    pub(crate) speech: crate::speech::SpeechSession,
     generation: u64,
     phase: PlaybackPhase,
     current_item: Option<MediaItem>,
@@ -95,6 +96,8 @@ impl PlayerSession {
     pub fn play_action(&self) -> PlayAction {
         match self.phase {
             PlaybackPhase::Paused => PlayAction::Resume,
+            // Spotify keeps the song: Play loads it again where it stopped.
+            PlaybackPhase::Failed if self.plays_spotify() => PlayAction::Resume,
             PlaybackPhase::Ended => {
                 let at_end = self
                     .duration_seconds
@@ -112,6 +115,17 @@ impl PlayerSession {
     /// Python `player_paused`: the end counts as paused for the Play/Pause button.
     pub const fn is_paused(&self) -> bool {
         matches!(self.phase, PlaybackPhase::Paused | PlaybackPhase::Ended)
+            || (matches!(self.phase, PlaybackPhase::Failed) && self.plays_spotify())
+    }
+
+    const fn plays_spotify(&self) -> bool {
+        matches!(
+            self.current_item,
+            Some(MediaItem {
+                source: apricot_core::MediaSource::Spotify,
+                ..
+            })
+        )
     }
 
     pub fn is_open(&self) -> bool {
@@ -235,6 +249,7 @@ impl PlayerSession {
         } else {
             PlaybackPhase::Starting
         };
+        self.speech = crate::speech::SpeechSession::default();
         self.current_item = Some(item);
         self.transcript = None;
         self.position_seconds = initial_position_seconds
@@ -257,6 +272,7 @@ impl PlayerSession {
         if !self.is_open() || self.current_item.is_none() {
             return false;
         }
+        self.speech = crate::speech::SpeechSession::default();
         self.current_item = Some(item);
         self.transcript = None;
         self.clip_start_seconds = None;
@@ -275,6 +291,8 @@ impl PlayerSession {
             PlaybackEvent::Started if self.phase == PlaybackPhase::Paused => {}
             PlaybackEvent::Started => self.phase = PlaybackPhase::Playing,
             PlaybackEvent::Paused(paused) => {
+                self.speech
+                    .paused(self.phase, paused, std::time::Instant::now());
                 self.phase = if paused {
                     PlaybackPhase::Paused
                 } else {
@@ -426,6 +444,23 @@ mod tests {
             },
             enabled_toggles: BTreeSet::from([SessionToggle::BassBoost]),
             starts_paused: false,
+        }
+    }
+
+    #[test]
+    fn play_tries_a_failed_spotify_song_again() {
+        for (source, action) in [
+            (MediaSource::Spotify, PlayAction::Resume),
+            (MediaSource::Local, PlayAction::Pause),
+        ] {
+            let mut session = PlayerSession::default();
+            let mut failed = item("song");
+            failed.source = source;
+            let generation = session.start_item(failed, defaults());
+            let event = PlaybackEvent::Failed("spotify_playback_interrupted".into());
+            assert!(session.apply_event(generation, event));
+            assert_eq!(session.play_action(), action);
+            assert_eq!(session.is_paused(), action == PlayAction::Resume);
         }
     }
 

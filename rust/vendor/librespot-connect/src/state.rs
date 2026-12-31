@@ -2,6 +2,7 @@ pub(super) mod context;
 mod handle;
 mod metadata;
 mod options;
+pub(super) mod order;
 pub(super) mod provider;
 mod restrictions;
 mod tracks;
@@ -28,6 +29,7 @@ use crate::{
     },
 };
 use log::LevelFilter;
+pub use order::ShownTrack;
 use protobuf::{EnumOrUnknown, MessageField};
 use std::{
     collections::hash_map::DefaultHasher,
@@ -128,6 +130,9 @@ pub(super) struct ConnectState {
 
     /// a context to keep track of the autoplay context
     autoplay_context: Option<StateContext>,
+
+    /// ApricotPlayer patch: how the playing list is shown (see `order`)
+    shown_order: Vec<ShownTrack>,
 
     /// The volume adjustment per step when handling individual volume adjustments.
     pub volume_step_size: u16,

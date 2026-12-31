@@ -328,6 +328,7 @@ impl Shell {
                 },
             )
         {
+            self.application.remember_seek(false);
             apricot_app::playback_features::arm_saved_range(&mut self.application, &bookmark);
             if saved_range {
                 self.execute_player_command(ui, PlaybackCommand::SetPaused(false));

@@ -49,61 +49,44 @@ impl LocalEditAudio {
         })
     }
 
-    /// Python `local_edit_mpv_render_args` without the executable: mpv plays
-    /// the file silently into a PCM WAV file with the player's audio chain.
+    /// The libmpv options of the render with the player's audio chain (Python
+    /// `local_edit_mpv_render_args`).
     ///
     /// Python always appends the equalizer while it is on, and mpv refuses the
     /// empty `lavfi=[]` graph of a flat equalizer, so the save fails. Rust
     /// leaves a flat equalizer out, as the player itself does (proposal P-3).
-    pub fn mpv_render_arguments(&self, source: &Path, output: &Path) -> Vec<OsString> {
+    pub fn render_options(&self) -> Vec<(&'static str, String)> {
         let pitch = self.pitch();
-        let mut arguments = vec![
-            source.as_os_str().to_owned(),
-            "--no-config".into(),
-            format!("--speed={:.6}", self.speed()).into(),
-            "--video=no".into(),
-            "--sub=no".into(),
-            "--ao=pcm".into(),
-        ];
-        // Python `speed_audio_filter_args`.
-        arguments.push(
-            format!(
-                "--audio-pitch-correction={}",
-                if self.speed_mode.audio_pitch_correction() {
-                    "yes"
-                } else {
-                    "no"
-                }
-            )
-            .into(),
-        );
-        if let Some(filter) = self.speed_mode.filter() {
-            arguments.push(format!("--af={filter}").into());
-        }
-        arguments.push("--audio-pitch-correction=yes".into());
-        if self.pitch_mode.uses_mpv_pitch() {
-            arguments.push(format!("--pitch={pitch:.6}").into());
+        // Python `speed_audio_filter_args`, whose pitch correction the
+        // pitch arguments always turn on.
+        let mut filters: Vec<String> = self
+            .speed_mode
+            .filter()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let mpv_pitch = if self.pitch_mode.uses_mpv_pitch() {
+            pitch
         } else {
-            arguments.push("--pitch=1.000000".into());
             if (pitch - 1.0).abs() >= 0.001 {
-                arguments.push(format!("--af-append={}", rubberband_pitch_filter(pitch)).into());
+                filters.push(rubberband_pitch_filter(pitch));
             }
-        }
+            1.0
+        };
         let equalizer = self.equalizer_filters();
         if !equalizer.is_empty() {
-            arguments.push(
-                format!(
-                    "--af-append=@{}:lavfi=[{}]",
-                    apricot_playback::EQUALIZER_FILTER_LABEL,
-                    equalizer.join(",")
-                )
-                .into(),
-            );
+            filters.push(format!(
+                "@{}:lavfi=[{}]",
+                apricot_playback::EQUALIZER_FILTER_LABEL,
+                equalizer.join(",")
+            ));
         }
-        let mut pcm_file = OsString::from("--ao-pcm-file=");
-        pcm_file.push(output.as_os_str());
-        arguments.push(pcm_file);
-        arguments
+        vec![
+            ("speed", format!("{:.6}", self.speed())),
+            ("audio-pitch-correction", "yes".to_owned()),
+            ("pitch", format!("{mpv_pitch:.6}")),
+            ("af", filters.join(",")),
+        ]
     }
 
     /// Python `local_edit_audio_filters`: the equalizer, then Rubberband for a
@@ -302,8 +285,8 @@ mod tests {
     use apricot_playback::{PitchMode, SpeedAudioMode};
 
     use super::{
-        LocalEditAudio, audio_codec_arguments, edited_output_path, ffmpeg_atempo_chain,
-        is_video_file, pcm_render_path, temporary_conversion_path,
+        LocalEditAudio, edited_output_path, ffmpeg_atempo_chain, pcm_render_path,
+        temporary_conversion_path,
     };
 
     fn audio(speed: f64, pitch: f64) -> LocalEditAudio {
@@ -336,61 +319,43 @@ mod tests {
     }
 
     #[test]
-    fn mpv_render_matches_python_for_rubberband_pitch_and_equalizer() {
+    fn render_keeps_the_player_filters_in_their_order() {
         let mut edit = audio(1.5, 1.2);
         edit.equalizer = Some(crate::equalizer::factory_gains("bass_boost"));
-        let arguments = strings(
-            &edit.mpv_render_arguments(Path::new(r"C:\m\song.mka"), Path::new(r"C:\m\out.wav")),
-        );
+        let options = edit.render_options();
         assert_eq!(
-            arguments[..9],
+            options[..3],
             [
-                r"C:\m\song.mka",
-                "--no-config",
-                "--speed=1.500000",
-                "--video=no",
-                "--sub=no",
-                "--ao=pcm",
-                "--audio-pitch-correction=yes",
-                "--af=@apricot_speed:rubberband=transients=smooth:formant=preserved:pitch=quality:engine=finer",
-                "--audio-pitch-correction=yes",
+                ("speed", "1.500000".to_owned()),
+                ("audio-pitch-correction", "yes".to_owned()),
+                ("pitch", "1.000000".to_owned()),
             ]
         );
-        assert_eq!(arguments[9], "--pitch=1.000000");
-        assert_eq!(
-            arguments[10],
-            "--af-append=@apricot_pitch:rubberband=transients=smooth:formant=preserved:pitch=quality:engine=finer:pitch-scale=1.2000"
-        );
+        assert_eq!(options[3].0, "af");
         assert!(
-            arguments[11].starts_with("--af-append=@apricot_eq:lavfi=[equalizer=f=31:"),
+            options[3].1.starts_with(
+                "@apricot_speed:rubberband=transients=smooth:formant=preserved:pitch=quality:engine=finer,\
+                 @apricot_pitch:rubberband=transients=smooth:formant=preserved:pitch=quality:engine=finer:pitch-scale=1.2000,\
+                 @apricot_eq:lavfi=[equalizer=f=31:"
+            ),
             "{}",
-            arguments[11]
+            options[3].1
         );
-        assert_eq!(arguments[12], r"--ao-pcm-file=C:\m\out.wav");
-        assert_eq!(arguments.len(), 13);
     }
 
     #[test]
-    fn mpv_render_uses_mpv_pitch_and_skips_a_flat_equalizer() {
+    fn render_uses_mpv_pitch_and_skips_a_flat_equalizer() {
         let mut edit = audio(1.0, 0.9);
         edit.speed_mode = SpeedAudioMode::from_setting("mpv default scaletempo2");
         edit.pitch_mode = PitchMode::from_setting("mpv pitch");
         edit.equalizer = Some(crate::equalizer::EqualizerGains::new());
-        let arguments =
-            strings(&edit.mpv_render_arguments(Path::new("a.mp3"), Path::new("a.render_1.wav")));
         assert_eq!(
-            arguments,
+            edit.render_options(),
             [
-                "a.mp3",
-                "--no-config",
-                "--speed=1.000000",
-                "--video=no",
-                "--sub=no",
-                "--ao=pcm",
-                "--audio-pitch-correction=yes",
-                "--audio-pitch-correction=yes",
-                "--pitch=0.900000",
-                "--ao-pcm-file=a.render_1.wav",
+                ("speed", "1.000000".to_owned()),
+                ("audio-pitch-correction", "yes".to_owned()),
+                ("pitch", "0.900000".to_owned()),
+                ("af", String::new()),
             ]
         );
     }
@@ -538,33 +503,6 @@ mod tests {
             ))[8..14],
             ["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"]
         );
-    }
-
-    #[test]
-    fn codecs_and_video_extensions_match_python() {
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.MP3")),
-            ["-c:a", "libmp3lame", "-b:a", "320k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.m4a")),
-            ["-c:a", "aac", "-b:a", "256k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.opus")),
-            ["-c:a", "libopus", "-b:a", "160k"]
-        );
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.wav")),
-            ["-c:a", "pcm_s16le"]
-        );
-        assert_eq!(audio_codec_arguments(Path::new("a.flac")), ["-c:a", "flac"]);
-        assert_eq!(
-            audio_codec_arguments(Path::new("a.ogg")),
-            ["-c:a", "aac", "-b:a", "256k"]
-        );
-        assert!(is_video_file(Path::new("a.WEBM")));
-        assert!(!is_video_file(Path::new("a.mka")));
     }
 
     #[test]

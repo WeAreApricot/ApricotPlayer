@@ -77,3 +77,35 @@ See ../LISTENING-PATCH.md for the pinned backport and test contract.
   repeats are asked again at most three times in a row (B4);
   `Spirc::skip_to_upcoming` plays an upcoming recommendation by skipping to
   it, and skipping toward a named song ends when no song is left (B5).
+- 2.3 beta 5: Previous reaches the first song of the list. Upstream keeps ten
+  previous tracks and never adds the ones before them, so Previous stopped
+  ten songs before the one that was started. `fill_up_prev_tracks` adds the
+  songs before the oldest known one from the context (in its shuffled order,
+  or from the recommendations back into the list); Spotify is still sent only
+  ten. Tracks dropped from the end of the full next list are filled in again
+  (`shorten_next_tracks`); upstream left them out after going back and forward.
+  The current index follows the previous song itself instead of counting down.
+  A song that cannot play does not return into the previous tracks (Previous
+  could never pass it), a changed playlist drops previous tracks that are out
+  of its order, and a song dropped by `add_to_queue` is filled in again.
+- 2.3 beta 6: lists play in the order they are shown in (`src/state/order.rs`).
+  Spotify's `context-resolve` answers with another order than its own
+  applications show for playlists it mixes itself (`harmonize`) and for Liked
+  Songs added in the same second. `ContextResolver` reads the order of a mixed
+  playlist from `/playlist/v2` (one more request, only for these);
+  `LoadRequest::with_shown_order` and `Spirc::follow_shown_order` take the rows
+  Apricot shows. A shuffled list and next tracks the user arranged stay as
+  they are. The current song keeps playing; previous and next tracks are
+  filled again around it.
+- 2.3 beta 9: `LoadRequest::without_autoplay` ends playback with the last song of
+  that load, also when the account's autoplay is on. Songs of Apricot's own
+  lists (smart playlists, playlists) use it, because Apricot starts the next
+  one. The next load or a transfer returns to the account's setting.
+- 2.3.0: the Spirc loop also waits for `Session::closed` (patched
+  `librespot-core`, `src/session.rs`). Upstream checks `is_invalid` only after
+  the next command or event, so an idle device noticed a lost connection
+  minutes later, usually when the user pressed Play. The last Connect requests
+  are limited to 5 s each. The player hears of an inactive device before the
+  request about it, also when that request fails. A load of Apricot that ends
+  with an error reports `LoadRequestFailed` (patched `librespot-playback`),
+  which upstream only logs. The core logs why a connection closed.

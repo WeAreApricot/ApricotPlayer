@@ -69,9 +69,41 @@ pub trait PcmSource: Send + Sync {
         paused: bool,
         attach: bool,
     ) -> Result<(), String>;
+    /// The item is decoded to its end and only its last sound still plays,
+    /// so the next item can start over it.
+    fn ending(&self) -> bool {
+        false
+    }
+    /// Keeps the stream of an ending item open: the item started next goes on
+    /// in it from a [`PcmSourceEvent::Boundary`], over the last sound of this
+    /// one. `false` when that sound is over or was cut off.
+    fn continue_stream(&self) -> bool {
+        false
+    }
     fn set_paused(&self, paused: bool);
     fn seek(&self, position_ms: u32);
     fn stop(&self);
+    /// `false` once the song the player shows is no longer loaded here: the
+    /// connection was lost, Connect gave playback to another device, or the
+    /// song could not load. A song that played to its end still counts.
+    fn holds_song(&self) -> bool {
+        true
+    }
+    /// The connection ended by itself: nobody logged out, changed the account
+    /// or gave playback to another device.
+    fn connection_lost(&self) -> bool {
+        false
+    }
+    /// The song that played last, as an item that starts it again. The source
+    /// of the next connection of the same account knows it too.
+    fn resume_item(&self) -> Option<MediaItem> {
+        None
+    }
+    /// Nothing was heard yet of the song in [`Self::resume_item`], which
+    /// followed another one: it starts at its beginning.
+    fn resumes_from_start(&self) -> bool {
+        false
+    }
     /// The next generation to load, once per generation.
     fn take_generation(&self) -> Option<PcmGeneration>;
     /// The reader of generation `id`; `None` when it is already replaced.
@@ -93,6 +125,13 @@ pub fn set_pcm_source(source: Option<Arc<dyn PcmSource>>) {
 #[must_use]
 pub fn pcm_source() -> Option<Arc<dyn PcmSource>> {
     SOURCE.read().ok().and_then(|slot| slot.clone())
+}
+
+/// Whether `source` is the installed one.
+#[must_use]
+pub(crate) fn is_installed(source: &Arc<dyn PcmSource>) -> bool {
+    pcm_source()
+        .is_some_and(|installed| std::ptr::addr_eq(Arc::as_ptr(&installed), Arc::as_ptr(source)))
 }
 
 /// Items with this source play as PCM.

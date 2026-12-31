@@ -102,11 +102,7 @@ fn scan(
         collect_entries(entries, &mut directories, &mut files, cancelled)?;
     }
     check_cancelled(cancelled)?;
-    files.sort_by(|left, right| {
-        let left = relative_sort_text(&canonical_root, left);
-        let right = relative_sort_text(&canonical_root, right);
-        natural_cmp(&left, &right)
-    });
+    files.sort_by_cached_key(|path| natural_parts(&relative_sort_text(&canonical_root, path)));
     Ok(files
         .into_iter()
         .map(|path| local_media_item(&path, &canonical_root))
@@ -237,10 +233,6 @@ impl PartialOrd for NaturalPart {
     }
 }
 
-fn natural_cmp(left: &str, right: &str) -> Ordering {
-    natural_parts(left).cmp(&natural_parts(right))
-}
-
 fn natural_number_cmp(left: &str, right: &str) -> Ordering {
     let left = left.trim_start_matches('0');
     let right = right.trim_start_matches('0');
@@ -290,7 +282,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        LocalMediaError, MediaKind, natural_cmp, scan_local_media_folder,
+        LocalMediaError, MediaKind, natural_parts, scan_local_media_folder,
         scan_local_media_folder_with_cancel,
     };
 
@@ -303,7 +295,7 @@ mod tests {
             "Telemach(10).mp3",
             "Telemach(1).mp3",
         ];
-        names.sort_by(|left, right| natural_cmp(left, right));
+        names.sort_by_cached_key(|name| natural_parts(name));
         assert_eq!(
             names,
             [
@@ -324,7 +316,7 @@ mod tests {
             "track0009.mp3",
             "track99999999999999999999999999999999999999.mp3",
         ];
-        names.sort_by(|left, right| natural_cmp(left, right));
+        names.sort_by_cached_key(|name| natural_parts(name));
         assert_eq!(names[0], "track9.mp3");
         assert_eq!(names[1], "track0009.mp3");
         assert_eq!(names[2], "track99999999999999999999999999999999999999.mp3");

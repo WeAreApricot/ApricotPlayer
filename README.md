@@ -4,7 +4,7 @@ ApricotPlayer is an accessible media player and downloader for Windows and macOS
 
 [Website](https://weareapricot.github.io/ApricotPlayer/) · [Privacy policy](https://weareapricot.github.io/ApricotPlayer/privacy.html) · [License](#license)
 
-The current stable release is **2.2.2**, written in Rust with native Windows and Mac interfaces. It follows the project across the move to WeAreApricot using GitHub's permanent repository ID. Version 2.2.0 added My YouTube, where you sign in with your Google account to play your YouTube Home, subscriptions, playlists, Watch later, liked videos and history, import your YouTube subscriptions and add played videos to your YouTube history. Earlier 2.x releases added a 15-band equalizer with advanced settings, audio processing, crossfade, a sleep timer, A-B repeat and saved excerpts, subtitles read aloud, an audiobook mode, a playlist editor, file management, Radio, IPTV, recording, converter options, YouTube search suggestions, media keys, global shortcuts, Spotify playlist subscriptions, notifications for new releases of followed Spotify artists, a categorized shortcut editor and settings and bookmark backups to the Spotify and macOS support of 2.0. Its release notes describe every new command and its keys. Existing Windows users can update directly from the Python-based 1.0.21 release through the Stable update channel.
+The current stable release is **2.3.0**, written in Rust with native Windows and Mac interfaces. It adds control from the iPhone app, Listening with universal search, Listen later and smart playlists, sorting inside Spotify lists also by tempo, quick preview, and sync and backups with Google Drive. The Mac app is signed with Developer ID and notarized by Apple. See the [release notes](release-notes/v2.3.0.md) for every new command and its keys. Version 2.2.0 added My YouTube, where you sign in with your Google account to play your YouTube Home, subscriptions, playlists, Watch later, liked videos and history, import your YouTube subscriptions and add played videos to your YouTube history. Earlier 2.x releases added a 15-band equalizer with advanced settings, audio processing, crossfade, a sleep timer, A-B repeat and saved excerpts, subtitles read aloud, an audiobook mode, a playlist editor, file management, Radio, IPTV, recording, converter options, YouTube search suggestions, media keys, global shortcuts, Spotify playlist subscriptions, notifications for new releases of followed Spotify artists, a categorized shortcut editor and settings and bookmark backups to the Spotify and macOS support of 2.0. Its release notes describe every new command and its keys. Existing Windows users can update directly from the Python-based 1.0.21 release through the Stable update channel.
 
 ## Contents
 
@@ -27,7 +27,7 @@ The current stable release is **2.2.2**, written in Rust with native Windows and
 
 ## Download and install
 
-Open the [Releases page](https://github.com/WeAreApricot/ApricotPlayer/releases), choose a release, and expand **Assets**. Choose **2.2.2 or a newer stable release** for everyday use. Releases marked **Pre-release** are optional test versions, offered through the Beta update channel. Read the release notes before installing.
+Open the [Releases page](https://github.com/WeAreApricot/ApricotPlayer/releases), choose a release, and expand **Assets**. Choose **2.3.0 or a newer stable release** for everyday use. Releases marked **Pre-release** are optional test versions, offered through the Beta update channel. Read the release notes before installing.
 
 The files under **Source code** are for development. To run ApricotPlayer, download one of the packages below. The packages include the media tools they need; you do not need to install Python, Rust, mpv, or FFmpeg separately.
 
@@ -48,7 +48,7 @@ The current Mac package requires an **Apple silicon Mac running macOS 26 or late
 2. Open the disk image and copy **ApricotPlayer** to **Applications**.
 3. Open ApricotPlayer from Applications, then eject the disk image.
 
-The Mac app is not notarized by Apple. If macOS blocks its first launch, try opening the app once, then open **System Settings > Privacy & Security**, choose **Open Anyway** for ApricotPlayer, and confirm. Do this only for the package you downloaded from this project's Releases page.
+The Mac app is signed with Developer ID and notarized by Apple since version 2.3.0. After updating from an older version, macOS may ask once for each saved sign-in whether ApricotPlayer may use it. Enter your Mac password and choose **Always Allow** each time.
 
 A release may also contain **ApricotPlayer-macos-arm64.zip**. This is used by the in-app updater; the DMG is the normal download for a first installation.
 
@@ -105,6 +105,8 @@ Use **Settings > Customize main menu** to hide entries you do not use, including
 ## YouTube, SoundCloud, and direct links
 
 Search YouTube for all results, videos, playlists, or channels. Search SoundCloud for tracks, playlists, or artists. Results include details such as duration, channel or artist, and playlist size where the service supplies them. Result-detail shortcuts let you read individual columns without opening an item.
+
+Sign in through **My YouTube**, select a video or focus the player and open its context menu (Applications key or Shift+F10 on Windows). The **My YouTube** submenu lets you like the video, remove your like, or choose a YouTube playlist to add it to. These actions change the signed-in account. Local favorites and playlists stay separate. Reopen the account list to refresh it. If YouTube does not confirm a change, check the list before trying again.
 
 Open a YouTube channel to browse its videos, popular uploads, playlists, and live streams. Open a playlist to choose a particular video, play it in order, or shuffle it. More results load as you reach the end of supported lists, without sending you back to the first result. You can also open items in your browser, copy their page links, or copy a resolved stream URL where available.
 
@@ -178,6 +180,8 @@ Spotify has its own queue, separate from ApricotPlayer's general playback queue.
 **Like means a real Spotify like.** Save a song with **Ctrl+Shift+I** on Windows or **Command+Shift+I** on Mac, and it is added to your Spotify Liked Songs. Use the same command to remove a saved song. It works on the selected Spotify row or on the playing song when focus is in the player area. Saving albums or playlists and following artists or profiles use the matching Spotify library action; ApricotPlayer favorites remain separate.
 
 The Spotify player context menu offers the same applicable track actions as Spotify lists: add to the Spotify queue or a Spotify playlist, save or remove a like, open the artist or album when available, start a radio, and hide a song where supported. These actions also work in the background player area. A playlist action there adds the playing song, regardless of songs marked in the browsing list. When a saved song starts, the playing announcement ends with **liked**; unsaved songs have no extra qualifier.
+
+**Sort by** in the context menu of an open playlist or Liked Songs is a submenu that sorts its songs by tempo, title, artist, album, date added or length. The current order has a check mark. A sorted list is kept on your computer, so it opens at once the next time, and changes made on Spotify follow in the background. Only the order in ApricotPlayer changes, and playback follows it. In a list sorted by tempo, each song tells its BPM, or "about" its BPM when only Spotify names it. **Incorrect tempo** in its context menu takes another tempo and moves the song to its place. You can also measure a song with **B** in the player and then choose **Use 90 BPM for sorting**, with the measured number, in the player's context menu.
 
 Use **Shift+A** to mark or unmark individual songs, or **Ctrl+A / Command+A** to select a whole Spotify collection, including songs not yet loaded into the visible list. Individual songs can be excluded. Save a selection to Liked Songs or add it to a playlist. If some songs are already present, choose whether to add only new ones or add all. Large changes are processed in batches, with the result reported when they finish.
 
@@ -429,6 +433,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Ctrl+Alt+Shift+Q**: Open the Spotify queue.
 - **Ctrl+Alt+Shift+O**: Open Spotify Connect devices.
 - **Ctrl+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Ctrl+Alt+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Ctrl+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Ctrl+Alt+Shift+M**: Open Spotify Daily mixes.
 - **Ctrl+Alt+Shift+R**: Start Spotify radio from a supported item.
@@ -565,6 +570,7 @@ Actions apply where available. List commands use the selection; player commands 
 - **Command+Option+Shift+U**: Open the Spotify queue.
 - **Command+Option+Shift+O**: Open Spotify Connect devices.
 - **Command+Shift+I**: Like or unlike a Spotify song, save or remove supported content, or follow or unfollow an artist/profile.
+- **Command+Option+Shift+A**: Add the selected, marked or playing Spotify song to a Spotify playlist.
 - **Command+Shift+H**: Hide or unhide a Spotify song in a supported personalized context.
 - **Command+Option+Shift+M**: Open Spotify Daily mixes.
 - **Command+Option+Shift+R**: Start Spotify radio from a supported item.
@@ -610,7 +616,7 @@ Build prerequisites and options are documented in the [Windows packaging script]
 
 The [Rust rewrite plan](https://github.com/WeAreApricot/ApricotPlayer/blob/main/docs/RUST_REWRITE_PLAN.md), [parity manifest](https://github.com/WeAreApricot/ApricotPlayer/blob/main/docs/RUST_PARITY_MANIFEST.md), and [Mac port plan](https://github.com/WeAreApricot/ApricotPlayer/blob/main/docs/MACOS_PORT_PLAN.md) record architecture and acceptance requirements. Some sections retain planning history; current source and release notes show what is shipped.
 
-The earlier Python source remains for reference; 1.0.21 was the last Python release. Its entry point is **wx_main.py**, using Python 3.11+, wxPython, and **requirements.txt**. It does not run the Rust 2.0 interface.
+Version 1.0.21 was the last one written in Python. Its source is kept under the [v1.0.21 tag](https://github.com/WeAreApricot/ApricotPlayer/tree/v1.0.21).
 
 Translations live in **apricot/locales/**, with Rust-specific text in **rust/crates/apricot-app/locales/rust_strings.json** on main. Preserve placeholders such as `{title}` and keep control names, messages, and shortcut labels consistent when contributing translations.
 

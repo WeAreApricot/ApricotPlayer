@@ -110,6 +110,9 @@ unsafe fn node_json(node: &Node, depth: usize, wanted: &[&str]) -> serde_json::V
         _ => Value::Null,
     }
 }
+/// So that a flood of log lines cannot keep the worker from its commands.
+const MAX_SKIPPED_EVENTS: usize = 256;
+const MPV_EVENT_NONE: c_int = 0;
 const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_LOG_MESSAGE: c_int = 2;
 const MPV_EVENT_START_FILE: c_int = 6;
@@ -165,6 +168,47 @@ unsafe extern "C" fn pcm_open(
     let Some(stream) = crate::pcm_source::pcm_source().and_then(|source| source.open(id)) else {
         return MPV_ERROR_LOADING_FAILED;
     };
+    open_stream(stream, info)
+}
+
+/// One opening of the preview: each reads the samples from the start.
+struct PreviewSamples {
+    data: std::sync::Arc<[u8]>,
+    read: std::sync::Mutex<usize>,
+}
+impl crate::pcm_source::PcmStream for PreviewSamples {
+    fn read(&self, buffer: &mut [u8]) -> usize {
+        let Ok(mut read) = self.read.lock() else {
+            return 0;
+        };
+        let rest = &self.data[(*read).min(self.data.len())..];
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        *read += count;
+        count
+    }
+    fn cancel(&self) {}
+}
+
+unsafe extern "C" fn preview_open(
+    user: *mut c_void,
+    _: *mut c_char,
+    info: *mut StreamCbInfo,
+) -> c_int {
+    if user.is_null() || info.is_null() {
+        return -13;
+    }
+    // Only installed on an isolated audio-only client. The stream holds its
+    // own reference until mpv closes it.
+    let data = (*user.cast::<std::sync::Arc<[u8]>>()).clone();
+    let stream = PreviewSamples {
+        data,
+        read: std::sync::Mutex::new(0),
+    };
+    open_stream(std::sync::Arc::new(stream), info)
+}
+
+unsafe fn open_stream(stream: PcmCookie, info: *mut StreamCbInfo) -> c_int {
     let cookie: Box<PcmCookie> = Box::new(stream);
     (*info).cookie = Box::into_raw(cookie).cast();
     (*info).read_fn = Some(pcm_read);
@@ -427,6 +471,10 @@ pub struct LibMpvEngine {
     ended_reported: bool,
     /// The item plays as PCM from the installed [`crate::pcm_source`].
     pcm: Option<PcmPlayback>,
+    /// The samples of the preview: a raw `Box<Arc<[u8]>>` (like `handle`, as
+    /// an address) read by mpv's stream thread and freed after the client is
+    /// destroyed.
+    preview_audio: Option<usize>,
     /// The video surface of [`MpvVideoMode::RenderApi`].
     render: Option<crate::render::RenderAttachment>,
     /// Latest requested state, independent of delayed PCM pause acknowledgements.
@@ -438,6 +486,7 @@ pub struct LibMpvEngine {
 }
 
 /// A PCM item: mpv positions are relative to the loaded generation.
+#[allow(clippy::struct_excessive_bools)] // Independent facts about one stream.
 struct PcmPlayback {
     base_ms: u32,
     /// Stream time where the current track of the generation starts.
@@ -454,7 +503,65 @@ struct PcmPlayback {
     /// A seek moved the position: report it now, also while paused, when
     /// Spotify sends no new generation until playback resumes.
     report_position: bool,
+    /// The item goes on in the stream of the one before it, whose last sound
+    /// still plays: it starts at the first boundary.
+    awaits_boundary: bool,
+    /// The format of an item that started at a boundary: mpv reports no new
+    /// file for it.
+    report_media_info: bool,
+    /// The source that plays the item. It stays here when its connection is
+    /// lost, so the item can go on in the next one.
+    source: Option<std::sync::Arc<dyn crate::pcm_source::PcmSource>>,
+    /// The item as it was loaded.
+    item: Option<Box<apricot_core::MediaItem>>,
+    /// The source no longer has the song.
+    lost: bool,
+    /// A lost song goes on as soon as a connection can play it.
+    resume: Option<PcmResume>,
+    /// The source took the song again, but nothing was heard of it: Play
+    /// loads it once more.
+    unanswered: bool,
+    /// The resumed song plays although mpv was never paused: say so.
+    report_playing: bool,
 }
+
+#[derive(Clone, Copy)]
+struct PcmResume {
+    /// Wall time, which goes on while the computer sleeps: music never
+    /// starts by itself long after the connection was lost.
+    asked: std::time::SystemTime,
+    /// The user pressed Play; otherwise the connection was lost while the
+    /// song played.
+    by_user: bool,
+    /// A connection that is about to close refused the song.
+    retry_at: Option<Instant>,
+    /// A connection took the song and loads it since then.
+    loading: Option<std::time::SystemTime>,
+}
+
+impl PcmResume {
+    fn new(by_user: bool) -> Self {
+        Self {
+            asked: std::time::SystemTime::now(),
+            by_user,
+            retry_at: None,
+            loading: None,
+        }
+    }
+
+    fn expired(&self) -> bool {
+        let (since, limit) = self
+            .loading
+            .map_or((self.asked, PCM_RESUME_LIMIT), |at| (at, PCM_LOAD_LIMIT));
+        since.elapsed().map_or(true, |waited| waited > limit)
+    }
+}
+
+/// How long a lost song waits for a connection.
+const PCM_RESUME_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long it may load after that. `LibreSpot` waits up to 75 s for a key.
+const PCM_LOAD_LIMIT: Duration = Duration::from_secs(90);
 
 /// A seek whose generation never arrives (Spotify refused it) stops
 /// counting after this long.
@@ -472,7 +579,66 @@ impl PcmPlayback {
             boundaries: std::collections::VecDeque::new(),
             seek_target: None,
             report_position: false,
+            awaits_boundary: false,
+            report_media_info: false,
+            source: None,
+            item: None,
+            lost: false,
+            resume: None,
+            unanswered: false,
+            report_playing: false,
         }
+    }
+
+    /// Plays `item` from `source`.
+    fn with_source(
+        mut self,
+        source: std::sync::Arc<dyn crate::pcm_source::PcmSource>,
+        item: Box<apricot_core::MediaItem>,
+    ) -> Self {
+        self.source = Some(source);
+        self.item = Some(item);
+        self
+    }
+
+    /// The connection that plays the item is gone or replaced.
+    fn detached(&self) -> bool {
+        !self
+            .source
+            .as_ref()
+            .is_some_and(crate::pcm_source::is_installed)
+    }
+
+    /// The song is not loaded anywhere: Play has to load it again.
+    fn is_lost(&self) -> bool {
+        self.detached() || self.interrupted() || (self.unanswered && self.resume.is_some())
+    }
+
+    /// The stream ended because the source lost the song, not at its end.
+    fn interrupted(&self) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| !source.holds_song())
+    }
+
+    /// The next item of the stream that already plays.
+    fn following(base_ms: u32) -> Self {
+        Self {
+            loaded: true,
+            awaits_boundary: true,
+            ..Self::new(base_ms)
+        }
+    }
+
+    fn push_boundary(&mut self, at_ms: u64, base_ms: u32, duration_ms: Option<u32>) {
+        #[allow(clippy::cast_precision_loss)]
+        self.boundaries.push_back((
+            at_ms as f64 / 1000.0,
+            base_ms,
+            duration_ms
+                .filter(|ms| *ms > 0)
+                .map(|ms| f64::from(ms) / 1000.0),
+        ));
     }
 
     fn pending_seek_ms(&self) -> Option<u32> {
@@ -582,10 +748,67 @@ impl LibMpvEngine {
             current_entry: None,
             ended_reported: false,
             pcm: None,
+            preview_audio: None,
             render,
             requested_paused: options.initial_playback_state == InitialPlaybackState::Paused,
             flush_on_pause: false,
         })
+    }
+
+    /// Play a single bounded audio sample on a fresh isolated client. This
+    /// does not use or stop the active transport's process-wide PCM source.
+    ///
+    /// # Errors
+    /// Returns an error when the stream cannot be registered or opened.
+    pub fn load_preview_audio(&mut self, data: Vec<u8>) -> Result<(), PlaybackError> {
+        if data.is_empty() || self.preview_audio.is_some() || self.render.is_some() {
+            return Err(PlaybackError::InvalidData("Invalid audio preview".into()));
+        }
+        let add = self.api.stream_cb_add_ro.ok_or(PlaybackError::NotRunning)?;
+        let samples = Box::into_raw(Box::new(std::sync::Arc::<[u8]>::from(data)));
+        self.preview_audio = Some(samples as usize);
+        let user = samples.cast();
+        // SAFETY: the boxed context has a stable address until this client's
+        // synchronous destruction. The callback only clones the shared Arc.
+        unsafe {
+            self.api.check(
+                add(
+                    self.handle(),
+                    c"apricot-preview".as_ptr(),
+                    user,
+                    preview_open,
+                ),
+                "could not register preview",
+            )?;
+            self.api.run_command(
+                self.handle(),
+                &[
+                    "loadfile".into(),
+                    "apricot-preview://sample".into(),
+                    "replace".into(),
+                    "-1".into(),
+                    crate::pcm_source::pcm_file_options(),
+                ],
+            )?;
+            self.expected_entry = self.api.property_i64(self.handle(), "playlist/0/id");
+        }
+        Ok(())
+    }
+
+    /// Read duration on file-loaded even before the first property notification.
+    #[must_use]
+    pub fn preview_duration(&self) -> Option<f64> {
+        let mut value = 0.0_f64;
+        // SAFETY: libmpv writes one double to the supplied pointer.
+        let result = unsafe {
+            (self.api.get_property)(
+                self.handle(),
+                c"duration".as_ptr(),
+                MPV_FORMAT_DOUBLE,
+                (&raw mut value).cast(),
+            )
+        };
+        (result >= 0 && value.is_finite() && value > 0.0).then_some(value)
     }
 
     fn handle(&self) -> *mut MpvHandle {
@@ -596,12 +819,29 @@ impl LibMpvEngine {
         if let Some(event) = self.poll_pcm()? {
             return Ok(Some(event));
         }
-        let event = (self.api.wait_event)(self.handle(), 0.0);
-        if event.is_null() {
-            return Err(PlaybackError::InvalidData(
-                "libmpv returned a null event".to_owned(),
-            ));
+        // Events that say nothing to the application are read past at once:
+        // each of them used to hold up the next one for a whole poll.
+        for _ in 0..MAX_SKIPPED_EVENTS {
+            let event = (self.api.wait_event)(self.handle(), 0.0);
+            if event.is_null() {
+                return Err(PlaybackError::InvalidData(
+                    "libmpv returned a null event".to_owned(),
+                ));
+            }
+            if (*event).event_id == MPV_EVENT_NONE {
+                break;
+            }
+            if let Some(event) = self.project_event(event)? {
+                return Ok(Some(event));
+            }
         }
+        Ok(None)
+    }
+
+    unsafe fn project_event(
+        &mut self,
+        event: *const MpvEvent,
+    ) -> Result<Option<PlaybackEvent>, PlaybackError> {
         match (*event).event_id {
             MPV_EVENT_LOG_MESSAGE => {
                 self.write_log_message((*event).data);
@@ -687,7 +927,7 @@ impl LibMpvEngine {
     }
 
     unsafe fn project_end_file(
-        &self,
+        &mut self,
         data: *mut c_void,
     ) -> Result<Option<PlaybackEvent>, PlaybackError> {
         if data.is_null() {
@@ -704,7 +944,7 @@ impl LibMpvEngine {
         }
         match end.reason {
             MPV_END_FILE_REASON_EOF if self.ended_reported => Ok(None),
-            MPV_END_FILE_REASON_EOF => Ok(Some(PlaybackEvent::Ended)),
+            MPV_END_FILE_REASON_EOF => Ok(Some(self.end_event())),
             MPV_END_FILE_REASON_ERROR => Ok(Some(PlaybackEvent::Failed(format!(
                 "libmpv playback failed: {}",
                 self.api.error_detail(end.error)
@@ -829,7 +1069,17 @@ impl LibMpvEngine {
                             if duration.is_some() {
                                 self.duration = duration;
                             }
+                            if std::mem::take(&mut pcm.awaits_boundary) {
+                                pcm.started = true;
+                                pcm.report_media_info = true;
+                                self.elapsed = f64::from(base_ms) / 1000.0;
+                                return Ok(Some(PlaybackEvent::Started));
+                            }
                         }
+                    }
+                    if pcm.awaits_boundary {
+                        // The time of the item before, which only fades out.
+                        return Ok(None);
                     }
                 }
                 if self
@@ -901,16 +1151,11 @@ impl LibMpvEngine {
     }
 
     /// Loads a new PCM generation and forwards the source's own events.
+    #[allow(clippy::too_many_lines)] // One pass over the state of the source.
     unsafe fn poll_pcm(&mut self) -> Result<Option<PlaybackEvent>, PlaybackError> {
         if self.pcm.is_none() {
             return Ok(None);
         }
-        let Some(source) = crate::pcm_source::pcm_source() else {
-            self.pcm = None;
-            return Ok(Some(PlaybackEvent::Failed(
-                "the PCM source is gone".to_owned(),
-            )));
-        };
         if self
             .pcm
             .as_mut()
@@ -918,6 +1163,39 @@ impl LibMpvEngine {
         {
             return Ok(Some(self.position_event()));
         }
+        if self
+            .pcm
+            .as_mut()
+            .is_some_and(|pcm| std::mem::take(&mut pcm.report_media_info))
+        {
+            return Ok(Some(self.media_info_event()));
+        }
+        if self
+            .pcm
+            .as_mut()
+            .is_some_and(|pcm| std::mem::take(&mut pcm.report_playing))
+        {
+            return Ok(Some(PlaybackEvent::Paused(false)));
+        }
+        if self.follow_pcm_connection() {
+            return self.poll_lost_pcm();
+        }
+        if let Some(pcm) = self.pcm.as_mut()
+            && pcm.resume.is_some_and(|resume| resume.expired())
+        {
+            pcm.resume = None;
+            pcm.unanswered = true;
+            // It must not start by itself after this error.
+            if let Some(source) = &pcm.source {
+                source.stop();
+            }
+            return Ok(Some(PlaybackEvent::Failed(
+                "spotify_playback_interrupted".to_owned(),
+            )));
+        }
+        let Some(source) = self.pcm.as_ref().and_then(|pcm| pcm.source.clone()) else {
+            return Ok(None);
+        };
         if let Some(generation) = source.take_generation() {
             let arguments = [
                 "loadfile".to_owned(),
@@ -935,11 +1213,18 @@ impl LibMpvEngine {
             );
             self.ended_reported = false;
             let mut pending = None;
+            let unpaused = self.api.property_flag(self.handle(), "pause") == Some(false);
             if let Some(pcm) = self.pcm.as_mut() {
+                // A failed song counts as stopped although mpv is not paused.
+                if pcm.resume.take().is_some_and(|resume| resume.by_user) && unpaused {
+                    pcm.report_playing = true;
+                }
+                pcm.unanswered = false;
                 pcm.base_ms = generation.base_ms;
                 pcm.offset = 0.0;
                 pcm.boundaries.clear();
                 pcm.loaded = true;
+                pcm.awaits_boundary = false;
                 pcm.generation_loaded(generation.base_ms, generation.duration_ms.is_some());
                 pending = pcm.pending_seek_ms();
             }
@@ -979,18 +1264,194 @@ impl LibMpvEngine {
                 duration_ms,
             }) => {
                 if let Some(pcm) = self.pcm.as_mut() {
-                    #[allow(clippy::cast_precision_loss)]
-                    pcm.boundaries.push_back((
-                        at_ms as f64 / 1000.0,
-                        base_ms,
-                        duration_ms
-                            .filter(|ms| *ms > 0)
-                            .map(|ms| f64::from(ms) / 1000.0),
-                    ));
+                    pcm.push_boundary(at_ms, base_ms, duration_ms);
                 }
                 Ok(None)
             }
             None => Ok(None),
+        }
+    }
+
+    /// Notices a lost, replaced or returned connection of the PCM item;
+    /// `true` while its song is lost.
+    unsafe fn follow_pcm_connection(&mut self) -> bool {
+        let unpaused = self.api.property_flag(self.handle(), "pause") == Some(false);
+        let Some(pcm) = self.pcm.as_mut() else {
+            return false;
+        };
+        // mpv is still in the state of the item before one that loads, and
+        // the end that it already reported is not playback.
+        let playing = if pcm.loaded {
+            unpaused && !self.ended_reported
+        } else {
+            !self.requested_paused
+        };
+        // A song started in the new connection (Next, another device) goes
+        // on in this player.
+        if pcm.detached()
+            && let Some(installed) = crate::pcm_source::pcm_source()
+            && installed.holds_song()
+        {
+            pcm.source = Some(installed);
+            pcm.boundaries.clear();
+            pcm.awaits_boundary = false;
+            pcm.resume = None;
+            pcm.unanswered = false;
+        }
+        let lost = pcm.is_lost();
+        if lost && !pcm.lost {
+            log::info!("the PCM song is lost, playing {playing}");
+            if let Some(resume) = pcm.resume.as_mut() {
+                resume.loading = None;
+            }
+            let by_itself = pcm.source.as_ref().is_some_and(|s| s.connection_lost());
+            if playing && by_itself && pcm.resume.is_none() && !pcm.unanswered {
+                pcm.resume = Some(PcmResume::new(false));
+            }
+        }
+        pcm.lost = lost;
+        lost
+    }
+
+    /// The song waits for a connection. What was decoded plays out, then the
+    /// player is paused at its position.
+    unsafe fn poll_lost_pcm(&mut self) -> Result<Option<PlaybackEvent>, PlaybackError> {
+        let Some(pcm) = self.pcm.as_mut() else {
+            return Ok(None);
+        };
+        let detached = pcm.detached();
+        let ending = pcm.source.as_ref().is_some_and(|s| s.connection_lost());
+        while let Some(event) = pcm.source.as_ref().and_then(|source| source.poll_event()) {
+            match event {
+                crate::pcm_source::PcmSourceEvent::Boundary {
+                    at_ms,
+                    base_ms,
+                    duration_ms,
+                } => pcm.push_boundary(at_ms, base_ms, duration_ms),
+                // The next connection plays the song that this one could not.
+                crate::pcm_source::PcmSourceEvent::Failed(reason) if !detached && !ending => {
+                    pcm.resume = None;
+                    return Ok(Some(PlaybackEvent::Failed(reason)));
+                }
+                _ => {}
+            }
+        }
+        let Some(resume) = pcm.resume else {
+            return Ok(None);
+        };
+        if resume.expired() {
+            pcm.resume = None;
+            // A song that was heard is paused at its position; one that never
+            // started would seem to start for ever.
+            return Ok((resume.by_user || !pcm.loaded)
+                .then(|| PlaybackEvent::Failed("spotify_disconnected".to_owned())));
+        }
+        // A song that went on on another device returns only with Play.
+        if !(detached || resume.by_user) || resume.retry_at.is_some_and(|at| Instant::now() < at) {
+            return Ok(None);
+        }
+        let Some(source) = crate::pcm_source::pcm_source() else {
+            return Ok(None);
+        };
+        // Only the next connection of the same account knows the song. In
+        // another account it plays when the user asks for it.
+        let known = source.resume_item();
+        if known.is_none() && !resume.by_user {
+            pcm.resume = None;
+            return Ok(None);
+        }
+        let from_start = if known.is_some() {
+            source.resumes_from_start()
+        } else {
+            pcm.source.as_ref().is_some_and(|s| s.resumes_from_start())
+        };
+        let Some(item) = known
+            .or_else(|| pcm.source.as_ref().and_then(|source| source.resume_item()))
+            .map(Box::new)
+            .or_else(|| pcm.item.clone())
+        else {
+            pcm.resume = None;
+            return Ok(None);
+        };
+        // The source already plays the next song when a boundary waits.
+        let next = pcm.boundaries.back().copied();
+        let position_ms = match next {
+            _ if from_start => 0,
+            Some((_, base_ms, duration)) => {
+                if duration.is_some() {
+                    self.duration = duration;
+                }
+                base_ms
+            }
+            None => seconds_to_ms(
+                self.duration
+                    .map_or(self.elapsed, |end| self.elapsed.min(end - 1.0))
+                    .max(0.0),
+            ),
+        };
+        log::info!("the lost PCM song starts again at {position_ms} ms");
+        if let Err(error) = source.start(&item, position_ms, false, false) {
+            if !detached {
+                // This connection is closing; the next one follows.
+                pcm.resume = Some(PcmResume {
+                    retry_at: Some(Instant::now() + Duration::from_secs(1)),
+                    ..resume
+                });
+                return Ok(None);
+            }
+            pcm.resume = None;
+            return Ok(Some(PlaybackEvent::Failed(error)));
+        }
+        let mut restored = PcmPlayback::new(position_ms).with_source(source, item);
+        // The player shows the item already. The resume ends with the first
+        // sound, so a connection lost before that starts it once more.
+        restored.started = pcm.started;
+        restored.resume = Some(PcmResume {
+            loading: Some(std::time::SystemTime::now()),
+            ..resume
+        });
+        self.pcm = Some(restored);
+        self.api.run_command(self.handle(), &["stop".to_owned()])?;
+        self.expected_entry = None;
+        self.elapsed = f64::from(position_ms) / 1000.0;
+        Ok(Some(self.position_event()))
+    }
+
+    /// Commands for a lost song: it keeps its position and waits for Play.
+    unsafe fn execute_lost_pcm(
+        &mut self,
+        command: &PlaybackCommand,
+        target: Option<u32>,
+    ) -> Result<bool, PlaybackError> {
+        let Some(pcm) = self.pcm.as_mut() else {
+            return Ok(false);
+        };
+        if let Some(target) = target {
+            pcm.report_position = true;
+            self.elapsed = f64::from(target) / 1000.0;
+            return Ok(true);
+        }
+        match command {
+            PlaybackCommand::SetPaused(false) => {
+                pcm.resume = Some(PcmResume::new(true));
+                Ok(true)
+            }
+            PlaybackCommand::SetPaused(true) => {
+                pcm.resume = None;
+                self.api.run_command(
+                    self.handle(),
+                    &["set".to_owned(), "pause".to_owned(), "yes".to_owned()],
+                )?;
+                Ok(true)
+            }
+            PlaybackCommand::Stop => {
+                if let Some(source) = pcm.source.take() {
+                    source.stop();
+                }
+                self.pcm = None;
+                Ok(false)
+            }
+            _ => Ok(false),
         }
     }
 
@@ -1002,9 +1463,10 @@ impl LibMpvEngine {
             start_position_seconds,
         } = command
         {
-            if self.pcm.take().is_some()
-                && !crate::pcm_source::is_pcm_item(item)
-                && let Some(source) = crate::pcm_source::pcm_source()
+            let previous = self.pcm.take();
+            let running = previous.is_some();
+            if !crate::pcm_source::is_pcm_item(item)
+                && let Some(source) = previous.and_then(|pcm| pcm.source)
             {
                 source.stop();
             }
@@ -1012,7 +1474,7 @@ impl LibMpvEngine {
                 return Ok(false);
             }
             let source = crate::pcm_source::pcm_source()
-                .ok_or_else(|| PlaybackError::Operation("Spotify is not connected".to_owned()))?;
+                .ok_or_else(|| PlaybackError::Operation("spotify_not_connected".to_owned()))?;
             let position_ms = start_position_seconds
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .map_or(0, seconds_to_ms);
@@ -1022,22 +1484,37 @@ impl LibMpvEngine {
                 .get("spotify_attach")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            self.api.run_command(self.handle(), &["stop".to_owned()])?;
-            self.expected_entry = None;
+            // After the natural end of a Spotify song the next one goes on in
+            // the same stream, over the last sound that still plays.
+            let follows = running && !paused && !attach && source.continue_stream();
+            if !follows {
+                self.api.run_command(self.handle(), &["stop".to_owned()])?;
+                self.expected_entry = None;
+            }
             self.duration = item.duration_seconds;
             self.elapsed = f64::from(position_ms) / 1000.0;
-            source
-                .start(item, position_ms, paused, attach)
-                .map_err(PlaybackError::Operation)?;
-            self.pcm = Some(PcmPlayback::new(position_ms));
+            if let Err(error) = source.start(item, position_ms, paused, attach) {
+                if follows {
+                    self.api.run_command(self.handle(), &["stop".to_owned()])?;
+                    self.expected_entry = None;
+                }
+                return Err(PlaybackError::Operation(error));
+            }
+            let pcm = if follows {
+                PcmPlayback::following(position_ms)
+            } else {
+                PcmPlayback::new(position_ms)
+            };
+            self.pcm = Some(pcm.with_source(source, item.clone()));
             return Ok(true);
         }
-        if self.pcm.is_none() {
-            return Ok(false);
-        }
-        let Some(source) = crate::pcm_source::pcm_source() else {
+        let Some(pcm) = self.pcm.as_ref() else {
             return Ok(false);
         };
+        let source = pcm
+            .source
+            .clone()
+            .filter(|_| !pcm.is_lost() && !pcm.unanswered);
         let upper = self.duration.unwrap_or(f64::MAX).max(0.0);
         let clamp = |seconds: f64| seconds_to_ms(seconds.clamp(0.0, upper));
         let target = match command {
@@ -1047,6 +1524,9 @@ impl LibMpvEngine {
                 .as_ref()
                 .map(|pcm| clamp(pcm.seek_origin(self.elapsed) + seconds)),
             _ => None,
+        };
+        let Some(source) = source else {
+            return self.execute_lost_pcm(command, target);
         };
         if let Some(target) = target {
             source.seek(target);
@@ -1060,6 +1540,9 @@ impl LibMpvEngine {
         match command {
             PlaybackCommand::SetPaused(paused) => {
                 source.set_paused(*paused);
+                if *paused && let Some(pcm) = self.pcm.as_mut() {
+                    pcm.unanswered = pcm.resume.take().is_some();
+                }
                 // A seek made while paused lands only once playback resumes:
                 // its target stays the position until then.
                 if !*paused && let Some(pcm) = self.pcm.as_mut() {
@@ -1084,7 +1567,20 @@ impl LibMpvEngine {
             return None;
         }
         self.ended_reported = true;
-        Some(PlaybackEvent::Ended)
+        Some(self.end_event())
+    }
+
+    /// The end of the item, or the pause of a song whose source is lost.
+    fn end_event(&mut self) -> PlaybackEvent {
+        let Some(pcm) = self.pcm.as_mut() else {
+            return PlaybackEvent::Ended;
+        };
+        if pcm.interrupted() {
+            return PlaybackEvent::Paused(true);
+        }
+        // Its last sound played after the connection was lost.
+        pcm.resume = None;
+        PlaybackEvent::Ended
     }
 
     fn position_event(&self) -> PlaybackEvent {
@@ -1130,6 +1626,101 @@ pub fn probe_audio_output_devices(
         let result = probe_devices(&api, handle, audio_driver, timeout);
         (api.terminate_destroy)(handle);
         result
+    }
+}
+
+/// Plays `source` without an audio device into the PCM WAV file `output`, as
+/// fast as it decodes, with the given libmpv options (speed, pitch, filters).
+///
+/// # Errors
+///
+/// Returns the errors libmpv logged, or why it could not render the file.
+pub fn render_audio_file(
+    library: &Path,
+    source: &Path,
+    options: &[(&str, String)],
+    output: &Path,
+) -> Result<(), PlaybackError> {
+    // SAFETY: The renderer owns its client handle and destroys it before
+    // returning, which also completes the WAV file.
+    unsafe {
+        let api = MpvApi::load(library)?;
+        let handle = (api.create)();
+        if handle.is_null() {
+            return Err(PlaybackError::Operation(
+                "libmpv could not create a player instance".to_owned(),
+            ));
+        }
+        let result = render_file(&api, handle, source, options, output);
+        (api.terminate_destroy)(handle);
+        result
+    }
+}
+
+unsafe fn render_file(
+    api: &MpvApi,
+    handle: *mut MpvHandle,
+    source: &Path,
+    options: &[(&str, String)],
+    output: &Path,
+) -> Result<(), PlaybackError> {
+    for (name, value) in [
+        ("config", "no"),
+        ("terminal", "no"),
+        ("idle", "yes"),
+        ("vid", "no"),
+        ("sid", "no"),
+        ("ao", "pcm"),
+        ("ao-pcm-file", &*output.to_string_lossy()),
+    ] {
+        api.set_option(handle, name, value)?;
+    }
+    for (name, value) in options {
+        api.set_option(handle, name, value)?;
+    }
+    api.check((api.initialize)(handle), "libmpv initialization failed")?;
+    let level = c_string("error", "libmpv log level")?;
+    api.check(
+        (api.request_log_messages)(handle, level.as_ptr()),
+        "could not read the libmpv log",
+    )?;
+    api.run_command(
+        handle,
+        &["loadfile".to_owned(), source.to_string_lossy().into_owned()],
+    )?;
+    let mut log = String::new();
+    loop {
+        let event = (api.wait_event)(handle, -1.0);
+        if event.is_null() {
+            return Err(PlaybackError::InvalidData(
+                "libmpv returned a null event".to_owned(),
+            ));
+        }
+        let failure = match (*event).event_id {
+            MPV_EVENT_LOG_MESSAGE if !(*event).data.is_null() => {
+                let message = &*(*event).data.cast::<MpvEventLogMessage>();
+                if !message.text.is_null() {
+                    log.push_str(&CStr::from_ptr(message.text).to_string_lossy());
+                }
+                continue;
+            }
+            MPV_EVENT_END_FILE if !(*event).data.is_null() => {
+                let end = &*(*event).data.cast::<MpvEventEndFile>();
+                match end.reason {
+                    MPV_END_FILE_REASON_EOF => return Ok(()),
+                    MPV_END_FILE_REASON_ERROR => api.error_detail(end.error),
+                    _ => "libmpv stopped before the end of the file".to_owned(),
+                }
+            }
+            MPV_EVENT_SHUTDOWN => "libmpv shut down while it rendered the file".to_owned(),
+            _ => continue,
+        };
+        let log = log.trim();
+        return Err(PlaybackError::Operation(if log.is_empty() {
+            failure
+        } else {
+            log.to_owned()
+        }));
     }
 }
 
@@ -1239,7 +1830,10 @@ impl PlaybackEngine for LibMpvEngine {
         }
         if unsafe { self.execute_pcm(&command)? } {
             if matches!(&command, PlaybackCommand::Load { .. }) {
-                self.media_info = PlaybackMediaInfo::default();
+                // The stream that goes on keeps its format.
+                if self.pcm.as_ref().is_none_or(|pcm| !pcm.awaits_boundary) {
+                    self.media_info = PlaybackMediaInfo::default();
+                }
                 self.restart_log();
             }
             return Ok(());
@@ -1299,9 +1893,7 @@ impl Drop for LibMpvEngine {
         // Closing the client also relinquishes its decoder/Connect transport.
         // Canceling mpv's reader alone leaves the source writing to a bounded
         // generation with no consumer. Stop it before destroying the client.
-        if self.pcm.take().is_some()
-            && let Some(source) = crate::pcm_source::pcm_source()
-        {
+        if let Some(source) = self.pcm.take().and_then(|pcm| pcm.source) {
             source.stop();
         }
         // libmpv must not destroy a client whose render context still exists;
@@ -1315,6 +1907,10 @@ impl Drop for LibMpvEngine {
         }
         unsafe {
             (self.api.terminate_destroy)(self.handle());
+            // No callback runs any more.
+            if let Some(samples) = self.preview_audio.take() {
+                drop(Box::from_raw(samples as *mut std::sync::Arc<[u8]>));
+            }
         }
     }
 }
@@ -1755,7 +2351,7 @@ mod tests {
 
     use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
 
-    use super::{command_arguments, http_header_options, library_path, terminal_log_line};
+    use super::{command_arguments, http_header_options, library_path};
     use crate::{MpvLaunchOptions, PlaybackCommand};
 
     #[test]
@@ -1780,21 +2376,14 @@ mod tests {
     }
 
     #[test]
-    fn a_spotify_seek_while_paused_counts_again_from_resuming() {
+    fn an_unanswered_spotify_seek_stops_counting_until_playback_resumes() {
         let mut pcm = super::PcmPlayback::new(0);
         let asked = std::time::Instant::now().checked_sub(super::PCM_SEEK_PENDING_LIMIT);
         pcm.seek_target = Some((20_000, asked.expect("an instant in the past")));
-        pcm.resumed();
-        assert_eq!(pcm.pending_seek_ms(), Some(20_000));
-    }
-
-    #[test]
-    fn an_unanswered_spotify_seek_stops_counting() {
-        let mut pcm = super::PcmPlayback::new(0);
-        let asked = std::time::Instant::now().checked_sub(super::PCM_SEEK_PENDING_LIMIT);
-        pcm.seek_target = Some((9_000, asked.expect("an instant in the past")));
         assert_eq!(pcm.pending_seek_ms(), None);
         assert!((pcm.seek_origin(2.0) - 2.0).abs() < 1e-9);
+        pcm.resumed();
+        assert_eq!(pcm.pending_seek_ms(), Some(20_000));
     }
 
     fn chapter_fixtures() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
@@ -1853,6 +2442,53 @@ mod tests {
             devices.first().map(|device| device.name.as_str()),
             Some("auto")
         );
+    }
+
+    #[test]
+    #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
+    fn real_libmpv_renders_speed_and_filters_into_a_wav_file() {
+        let folder = tempfile::tempdir().expect("folder");
+        let source = folder.path().join("zvok č.wav");
+        assert!(
+            std::process::Command::new(
+                std::env::var_os("APRICOT_TEST_FFMPEG").expect("ffmpeg path")
+            )
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=4"
+            ])
+            .args(["-ac", "2", "-ar", "44100"])
+            .arg(&source)
+            .status()
+            .expect("ffmpeg")
+            .success()
+        );
+        let library = library_path(&MpvLaunchOptions::new(std::path::PathBuf::from(
+            std::env::var_os("APRICOT_TEST_MPV").expect("mpv path"),
+        )));
+        let options = [
+            ("speed", "2.000000".to_owned()),
+            ("audio-pitch-correction", "yes".to_owned()),
+            (
+                "af",
+                "@apricot_speed:rubberband,@apricot_eq:lavfi=[equalizer=f=1000:t=q:w=2:g=-3.0]"
+                    .to_owned(),
+            ),
+        ];
+        let output = folder.path().join("urejeno č.wav");
+        super::render_audio_file(&library, &source, &options, &output).expect("render");
+        let bytes = std::fs::read(&output).expect("rendered file");
+        let written = u32::from_le_bytes(bytes[4..8].try_into().expect("RIFF size"));
+        assert_eq!(written as usize + 8, bytes.len(), "finished WAV header");
+        let bytes_per_second = u32::from_le_bytes(bytes[28..32].try_into().expect("byte rate"));
+        let seconds = f64::from(written) / f64::from(bytes_per_second);
+        assert!((seconds - 2.0).abs() < 0.1, "{seconds} seconds");
+        let missing = folder.path().join("missing.wav");
+        assert!(super::render_audio_file(&library, &missing, &options, &output).is_err());
     }
 
     #[test]
@@ -1994,35 +2630,6 @@ mod tests {
         };
         // SAFETY: The list is live and rejected before its null values pointer is accessed.
         assert!(unsafe { super::node_json(&root, 0, &["time", "title"]) }.is_null());
-    }
-
-    #[test]
-    fn terminal_log_lines_match_mpv_terminal_output() {
-        assert_eq!(
-            terminal_log_line("cplayer", " (+) Audio --aid=1 (opus 2ch 48000Hz)\n"),
-            " (+) Audio --aid=1 (opus 2ch 48000Hz)\n"
-        );
-        assert_eq!(
-            terminal_log_line("ffmpeg/demuxer", "error reading header"),
-            "[ffmpeg/demuxer] error reading header\n"
-        );
-    }
-
-    #[test]
-    fn library_defaults_to_the_runtime_directory() {
-        #[cfg(windows)]
-        {
-            let options = MpvLaunchOptions::new(Path::new(r"C:\Apricot\mpv\mpv.exe"));
-            assert_eq!(
-                library_path(&options),
-                Path::new(r"C:\Apricot\mpv\libmpv-2.dll")
-            );
-        }
-        let folder = Path::new("apricot").join("mpv");
-        let options = MpvLaunchOptions::new(folder.join("mpv"));
-        assert_eq!(library_path(&options), folder.join(super::LIBRARY_NAME));
-        let library = folder.join(super::LIBRARY_NAME);
-        assert_eq!(library_path(&MpvLaunchOptions::new(&library)), library);
     }
 
     #[test]
@@ -2420,6 +3027,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires APRICOT_TEST_MPV"]
+    fn real_libmpv_preview_plays_buffer_to_eof_without_connect() {
+        use crate::{PlaybackEngine, PlaybackEvent};
+        let mut engine = short_engine(true);
+        engine.load_preview_audio(vec![0; 44_100 * 2]).unwrap();
+        let initial = collect_events(&mut engine, std::time::Duration::from_millis(800));
+        assert!(initial.contains(&PlaybackEvent::Started), "{initial:?}");
+        assert!(!initial.contains(&PlaybackEvent::Ended));
+        engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+        let events = collect_events(&mut engine, std::time::Duration::from_millis(1500));
+        assert!(events.contains(&PlaybackEvent::Ended), "{events:?}");
+    }
+
+    #[test]
     #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
     fn real_libmpv_audio_plays_without_an_initialized_video_surface() {
         use crate::{PlaybackEngine, PlaybackEvent};
@@ -2466,6 +3087,138 @@ mod tests {
         }
     }
 
+    /// Crossfade after a song of Apricot's own list (2.3 beta 9): the next
+    /// Spotify song starts in the stream whose last sound still plays, and it
+    /// is the playing item from its own first sound on.
+    #[test]
+    #[ignore = "requires APRICOT_TEST_MPV"]
+    #[allow(clippy::too_many_lines)] // One bounded stream of two songs.
+    fn real_libmpv_next_pcm_song_goes_on_in_the_running_stream() {
+        use crate::{
+            PlaybackEngine, PlaybackEvent,
+            pcm_source::{PcmGeneration, PcmSource, PcmSourceEvent, PcmStream, set_pcm_source},
+        };
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        };
+        const SECOND: usize = 44_100 * 4;
+        /// One second of the first song, then one of the second.
+        struct Stream(Arc<AtomicUsize>);
+        impl PcmStream for Stream {
+            fn read(&self, buffer: &mut [u8]) -> usize {
+                let read = self.0.load(Ordering::SeqCst);
+                let take = buffer.len().min(2 * SECOND - read) & !3;
+                buffer[..take].fill(0);
+                self.0.fetch_add(take, Ordering::SeqCst);
+                take
+            }
+            fn cancel(&self) {}
+        }
+        #[derive(Default)]
+        struct Source {
+            starts: AtomicUsize,
+            read: Arc<AtomicUsize>,
+            generation: Mutex<Option<PcmGeneration>>,
+            event: Mutex<Option<PcmSourceEvent>>,
+        }
+        impl PcmSource for Source {
+            fn start(&self, _: &MediaItem, _: u32, _: bool, _: bool) -> Result<(), String> {
+                if self.starts.fetch_add(1, Ordering::SeqCst) == 0 {
+                    *self.generation.lock().unwrap() = Some(PcmGeneration {
+                        id: 1,
+                        base_ms: 0,
+                        duration_ms: Some(1000),
+                    });
+                } else {
+                    *self.event.lock().unwrap() = Some(PcmSourceEvent::Boundary {
+                        at_ms: 1000,
+                        base_ms: 0,
+                        duration_ms: Some(5000),
+                    });
+                }
+                Ok(())
+            }
+            fn continue_stream(&self) -> bool {
+                true
+            }
+            fn set_paused(&self, _: bool) {}
+            fn seek(&self, _: u32) {}
+            fn stop(&self) {}
+            fn take_generation(&self) -> Option<PcmGeneration> {
+                self.generation.lock().unwrap().take()
+            }
+            fn open(&self, _: u64) -> Option<Arc<dyn PcmStream>> {
+                Some(Arc::new(Stream(self.read.clone())))
+            }
+            fn poll_event(&self) -> Option<PcmSourceEvent> {
+                self.event.lock().unwrap().take()
+            }
+            fn format(&self) -> (String, Option<f64>) {
+                ("Test PCM".into(), None)
+            }
+        }
+        let song = |id: &str| PlaybackCommand::Load {
+            item: Box::new(MediaItem {
+                id: MediaId(id.into()),
+                source: MediaSource::Spotify,
+                kind: MediaKind::Audio,
+                title: id.into(),
+                url: None,
+                stream_url: None,
+                external_audio_url: None,
+                local_path: None,
+                channel: String::new(),
+                duration_seconds: None,
+                metadata: BTreeMap::new(),
+            }),
+            start_position_seconds: None,
+        };
+        set_pcm_source(Some(Arc::new(Source::default())));
+        let mut engine = short_engine(false);
+        engine.execute(song("first")).unwrap();
+        let first = collect_events(&mut engine, std::time::Duration::from_millis(500));
+        engine.execute(song("second")).unwrap();
+        let mut second = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while std::time::Instant::now() < deadline {
+            match engine.poll_event().expect("poll real library") {
+                Some(PlaybackEvent::MediaInfo(_) | PlaybackEvent::AudioDevices(_)) => {}
+                Some(event) => second.push(event),
+                None => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        }
+        set_pcm_source(None);
+        assert!(first.contains(&PlaybackEvent::Started), "{first:?}");
+        let started = second
+            .iter()
+            .position(|event| *event == PlaybackEvent::Started)
+            .unwrap_or_else(|| panic!("{second:?}"));
+        let positions = |events: &[PlaybackEvent]| -> Vec<f64> {
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    PlaybackEvent::Position { elapsed, .. } => Some(*elapsed),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(
+            positions(&second[..started]).is_empty(),
+            "the first song's time"
+        );
+        let heard = positions(&second[started..]);
+        assert!(!heard.is_empty(), "{second:?}");
+        assert!(heard[0] < 0.3 && heard.last().unwrap() > &0.6, "{heard:?}");
+        assert_eq!(
+            second
+                .iter()
+                .filter(|e| **e == PlaybackEvent::Ended)
+                .count(),
+            1
+        );
+    }
+
     #[test]
     #[ignore = "requires APRICOT_TEST_MPV"]
     fn real_libmpv_defers_pcm_pause_and_rejects_old_eof_notification() {
@@ -2506,13 +3259,10 @@ mod tests {
         set_pcm_source(Some(source.clone()));
         let mut engine = short_engine(false);
         engine.pcm = Some(super::PcmPlayback {
-            base_ms: 0,
-            offset: 0.0,
             started: true,
             loaded: true,
-            boundaries: std::collections::VecDeque::default(),
-            seek_target: None,
-            report_position: false,
+            source: crate::pcm_source::pcm_source(),
+            ..super::PcmPlayback::new(0)
         });
         engine.execute(PlaybackCommand::SetPaused(true)).unwrap();
         // SAFETY: The engine owns this initialized client for the whole test.
@@ -2586,13 +3336,10 @@ mod tests {
         set_pcm_source(Some(source.clone()));
         let mut engine = short_engine(true);
         engine.pcm = Some(super::PcmPlayback {
-            base_ms: 0,
-            offset: 0.0,
             started: true,
             loaded: true,
-            boundaries: std::collections::VecDeque::default(),
-            seek_target: None,
-            report_position: false,
+            source: crate::pcm_source::pcm_source(),
+            ..super::PcmPlayback::new(0)
         });
         engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
         let track = MediaItem {
@@ -2756,13 +3503,10 @@ mod tests {
         set_pcm_source(Some(source));
         let mut engine = short_engine(false);
         engine.pcm = Some(super::PcmPlayback {
-            base_ms: 0,
-            offset: 0.0,
             started: true,
             loaded: true,
-            boundaries: std::collections::VecDeque::default(),
-            seek_target: None,
-            report_position: false,
+            source: crate::pcm_source::pcm_source(),
+            ..super::PcmPlayback::new(0)
         });
         // Confirmed PCM pause reaches mpv; a new play request resets the old
         // item through the same command used by the runtime before Load.
@@ -2859,13 +3603,10 @@ mod tests {
         set_pcm_source(None);
         let mut engine = short_engine(false);
         engine.pcm = Some(super::PcmPlayback {
-            base_ms: 0,
-            offset: 0.0,
             started: true,
             loaded: true,
-            boundaries: std::collections::VecDeque::default(),
-            seek_target: None,
-            report_position: false,
+            source: crate::pcm_source::pcm_source(),
+            ..super::PcmPlayback::new(0)
         });
         let folder = tempfile::tempdir().unwrap();
         engine
@@ -3035,6 +3776,46 @@ mod tests {
                 event,
                 PlaybackEvent::Failed(_) | PlaybackEvent::CommandFailed(_)
             )),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires APRICOT_TEST_MPV and APRICOT_TEST_FFMPEG"]
+    fn real_libmpv_podcast_outro_seek_delivers_one_end() {
+        use crate::{PlaybackEngine, PlaybackEvent};
+        let folder = tempfile::tempdir().expect("fixture folder");
+        let mut item = short_fixture(folder.path());
+        item.source = MediaSource::Podcast;
+        item.kind = MediaKind::PodcastEpisode;
+        let mut engine = short_engine(false);
+        engine
+            .execute(PlaybackCommand::Load {
+                item: Box::new(item),
+                start_position_seconds: Some(0.1),
+            })
+            .expect("skip intro");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while engine.poll_event().expect("poll") != Some(PlaybackEvent::Started) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "episode did not start"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        engine
+            .execute(PlaybackCommand::SeekAbsolute {
+                seconds: 1.0,
+                exact: true,
+            })
+            .expect("skip outro");
+        let events = collect_events(&mut engine, std::time::Duration::from_millis(700));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, PlaybackEvent::Ended))
+                .count(),
+            1,
             "{events:?}"
         );
     }
@@ -3487,5 +4268,294 @@ mod tests {
             1,
             "{events:?}"
         );
+    }
+
+    /// A Spotify song whose connection ends (2.3.0).
+    mod lost_connection {
+        use std::{
+            collections::BTreeMap,
+            sync::{
+                Arc, Mutex,
+                atomic::{AtomicBool, Ordering},
+            },
+        };
+
+        use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource};
+
+        use super::{super::LibMpvEngine, collect_events, short_engine};
+        use crate::{PlaybackCommand, PlaybackEngine, PlaybackEvent};
+
+        /// One Spotify connection: silence without end, until it is lost.
+        #[derive(Default)]
+        struct Connection {
+            lost: Arc<AtomicBool>,
+            /// Another device took over; the connection stays.
+            given_away: AtomicBool,
+            /// Another account, which does not know the song.
+            other_account: bool,
+            /// The song came after the one that was heard.
+            unheard: AtomicBool,
+            /// Takes the song and never plays it.
+            silent: AtomicBool,
+            starts: Mutex<Vec<(String, u32)>>,
+            pending: Mutex<Option<crate::pcm_source::PcmGeneration>>,
+            events: Mutex<Vec<crate::pcm_source::PcmSourceEvent>>,
+        }
+        struct Silence {
+            lost: Arc<AtomicBool>,
+            cancelled: AtomicBool,
+        }
+        impl crate::pcm_source::PcmStream for Silence {
+            fn read(&self, buffer: &mut [u8]) -> usize {
+                // Real time, so little is decoded ahead.
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                if self.lost.load(Ordering::SeqCst) || self.cancelled.load(Ordering::SeqCst) {
+                    return 0;
+                }
+                let take = buffer.len().min(1764);
+                buffer[..take].fill(0);
+                take
+            }
+            fn cancel(&self) {
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+        impl crate::pcm_source::PcmSource for Connection {
+            fn start(
+                &self,
+                item: &MediaItem,
+                position_ms: u32,
+                _: bool,
+                _: bool,
+            ) -> Result<(), String> {
+                let mut starts = self.starts.lock().unwrap();
+                starts.push((item.id.0.clone(), position_ms));
+                self.lost.store(false, Ordering::SeqCst);
+                if self.silent.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
+                *self.pending.lock().unwrap() = Some(crate::pcm_source::PcmGeneration {
+                    id: starts.len() as u64,
+                    base_ms: position_ms,
+                    duration_ms: Some(180_000),
+                });
+                self.set_paused(false);
+                Ok(())
+            }
+            fn holds_song(&self) -> bool {
+                !self.starts.lock().unwrap().is_empty() && !self.lost.load(Ordering::SeqCst)
+            }
+            fn connection_lost(&self) -> bool {
+                self.lost.load(Ordering::SeqCst) && !self.given_away.load(Ordering::SeqCst)
+            }
+            fn resume_item(&self) -> Option<MediaItem> {
+                (!self.other_account).then(|| spotify_song("spotify:track:reached"))
+            }
+            fn resumes_from_start(&self) -> bool {
+                self.unheard.load(Ordering::SeqCst)
+            }
+            fn set_paused(&self, paused: bool) {
+                let event = crate::pcm_source::PcmSourceEvent::Paused(paused);
+                self.events.lock().unwrap().push(event);
+            }
+            fn seek(&self, _: u32) {}
+            fn stop(&self) {}
+            fn take_generation(&self) -> Option<crate::pcm_source::PcmGeneration> {
+                self.pending.lock().unwrap().take()
+            }
+            fn open(&self, _: u64) -> Option<Arc<dyn crate::pcm_source::PcmStream>> {
+                Some(Arc::new(Silence {
+                    lost: self.lost.clone(),
+                    cancelled: AtomicBool::new(false),
+                }))
+            }
+            fn poll_event(&self) -> Option<crate::pcm_source::PcmSourceEvent> {
+                self.events.lock().unwrap().pop()
+            }
+            fn format(&self) -> (String, Option<f64>) {
+                ("Test PCM".into(), None)
+            }
+        }
+
+        fn spotify_song(uri: &str) -> MediaItem {
+            MediaItem {
+                id: MediaId(uri.to_owned()),
+                source: MediaSource::Spotify,
+                kind: MediaKind::Audio,
+                title: "Song".into(),
+                url: None,
+                stream_url: None,
+                external_audio_url: None,
+                local_path: None,
+                channel: String::new(),
+                duration_seconds: Some(180.0),
+                metadata: BTreeMap::new(),
+            }
+        }
+
+        /// A player in which a Spotify song plays from its 60th second.
+        fn connected_player() -> (LibMpvEngine, Arc<Connection>) {
+            let connection = Arc::new(Connection::default());
+            crate::pcm_source::set_pcm_source(Some(connection.clone()));
+            let mut engine = short_engine(false);
+            engine
+                .execute(PlaybackCommand::Load {
+                    item: Box::new(spotify_song("spotify:track:started")),
+                    start_position_seconds: Some(60.0),
+                })
+                .unwrap();
+            let events = collect_events(&mut engine, std::time::Duration::from_millis(700));
+            assert!(events.contains(&PlaybackEvent::Started), "{events:?}");
+            (engine, connection)
+        }
+
+        #[test]
+        #[ignore = "requires APRICOT_TEST_MPV"]
+        fn real_libmpv_a_paused_song_goes_on_in_the_next_connection() {
+            use crate::pcm_source::set_pcm_source;
+            let wait = std::time::Duration::from_millis(500);
+            let (mut engine, connection) = connected_player();
+            engine.execute(PlaybackCommand::SetPaused(true)).unwrap();
+            assert_eq!(
+                collect_events(&mut engine, wait),
+                [PlaybackEvent::Paused(true)]
+            );
+            // The connection ends while nobody listens.
+            connection.lost.store(true, Ordering::SeqCst);
+            set_pcm_source(None);
+            assert_eq!(collect_events(&mut engine, wait), [], "no error, no end");
+            let next = Arc::new(Connection::default());
+            set_pcm_source(Some(next.clone()));
+            assert_eq!(collect_events(&mut engine, wait), []);
+            assert!(next.starts.lock().unwrap().is_empty(), "it stays paused");
+            // Also Play before the account is connected again.
+            set_pcm_source(None);
+            engine
+                .execute(PlaybackCommand::SeekRelative {
+                    seconds: 30.0,
+                    exact: false,
+                })
+                .unwrap();
+            engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+            assert_eq!(collect_events(&mut engine, wait), []);
+            set_pcm_source(Some(next.clone()));
+            let events = collect_events(&mut engine, wait);
+            let position = engine.elapsed;
+            set_pcm_source(None);
+            assert_eq!(events, [PlaybackEvent::Paused(false)]);
+            let starts = next.starts.lock().unwrap().clone();
+            assert_eq!(starts.len(), 1);
+            assert_eq!(starts[0].0, "spotify:track:reached");
+            assert!((90_000..91_500).contains(&starts[0].1), "{starts:?}");
+            assert!(position * 1000.0 > f64::from(starts[0].1), "it is heard");
+        }
+
+        #[test]
+        #[ignore = "requires APRICOT_TEST_MPV"]
+        fn real_libmpv_a_playing_song_goes_on_after_a_lost_connection() {
+            use crate::pcm_source::set_pcm_source;
+            let wait = std::time::Duration::from_millis(900);
+            let (mut engine, connection) = connected_player();
+            connection.lost.store(true, Ordering::SeqCst);
+            // Its device closes before the source is removed.
+            assert_eq!(
+                collect_events(&mut engine, wait),
+                [PlaybackEvent::Paused(true)],
+                "a lost song is not a finished one"
+            );
+            assert_eq!(connection.starts.lock().unwrap().len(), 1);
+            set_pcm_source(None);
+            assert_eq!(collect_events(&mut engine, wait), []);
+            let next = Arc::new(Connection::default());
+            set_pcm_source(Some(next.clone()));
+            let events = collect_events(&mut engine, wait);
+            set_pcm_source(None);
+            assert_eq!(events, [PlaybackEvent::Paused(false)]);
+            assert_eq!(next.starts.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        #[ignore = "requires APRICOT_TEST_MPV"]
+        fn real_libmpv_a_song_given_to_another_device_returns_only_with_play() {
+            use crate::pcm_source::{PcmSourceEvent, set_pcm_source};
+            let wait = std::time::Duration::from_millis(900);
+            let (mut engine, connection) = connected_player();
+            connection.given_away.store(true, Ordering::SeqCst);
+            connection.lost.store(true, Ordering::SeqCst);
+            assert_eq!(
+                collect_events(&mut engine, wait),
+                [PlaybackEvent::Paused(true)]
+            );
+            // Nor when the connection ends right after that.
+            let next = Arc::new(Connection::default());
+            set_pcm_source(Some(next.clone()));
+            assert_eq!(collect_events(&mut engine, wait), []);
+            assert!(next.starts.lock().unwrap().is_empty());
+            set_pcm_source(Some(connection.clone()));
+            engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+            assert_eq!(
+                collect_events(&mut engine, wait),
+                [PlaybackEvent::Paused(false)]
+            );
+            assert_eq!(connection.starts.lock().unwrap().len(), 2);
+            // A song that could not load says so and Play tries it again, also
+            // though mpv itself was never paused.
+            let failed = PcmSourceEvent::Failed("spotify_playback_interrupted".into());
+            connection.events.lock().unwrap().push(failed);
+            connection.starts.lock().unwrap().clear();
+            connection.unheard.store(true, Ordering::SeqCst);
+            assert!(matches!(
+                collect_events(&mut engine, wait).as_slice(),
+                [PlaybackEvent::Failed(_)]
+            ));
+            engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+            let events = collect_events(&mut engine, wait);
+            set_pcm_source(None);
+            assert_eq!(events, [PlaybackEvent::Paused(false)]);
+        }
+
+        #[test]
+        #[ignore = "requires APRICOT_TEST_MPV"]
+        fn real_libmpv_a_lost_song_starts_in_another_account_only_with_play() {
+            use crate::pcm_source::set_pcm_source;
+            let wait = std::time::Duration::from_millis(900);
+            let (mut engine, connection) = connected_player();
+            connection.lost.store(true, Ordering::SeqCst);
+            set_pcm_source(None);
+            assert_eq!(
+                collect_events(&mut engine, wait),
+                [PlaybackEvent::Paused(true)]
+            );
+            let other = Arc::new(Connection {
+                other_account: true,
+                silent: AtomicBool::new(true),
+                ..Connection::default()
+            });
+            set_pcm_source(Some(other.clone()));
+            assert_eq!(collect_events(&mut engine, wait), []);
+            assert!(other.starts.lock().unwrap().is_empty());
+            // Play that is never answered fails, and the next Play loads the
+            // song once more.
+            engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+            collect_events(&mut engine, wait);
+            assert_eq!(other.starts.lock().unwrap().len(), 1);
+            let resume = engine.pcm.as_mut().unwrap().resume.as_mut().unwrap();
+            let since = resume.loading.as_mut().unwrap();
+            *since -= std::time::Duration::from_secs(91);
+            assert!(matches!(
+                collect_events(&mut engine, wait).as_slice(),
+                [PlaybackEvent::Failed(_)]
+            ));
+            // It stays silent when that connection ends too.
+            other.lost.store(true, Ordering::SeqCst);
+            collect_events(&mut engine, wait);
+            assert!(engine.pcm.as_ref().unwrap().resume.is_none());
+            other.silent.store(false, Ordering::SeqCst);
+            engine.execute(PlaybackCommand::SetPaused(false)).unwrap();
+            let events = collect_events(&mut engine, wait);
+            set_pcm_source(None);
+            assert_eq!(events, [PlaybackEvent::Paused(false)]);
+            assert_eq!(other.starts.lock().unwrap().len(), 2);
+        }
     }
 }

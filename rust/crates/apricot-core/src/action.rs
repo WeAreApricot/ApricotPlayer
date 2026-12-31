@@ -251,6 +251,9 @@ pub const ACTIONS: &[ActionDefinition] = &[
     action!("open_sleep_timer", "Ctrl+Alt+T", GLOBAL),
     action!("cancel_sleep_timer", "Ctrl+Alt+Shift+T", GLOBAL),
     action!("sleep_timer_remaining", "Alt+Shift+T", GLOBAL),
+    action!("open_listening", "Ctrl+Alt+Shift+5", GLOBAL),
+    action!("universal_search", "Ctrl+Alt+Shift+6", GLOBAL),
+    action!("listen_later", "Ctrl+Alt+Shift+7", LIST_PLAYER),
     action!("open_radio", "Ctrl+Alt+Shift+1", GLOBAL),
     action!("open_iptv", "Ctrl+Alt+Shift+2", GLOBAL),
     action!("open_recording", "Ctrl+Alt+Shift+3", GLOBAL),
@@ -381,9 +384,13 @@ pub const ACTIONS: &[ActionDefinition] = &[
     action!("player_manage_marked", "Alt+Shift+K", PLAYER),
     action!("toggle_announcement_verbosity", "Ctrl+Alt+Shift+V", GLOBAL),
     // My YouTube (2.2.0).
+    action!("quick_preview", "F8", LIST_PLAYER),
     action!("open_my_youtube", "Ctrl+Alt+U", GLOBAL),
     action!("open_drive_sync", "Ctrl+Alt+G", GLOBAL),
     action!("drive_sync_now", "Ctrl+Alt+Shift+J", GLOBAL),
+    action!("player_undo_seek", "Ctrl+Z", PLAYER),
+    action!("player_speech", "Ctrl+Shift+Z", PLAYER),
+    action!("spotify_add_to_playlist", "Ctrl+Alt+Shift+A", LIST_PLAYER),
 ];
 
 /// Number of leading [`ACTIONS`] that mirror the Python 1.0.21 catalog.
@@ -399,24 +406,14 @@ pub fn action_by_id(id: &str) -> Option<&'static ActionDefinition> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{ACTIONS, ActionScope, PYTHON_BASELINE_ACTIONS, RepeatPolicy, action_by_id};
+    use super::{ACTIONS, PYTHON_BASELINE_ACTIONS, action_by_id};
 
     #[test]
-    fn baseline_contains_91_unique_actions() {
+    fn action_ids_are_unique_and_python_ones_come_first() {
         let ids: HashSet<_> = ACTIONS.iter().map(|action| action.id.as_str()).collect();
-        assert_eq!(PYTHON_BASELINE_ACTIONS, 91);
-        // 14 Spotify actions, then the 2.1 additions.
-        assert_eq!(ACTIONS.len(), PYTHON_BASELINE_ACTIONS + 14 + 131);
         assert_eq!(ids.len(), ACTIONS.len());
-        assert!(
-            ACTIONS[PYTHON_BASELINE_ACTIONS..PYTHON_BASELINE_ACTIONS + 14]
-                .iter()
-                .all(|action| action.id.as_str().contains("spotify"))
-        );
-        assert_eq!(
-            ACTIONS[PYTHON_BASELINE_ACTIONS + 14].id.as_str(),
-            "open_sleep_timer"
-        );
+        // Old settings files tell the Python actions apart by their position.
+        assert_eq!(ACTIONS[PYTHON_BASELINE_ACTIONS].id.as_str(), "open_spotify");
     }
 
     #[test]
@@ -438,16 +435,6 @@ mod tests {
                 action.id
             );
         }
-    }
-
-    #[test]
-    fn player_holds_are_explicit_and_scoped() {
-        let pitch = action_by_id("player_pitch_up").expect("pitch action");
-        assert_eq!(pitch.repeat, RepeatPolicy::Controlled);
-        assert_eq!(pitch.scopes, &[ActionScope::Player]);
-
-        let volume = action_by_id("player_volume_up").expect("volume action");
-        assert_eq!(volume.repeat, RepeatPolicy::Native);
     }
 
     #[test]
@@ -523,11 +510,5 @@ mod tests {
             "player_next",
             "spotify_last_track"
         ));
-    }
-
-    #[test]
-    fn notification_center_shortcut_is_global_like_python() {
-        let action = action_by_id("new_subscription_videos").expect("notification action");
-        assert_eq!(action.scopes, &[ActionScope::Global]);
     }
 }

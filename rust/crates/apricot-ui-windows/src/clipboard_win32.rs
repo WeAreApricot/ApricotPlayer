@@ -244,13 +244,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod file_tests {
-    #[test]
-    #[ignore = "uses the real clipboard"]
-    fn copied_files_read_back() {
-        let owner = windows::Win32::Foundation::HWND::default();
-        let path = std::env::current_exe().unwrap();
-        super::copy_files(owner, std::slice::from_ref(&path)).unwrap();
-        assert_eq!(super::read_paths(owner), vec![path]);
-    }
-}
+mod file_tests {}

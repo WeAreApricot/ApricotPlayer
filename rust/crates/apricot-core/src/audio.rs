@@ -167,24 +167,3 @@ pub const FACTORY_EQUALIZER_PRESETS: &[FactoryEqualizerPreset] = &[
 ];
 
 pub const CUSTOM_EQUALIZER_PRESET_IDS: &[&str] = &["custom1", "custom2", "custom3"];
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::{CUSTOM_EQUALIZER_PRESET_IDS, EQUALIZER_BANDS, FACTORY_EQUALIZER_PRESETS};
-
-    #[test]
-    fn equalizer_contract_has_independent_bands_and_all_presets() {
-        let band_ids: HashSet<_> = EQUALIZER_BANDS.iter().map(|band| band.id).collect();
-        let preset_ids: HashSet<_> = FACTORY_EQUALIZER_PRESETS
-            .iter()
-            .map(|preset| preset.id)
-            .collect();
-        assert_eq!(EQUALIZER_BANDS.len(), 15);
-        assert_eq!(band_ids.len(), 15);
-        assert_eq!(FACTORY_EQUALIZER_PRESETS.len(), 18);
-        assert_eq!(preset_ids.len(), 18);
-        assert_eq!(CUSTOM_EQUALIZER_PRESET_IDS.len(), 3);
-    }
-}

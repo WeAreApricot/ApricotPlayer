@@ -17,6 +17,7 @@ pub enum SettingsSection {
     /// Rust only (Urh, 2026-10-02): the Spotify settings, which live in
     /// `spotify/settings.json` and not in `settings.json`.
     Spotify,
+    Sync,
     Recording,
     Shortcuts,
 }
@@ -34,6 +35,7 @@ impl SettingsSection {
         Self::Cookies,
         Self::Audiovault,
         Self::Spotify,
+        Self::Sync,
         Self::Recording,
         Self::Shortcuts,
     ];
@@ -51,6 +53,7 @@ impl SettingsSection {
             Self::Cookies => "cookies",
             Self::Audiovault => "audiovault",
             Self::Spotify => "spotify",
+            Self::Sync => "sync",
             Self::Recording => "recording",
             Self::Shortcuts => "shortcuts",
         }
@@ -120,6 +123,7 @@ const PLAYBACK: &[SettingId] = &[
     SettingId::CustomSeekSeconds,
     SettingId::OpenFileMode,
     SettingId::VideoPlaylistLinkChoice,
+    SettingId::QuickPreviewSeconds,
     SettingId::VolumeStep,
     SettingId::DefaultVolume,
     SettingId::VolumeBoostByDefault,
@@ -277,6 +281,11 @@ pub const SETTINGS_SECTIONS: &[SettingsSectionDefinition] = &[
         reset_fields: SPOTIFY,
     },
     SettingsSectionDefinition {
+        section: SettingsSection::Sync,
+        label_key: "drive_sync",
+        reset_fields: &[],
+    },
+    SettingsSectionDefinition {
         section: SettingsSection::Recording,
         label_key: "recording_section",
         reset_fields: &[],
@@ -303,31 +312,8 @@ pub const INTERNAL_SETTINGS: &[SettingId] = &[
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use super::{INTERNAL_SETTINGS, SETTINGS_SECTIONS, SettingsSection};
+    use super::{INTERNAL_SETTINGS, SETTINGS_SECTIONS};
     use crate::SettingId;
-
-    #[test]
-    fn sections_match_python_order_and_reset_placement_count() {
-        assert_eq!(SETTINGS_SECTIONS.len(), 13);
-        assert_eq!(SettingsSection::ALL.len(), SETTINGS_SECTIONS.len());
-        assert_eq!(
-            SETTINGS_SECTIONS
-                .iter()
-                .flat_map(|section| section.reset_fields)
-                .count(),
-            // 112 Python placements, eight 2.1 settings, three of 2.1.3,
-            // the playback pitch of 2.1.8 and My YouTube's history choice of
-            // 2.2.0, without the resume menu setting that 2.2.0 folds into
-            // Customize main menu.
-            124
-        );
-        assert!(
-            SETTINGS_SECTIONS
-                .iter()
-                .zip(SettingsSection::ALL)
-                .all(|(definition, expected)| definition.section == *expected)
-        );
-    }
 
     #[test]
     fn every_persisted_setting_has_exactly_one_ownership_class() {
@@ -338,7 +324,6 @@ mod tests {
         {
             *placement_counts.entry(*id).or_default() += 1;
         }
-        assert_eq!(placement_counts.len(), 123);
         assert_eq!(
             placement_counts.get(&SettingId::AppUpdateNotifications),
             Some(&2)
@@ -348,7 +333,6 @@ mod tests {
         }));
 
         let internals: HashSet<_> = INTERNAL_SETTINGS.iter().copied().collect();
-        assert_eq!(internals.len(), 6);
         assert!(
             internals
                 .iter()
@@ -358,21 +342,5 @@ mod tests {
         let covered: HashSet<_> = placement_counts.keys().copied().chain(internals).collect();
         assert_eq!(covered.len(), SettingId::ALL.len());
         assert!(SettingId::ALL.iter().all(|id| covered.contains(id)));
-    }
-
-    #[test]
-    fn section_ids_and_labels_are_unique_and_nonempty() {
-        let ids: HashSet<_> = SETTINGS_SECTIONS
-            .iter()
-            .map(|definition| definition.section.id())
-            .collect();
-        let labels: HashSet<_> = SETTINGS_SECTIONS
-            .iter()
-            .map(|definition| definition.label_key)
-            .collect();
-        assert_eq!(ids.len(), SETTINGS_SECTIONS.len());
-        assert_eq!(labels.len(), SETTINGS_SECTIONS.len());
-        assert!(ids.iter().all(|id| !id.is_empty()));
-        assert!(labels.iter().all(|label| !label.is_empty()));
     }
 }

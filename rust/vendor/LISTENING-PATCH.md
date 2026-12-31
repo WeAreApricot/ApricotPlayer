@@ -91,13 +91,20 @@ Retries reuse serialized event/sequence identity. Only completed or interrupted
 actual audio is reported, never preloads, synthetic listens, seek distance or
 pause time. No durable event/token spool is introduced.
 
+## Dropped dependency
+
+librespot-core no longer depends on librespot-oauth. It only converted that
+crate's error type, which ApricotPlayer never produces, and pulled in a second
+HTTP client.
+
 ## Manual update review
 
 Read LISTENING-PATCH.json, compare official stable releases and PR1759/fork
 changes, review the exact diff, then update only after regression checks.
 Review schema/file identity, privacy, session ownership, deduplication, retry
 bounds and output accounting. Preserve existing Connect modifications.
-Run workspace tests, strict Clippy, scripts/test_listening_patch.py, real libmpv
+Run workspace tests, strict Clippy, `cargo test --locked -p librespot-core
+-p librespot-playback -p librespot-connect`, real libmpv
 checks on both platforms and one ordinary real listen with timestamped history
 readback where allowed. Do not claim On Repeat, Wrapped or royalties from HTTP
 success. Never replace registry files or use a floating fork dependency.

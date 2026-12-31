@@ -31,6 +31,9 @@ OutputBaseFilename=ApricotPlayerSetup
 SetupLogging=yes
 Compression=lzma2
 SolidCompression=yes
+; Several blocks at once: four times faster, half a percent larger.
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=6
 WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -55,6 +58,13 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "ApricotPlayer.exe"; Flags: 
 #endif
 
 [InstallDelete]
+; Programs that earlier versions carried and nothing uses any more.
+Type: files; Name: "{app}\components\apricot-youtube-helper.exe"
+Type: files; Name: "{app}\components\yt-dlp.exe"
+; Every file of the folder build belongs to one yt-dlp version.
+Type: filesandordirs; Name: "{app}\components\yt-dlp_win"
+Type: files; Name: "{app}\mpv\mpv.exe"
+Type: files; Name: "{app}\mpv\d3dcompiler_43.dll"
 Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{userdesktop}\ApricotPlayer.lnk"
 Type: files; Name: "{userdesktop}\apricotplayer.lnk"

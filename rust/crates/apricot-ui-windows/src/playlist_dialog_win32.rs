@@ -17,9 +17,9 @@ use windows::{
                 BS_DEFPUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
                 ES_AUTOHSCROLL, GetClientRect, GetMessageW, GetParent, GetWindowLongPtrW,
                 GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IsChild, IsDialogMessageW,
-                IsWindow, LB_ADDSTRING, LB_GETCURSEL, LB_SETCURSEL, LBN_DBLCLK, LBS_NOTIFY,
-                LoadCursorW, MSG, MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW,
-                SendMessageW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+                IsWindow, LB_GETCURSEL, LB_SETCURSEL, LBN_DBLCLK, LBS_NOTIFY, LoadCursorW, MSG,
+                MoveWindow, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW,
+                SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
                 WINDOW_EX_STYLE, WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
                 WM_KEYDOWN, WM_NCDESTROY, WM_SETFONT, WM_SIZE, WNDCLASSW, WS_CHILD,
                 WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
@@ -302,15 +302,7 @@ unsafe fn choose_win32(
     )?;
     let initial_selection = behavior.initial_selection;
     state.behavior = behavior;
-    for choice in choices {
-        let choice = wide(choice);
-        SendMessageW(
-            state.base.value,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(choice.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(state.base.value, choices.iter());
     if !choices.is_empty() {
         SendMessageW(
             state.base.value,

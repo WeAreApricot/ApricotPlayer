@@ -141,29 +141,14 @@ impl Shell {
         let channel = self.application.settings().ytdlp_update_channel.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let executable = apricot_platform::app_update::preferred_ytdlp_executable(&bundled);
-            if !executable.is_file() {
-                let _ = sender.send(UpdateMessage::YtdlpMissing);
-                return;
-            }
-            let current = apricot_platform::app_update::ytdlp_version(&executable);
-            let result = apricot_platform::app_update::user_components_directory()
-                .ok_or_else(|| "Application data path is unavailable".to_owned())
-                .and_then(|components| {
-                    let mut transport =
-                        apricot_platform::app_update::update_transport(env!("CARGO_PKG_VERSION"));
-                    let updating = sender.clone();
-                    apricot_updater::update_ytdlp_component_from(
-                        transport.as_mut(),
-                        apricot_updater::ytdlp_release_api_url(&channel),
-                        &current,
-                        &components,
-                        &mut || {
-                            let _ = updating.send(UpdateMessage::YtdlpUpdating);
-                        },
-                    )
+            let result =
+                apricot_platform::app_update::update_ytdlp(&bundled, &channel, &mut || {
+                    let _ = sender.send(UpdateMessage::YtdlpUpdating);
                 });
-            let _ = sender.send(UpdateMessage::YtdlpFinished { manual, result });
+            let _ = sender.send(match result {
+                Some(result) => UpdateMessage::YtdlpFinished { manual, result },
+                None => UpdateMessage::YtdlpMissing,
+            });
         });
         self.watch_update_worker(ui, receiver);
     }

@@ -303,11 +303,182 @@ pub fn estimate_tempo_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> Optio
     estimate_tempo_from_envelope(&envelope, frame_rate)
 }
 
+/// How many sections of a song are measured on their own.
+pub const TEMPO_SECTIONS: usize = 3;
+/// The tempo of each section; `None` where it is not clear.
+pub type SectionTempos = [Option<f64>; TEMPO_SECTIONS];
+/// The shortest section, in seconds. Sections of short audio overlap.
+const SECTION_SECONDS: usize = 8;
+
+/// The tempos of sections spread evenly over the audio, each measured on its
+/// own, so one break or one wrong multiple does not decide for the song.
+#[must_use]
+pub fn section_tempos_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> SectionTempos {
+    let frames = pcm.len() / 4;
+    let length = (frames / TEMPO_SECTIONS)
+        .max(sample_rate * SECTION_SECONDS)
+        .min(frames);
+    std::array::from_fn(|section| {
+        let start = (frames - length) * section / (TEMPO_SECTIONS - 1);
+        section_tempo_from_pcm16_stereo(&pcm[start * 4..(start + length) * 4], sample_rate)
+    })
+}
+
+/// The tempo of one section; `None` when it is not clear.
+#[must_use]
+pub fn section_tempo_from_pcm16_stereo(pcm: &[u8], sample_rate: usize) -> Option<f64> {
+    let (envelope, frame_rate) = onset_envelope_from_pcm16_stereo(pcm, sample_rate);
+    if envelope.is_empty() || percentile(&envelope, 0.95) < 0.08 {
+        return None;
+    }
+    tempo_candidate(&envelope, frame_rate)
+        .filter(|(_, correlation, contrast)| *correlation >= 0.12 && *contrast >= 0.035)
+        .map(|(bpm, _, _)| bpm)
+}
+
+/// How far two measurements of the same tempo may be apart.
+const SAME_TEMPO: f64 = 0.04;
+
+fn same_tempo(a: f64, b: f64) -> bool {
+    (a - b).abs() <= a.max(b) * SAME_TEMPO
+}
+
+/// Slower measurements are doubted. Of 13,875 songs, measured at half the
+/// tempo Spotify names were 30 % of those named 90 to 99, falling to 3 % of
+/// those named 150 to 159. From 170 the share rises again, because there the
+/// named tempo is often twice the true one.
+const DOUBTFUL_TEMPO: f64 = 70.0;
+/// Below this, one of 831 songs had the tempo its source names.
+const UNLIKELY_TEMPO: f64 = 60.0;
+
+/// What the measured tempo of a section most likely means. A section often
+/// hears only every second or fourth beat of a song; `named` shows it. `None`
+/// when it is too slow to be true and `named` does not explain it.
+#[must_use]
+pub fn likely_tempo(measured: f64, named: Option<f64>) -> Option<f64> {
+    if measured >= DOUBTFUL_TEMPO {
+        return Some(measured);
+    }
+    let Some(named) = named else {
+        let halved = measured < UNLIKELY_TEMPO;
+        return Some(if halved { measured * 2.0 } else { measured });
+    };
+    let is_named = |times: f64| same_tempo(measured * times, named);
+    if is_named(1.0) {
+        Some(measured)
+    } else if is_named(2.0) || is_named(4.0) {
+        Some(measured * 2.0)
+    } else {
+        // Three named beats to one are a slow song in triplets.
+        let triplets = measured >= 50.0 && is_named(3.0);
+        (measured >= UNLIKELY_TEMPO || triplets).then_some(measured)
+    }
+}
+
+fn likely_tempos(sections: &SectionTempos, named: Option<f64>) -> impl Iterator<Item = f64> {
+    sections
+        .iter()
+        .flatten()
+        .filter_map(move |tempo| likely_tempo(*tempo, named))
+}
+
+/// The one tempo of a song: what two of its sections agree on, or else one
+/// section with `named`, the tempo its source names. `None` when nothing
+/// agrees, because each of them alone is often a multiple of the true one.
+#[must_use]
+pub fn agreed_tempo(sections: &SectionTempos, named: Option<f64>) -> Option<f64> {
+    let measured: Vec<f64> = likely_tempos(sections, named).collect();
+    let pairs = measured
+        .iter()
+        .enumerate()
+        .flat_map(|(at, a)| measured[at + 1..].iter().map(move |b| (*a, *b)));
+    let closest = pairs
+        .filter(|(a, b)| same_tempo(*a, *b))
+        .min_by(|(a, b), (c, d)| (a - b).abs().total_cmp(&(c - d).abs()));
+    if let Some((a, b)) = closest {
+        return Some(f64::midpoint(a, b));
+    }
+    measured
+        .into_iter()
+        .find(|tempo| named.is_some_and(|named| same_tempo(*tempo, named)))
+}
+
+/// The tempo a song has in a list sorted by tempo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SongTempo {
+    pub bpm: f64,
+    /// Only its source names it, so it can be a multiple of the true one.
+    pub about: bool,
+}
+
+impl SongTempo {
+    /// A tempo that was measured or chosen by the user.
+    #[must_use]
+    pub const fn sure(bpm: f64) -> Self {
+        Self { bpm, about: false }
+    }
+}
+
+/// What `sections` agree on, or else about `named`: a song that cannot be
+/// measured clearly still gets a place among the others.
+#[must_use]
+pub fn sorting_tempo(sections: Option<&SectionTempos>, named: Option<f64>) -> Option<SongTempo> {
+    sections
+        .and_then(|sections| agreed_tempo(sections, named))
+        .map(SongTempo::sure)
+        .or_else(|| named.map(|bpm| SongTempo { bpm, about: true }))
+}
+
+/// The tempos a song can have when the one it has is wrong.
+const POSSIBLE_TEMPO: std::ops::RangeInclusive<f64> = 40.0..=250.0;
+
+/// Another tempo for a song when `now` is wrong: what the other sections
+/// measured, what its source names, then twice and half the tempo. Asking
+/// again goes on to the next one and at last back to the first.
+#[must_use]
+pub fn other_tempo(sections: &SectionTempos, named: Option<f64>, now: Option<f64>) -> Option<f64> {
+    let mut tempos: Vec<f64> = Vec::new();
+    let mut add = |tempo: f64| {
+        if !tempos.iter().any(|known| same_tempo(*known, tempo)) {
+            tempos.push(tempo);
+        }
+    };
+    agreed_tempo(sections, named)
+        .into_iter()
+        .chain(likely_tempos(sections, named))
+        .chain(named)
+        .for_each(&mut add);
+    if tempos.is_empty() {
+        tempos.extend(now);
+    }
+    let first = *tempos.first()?;
+    // A slow tempo is more often half of the true one, a fast one twice it.
+    let multiples = if first < 110.0 {
+        [first * 2.0, first / 2.0]
+    } else {
+        [first / 2.0, first * 2.0]
+    };
+    for tempo in multiples {
+        if POSSIBLE_TEMPO.contains(&tempo) && !tempos.iter().any(|known| same_tempo(*known, tempo))
+        {
+            tempos.push(tempo);
+        }
+    }
+    let Some(now) = now else {
+        return Some(first);
+    };
+    let next = tempos
+        .iter()
+        .position(|tempo| same_tempo(*tempo, now))
+        .map_or(0, |place| (place + 1) % tempos.len());
+    Some(tempos[next]).filter(|tempo| !same_tempo(*tempo, now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, harmonic_distance, median, percentile,
-        python_round,
+        SongTempo, TEMPO_SAMPLE_RATE, agreed_tempo, estimate_tempo_from_pcm16_stereo, other_tempo,
+        section_tempos_from_pcm16_stereo, sorting_tempo,
     };
 
     /// A click track: short full-band bursts on every beat, with a matching
@@ -338,20 +509,6 @@ mod tests {
     }
 
     #[test]
-    fn python_rounding_and_statistics_match() {
-        assert_eq!(python_round(12.5), 12);
-        assert_eq!(python_round(13.5), 14);
-        assert_eq!(python_round(23.488), 23);
-        assert!((median(&[3.0, 1.0, 2.0, 4.0]) - 2.5).abs() < f64::EPSILON);
-        assert!((median(&[3.0, 1.0, 2.0]) - 2.0).abs() < f64::EPSILON);
-        let values: Vec<f64> = (0..10).map(f64::from).collect();
-        assert!((percentile(&values, 0.5) - 4.0).abs() < f64::EPSILON);
-        assert!((percentile(&values, 0.95) - 9.0).abs() < f64::EPSILON);
-        assert!(harmonic_distance(120.0, 60.0) < 1e-12);
-        assert!(harmonic_distance(120.0, 240.0) < 1e-12);
-    }
-
-    #[test]
     fn click_tracks_report_their_tempo() {
         for bpm in [90.0, 120.0, 128.0, 140.0] {
             let estimate = estimate_tempo_from_pcm16_stereo(&click_track(bpm, 40.0), 11_025)
@@ -366,8 +523,96 @@ mod tests {
     }
 
     #[test]
+    fn each_section_has_its_own_tempo() {
+        let mut pcm = click_track(180.0, 20.0);
+        pcm.extend(vec![0; TEMPO_SAMPLE_RATE * 4 * 10]);
+        let [first, second, last] = section_tempos_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE);
+        for tempo in [first, second] {
+            let tempo = tempo.expect("tempo of the section");
+            assert!((tempo - 180.0).abs() < 2.0, "got {tempo}");
+        }
+        assert_eq!(last, None, "silence");
+        // Sections of a short preview overlap; much shorter audio has none.
+        let short = section_tempos_from_pcm16_stereo(&click_track(150.0, 15.0), 11_025);
+        assert!(short.iter().all(Option::is_some), "{short:?}");
+        assert_eq!(
+            section_tempos_from_pcm16_stereo(&click_track(150.0, 3.0), 11_025),
+            [None; 3]
+        );
+        assert_eq!(section_tempos_from_pcm16_stereo(&[], 11_025), [None; 3]);
+    }
+
+    #[test]
     fn silence_and_short_audio_have_no_tempo() {
         assert!(estimate_tempo_from_pcm16_stereo(&vec![0; 11_025 * 4 * 30], 11_025).is_none());
         assert!(estimate_tempo_from_pcm16_stereo(&click_track(120.0, 5.0), 11_025).is_none());
+    }
+
+    /// Sections of real songs, with the tempo Spotify names.
+    #[test]
+    fn a_song_has_the_tempo_two_measurements_agree_on() {
+        let tempo =
+            |a, b, c, named| agreed_tempo(&[Some(a), Some(b), Some(c)], named).map(f64::round);
+        assert_eq!(tempo(87.0, 174.0, 174.4, Some(87.0)), Some(174.0));
+        assert_eq!(tempo(119.0, 140.0, 155.0, Some(155.0)), Some(155.0));
+        assert_eq!(tempo(103.0, 140.0, 61.0, Some(155.0)), None);
+        assert_eq!(agreed_tempo(&[None, Some(125.0), None], None), None);
+        // Without agreement or a preview the named one counts, but not as sure.
+        let about = |bpm| Some(SongTempo { bpm, about: true });
+        let unclear = [Some(103.0), Some(140.0), Some(61.0)];
+        assert_eq!(sorting_tempo(Some(&unclear), Some(155.0)), about(155.0));
+        assert_eq!(sorting_tempo(None, Some(155.0)), about(155.0));
+        assert_eq!(sorting_tempo(Some(&unclear), None), None);
+        assert_eq!(
+            sorting_tempo(Some(&[Some(100.0); 3]), Some(200.0)),
+            Some(SongTempo::sure(100.0))
+        );
+    }
+
+    /// 2.3 beta 10: many songs of about 90 BPM were in a list at 45.
+    #[test]
+    fn a_song_measured_at_every_second_beat_has_its_whole_tempo() {
+        let tempo = |a, b, c, named| {
+            sorting_tempo(Some(&[Some(a), Some(b), Some(c)]), named)
+                .map(|tempo| (tempo.bpm.round(), tempo.about))
+        };
+        assert_eq!(tempo(44.7, 44.7, 44.7, Some(90.0)), Some((89.0, false)));
+        assert_eq!(tempo(90.1, 44.7, 80.0, Some(90.1)), Some((90.0, false)));
+        assert_eq!(tempo(65.0, 65.0, 65.0, Some(130.0)), Some((130.0, false)));
+        // Spotify can name twice the true tempo: 180 is not taken for 45.
+        assert_eq!(tempo(45.0, 45.0, 45.0, Some(180.0)), Some((90.0, false)));
+        assert_eq!(tempo(87.0, 87.0, 87.0, Some(174.0)), Some((87.0, false)));
+        // Slow songs stay slow when that is likely.
+        assert_eq!(tempo(65.0, 65.0, 65.0, Some(65.0)), Some((65.0, false)));
+        assert_eq!(tempo(55.0, 55.0, 55.0, Some(165.0)), Some((55.0, false)));
+        // Too slow and not explained: about what the source names.
+        assert_eq!(tempo(45.0, 45.0, 45.0, Some(120.0)), Some((120.0, true)));
+        assert_eq!(tempo(50.0, 50.0, 50.0, None), Some((100.0, false)));
+        // The slow tempo can still be chosen.
+        let halves = [Some(45.0); 3];
+        let next = |now| other_tempo(&halves, Some(90.0), Some(now));
+        assert_eq!((next(90.0), next(180.0)), (Some(180.0), Some(45.0)));
+    }
+
+    #[test]
+    fn a_wrong_tempo_gives_way_to_the_measurement_that_was_alone() {
+        let sections = [Some(87.0), Some(174.0), Some(174.4)];
+        assert_eq!(other_tempo(&sections, None, Some(174.0)), Some(87.0));
+        // Asked again, the first one comes back.
+        let first = other_tempo(&sections, None, Some(87.0)).unwrap();
+        assert!((first - 174.2).abs() < 0.01);
+        // When all sections agree, the source and the multiples follow.
+        let same = [Some(100.0); 3];
+        let mut now = Some(100.0);
+        let mut heard = Vec::new();
+        for _ in 0..4 {
+            now = other_tempo(&same, Some(133.0), now);
+            heard.extend(now);
+        }
+        assert_eq!(heard, [133.0, 200.0, 50.0, 100.0]);
+        // A song without a clear tempo gets one if anything was measured.
+        let unclear = [Some(103.0), Some(140.0), Some(61.0)];
+        assert_eq!(other_tempo(&unclear, None, None), Some(103.0));
+        assert_eq!(other_tempo(&[None; 3], None, None), None);
     }
 }

@@ -249,6 +249,7 @@ enum PlayerCommand {
     /// ApricotPlayer: the last song was asked for before the whole list
     /// loaded (review 5, B3).
     EmitListStillLoading,
+    EmitLoadRequestFailed(u64),
 }
 
 #[derive(Debug, Clone)]
@@ -370,6 +371,11 @@ pub enum PlayerEvent {
     /// ApricotPlayer: the last song of a list was asked for, but the list
     /// did not load completely in time, so no song was chosen.
     ListStillLoading,
+    /// ApricotPlayer: the load with this revision ended before a song was
+    /// loaded, for example because its list could not be read.
+    LoadRequestFailed {
+        revision: u64,
+    },
     FilterExplicitContentChanged {
         filter: bool,
     },
@@ -894,6 +900,11 @@ impl Player {
 
     pub fn emit_auto_play_changed_event(&self, auto_play: bool) {
         self.command(PlayerCommand::EmitAutoPlayChangedEvent(auto_play));
+    }
+
+    /// ApricotPlayer: see [`PlayerEvent::LoadRequestFailed`].
+    pub fn emit_load_request_failed(&self, revision: u64) {
+        self.command(PlayerCommand::EmitLoadRequestFailed(revision));
     }
 
     /// ApricotPlayer: see [`PlayerEvent::ListStillLoading`].
@@ -2808,6 +2819,9 @@ impl PlayerInternal {
             }
 
             PlayerCommand::EmitListStillLoading => self.send_event(PlayerEvent::ListStillLoading),
+            PlayerCommand::EmitLoadRequestFailed(revision) => {
+                self.send_event(PlayerEvent::LoadRequestFailed { revision })
+            }
 
             PlayerCommand::EmitSessionClientChangedEvent {
                 client_id,
@@ -3050,6 +3064,10 @@ impl fmt::Debug for PlayerCommand {
                 .field(&auto_play)
                 .finish(),
             PlayerCommand::EmitListStillLoading => f.debug_tuple("EmitListStillLoading").finish(),
+            PlayerCommand::EmitLoadRequestFailed(revision) => f
+                .debug_tuple("EmitLoadRequestFailed")
+                .field(&revision)
+                .finish(),
         }
     }
 }

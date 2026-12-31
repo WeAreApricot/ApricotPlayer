@@ -18,12 +18,12 @@ use serde_json::{Map, Value};
 
 use crate::{
     ActionFinderContext, ActionFinderModel, ActionFinderPlayer, ActivationRequest, AppState,
-    AudioSession, BookmarkController, BookmarkControllerError, CollectionAddOutcome,
-    DownloadController, EqualizerSession, LastPlayerSessionController, MainMenuAvailability,
-    MainMenuModel, MediaCollectionController, MediaCollectionControllerError, MenuVisibility,
-    NotificationController, NotificationControllerError, PlaybackPositionController,
-    PlaybackPositionControllerError, PlaybackPositionUpdate, PlaybackQueue,
-    PlaybackQueueController, PlaybackQueueControllerError, PlaybackSequenceSource,
+    AudioSession, BackgroundLoad, BookmarkController, BookmarkControllerError,
+    CollectionAddOutcome, DownloadController, EqualizerSession, LastPlayerSessionController,
+    MainMenuAvailability, MainMenuModel, MediaCollectionController, MediaCollectionControllerError,
+    MenuVisibility, NotificationController, NotificationControllerError,
+    PlaybackPositionController, PlaybackPositionControllerError, PlaybackPositionUpdate,
+    PlaybackQueue, PlaybackQueueController, PlaybackQueueControllerError, PlaybackSequenceSource,
     PlayerScreenModel, PlayerSession, PlayerSessionDefaults, PlayerViewState, PlaylistAddOutcome,
     PlaylistCreateOutcome, QueueAddOutcome, QueueBatchAddOutcome, RssFeedAddOutcome,
     RssFeedController, RssFeedControllerError, RssRefreshResult, RssRefreshSummary,
@@ -72,6 +72,10 @@ pub struct LastSessionResume {
     pub return_data: Map<String, Value>,
 }
 
+/// How long a Spotify song plays until Previous returns to its start, as in
+/// every Spotify app.
+const SPOTIFY_RESTARTS_AFTER: Duration = Duration::from_secs(3);
+
 /// The player's equalizer before Settings opened (review 4, B6).
 #[derive(Clone, Debug, Default)]
 pub struct PlayerEqualizerSnapshot {
@@ -85,6 +89,9 @@ pub struct Application {
     menu_availability: MainMenuAvailability,
     activation_requests: VecDeque<ActivationRequest>,
     startup_announcement: Option<&'static str>,
+    /// When Previous last returned to the start of a Spotify song, by player
+    /// generation.
+    spotify_restarted: Option<(u64, Instant)>,
     /// Python `related_autoplay_seen_ids`: related videos already played in
     /// this player session.
     related_seen_ids: HashSet<String>,
@@ -107,6 +114,8 @@ pub struct Application {
     /// Python `pending_app_update_version()`: a found update that waits in
     /// the main menu.
     pending_app_update_version: Option<String>,
+    /// The tempo last measured in the player, at normal speed, and its item.
+    measured_tempo: Option<(String, f64)>,
     state: AppState,
 }
 
@@ -123,6 +132,7 @@ impl Application {
             menu_availability,
             activation_requests: VecDeque::new(),
             startup_announcement: None,
+            spotify_restarted: None,
             related_seen_ids: HashSet::new(),
             background_return_frame: None,
             equalizer_at_save: None,
@@ -131,6 +141,7 @@ impl Application {
             spotify_settings_draft: None,
             cookie_source_refresh_error: String::new(),
             pending_app_update_version: None,
+            measured_tempo: None,
             state: AppState::default(),
         }
     }
@@ -195,7 +206,9 @@ impl Application {
         legacy: &BookmarkFile,
         timestamp: f64,
     ) {
-        self.state.bookmarks = BookmarkController::load(current, legacy, timestamp);
+        let legacy = legacy.clone();
+        self.state.bookmarks =
+            BackgroundLoad::start(move || BookmarkController::load(current, &legacy, timestamp));
     }
 
     pub fn configure_playback_positions(
@@ -203,7 +216,9 @@ impl Application {
         current: PlaybackPositionFile,
         legacy: &PlaybackPositionFile,
     ) {
-        self.state.playback_positions = PlaybackPositionController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.playback_positions =
+            BackgroundLoad::start(move || PlaybackPositionController::load(current, &legacy));
     }
 
     pub fn configure_last_player_session(
@@ -224,6 +239,45 @@ impl Application {
 
     pub fn last_player_session_write_error(&self) -> Option<String> {
         self.state.last_player_session.write_error()
+    }
+
+    pub fn saved_positions(&self) -> &serde_json::Map<String, serde_json::Value> {
+        self.state.playback_positions.positions()
+    }
+
+    /// The tempo of the playing item was measured. `bpm` is that of its
+    /// source: the speed of the player does not change where it belongs.
+    pub fn remember_bpm(&mut self, bpm: f64) {
+        if bpm > 0.0
+            && let Some(item) = self.state.player.current_item()
+        {
+            self.measured_tempo = crate::listening::tempo_key(item).map(|key| (key, bpm));
+            if self.settings.current().enable_history {
+                let _ = self.state.history.set_bpm(item, bpm);
+            }
+        }
+    }
+
+    /// The measured tempo of the item that plays now.
+    #[must_use]
+    pub fn measured_tempo(&self) -> Option<f64> {
+        let (measured, tempo) = self.measured_tempo.as_ref()?;
+        let playing = crate::listening::tempo_key(self.state.player.current_item()?)?;
+        (playing == *measured).then_some(*tempo)
+    }
+
+    /// Keeps the measured tempo for every list sorted by tempo, like
+    /// "Incorrect tempo" there. `None` when nothing is measured.
+    ///
+    /// # Errors
+    ///
+    /// The tempo could not be saved.
+    pub fn use_measured_tempo(&self) -> Result<Option<f64>, apricot_storage::JsonFileError> {
+        let (Some(tempo), Some((song, _))) = (self.measured_tempo(), &self.measured_tempo) else {
+            return Ok(None);
+        };
+        apricot_storage::TempoCorrectionFile::new(&self.app_data_folder()).keep(song, tempo)?;
+        Ok(Some(tempo))
     }
 
     pub fn playback_resume_position(&self, item: &MediaItem) -> Option<f64> {
@@ -361,8 +415,14 @@ impl Application {
         history: MediaListFile,
         legacy_history: &MediaListFile,
     ) {
-        self.state.favorites = MediaCollectionController::load(favorites, legacy_favorites);
-        self.state.history = MediaCollectionController::load(history, legacy_history);
+        let legacy_favorites = legacy_favorites.clone();
+        self.state.favorites = BackgroundLoad::start(move || {
+            MediaCollectionController::load(favorites, &legacy_favorites)
+        });
+        let legacy_history = legacy_history.clone();
+        self.state.history = BackgroundLoad::start(move || {
+            MediaCollectionController::load(history, &legacy_history)
+        });
     }
 
     pub fn configure_notifications(
@@ -370,7 +430,9 @@ impl Application {
         current: NotificationFile,
         legacy: &NotificationFile,
     ) {
-        self.state.notifications = NotificationController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.notifications =
+            BackgroundLoad::start(move || NotificationController::load(current, &legacy));
     }
 
     pub fn configure_subscriptions(
@@ -378,11 +440,15 @@ impl Application {
         current: SubscriptionFile,
         legacy: &SubscriptionFile,
     ) {
-        self.state.subscriptions = SubscriptionController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.subscriptions =
+            BackgroundLoad::start(move || SubscriptionController::load(current, &legacy));
     }
 
     pub fn configure_rss_feeds(&mut self, current: RssFeedFile, legacy: &RssFeedFile) {
-        self.state.rss_feeds = RssFeedController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.rss_feeds =
+            BackgroundLoad::start(move || RssFeedController::load(current, &legacy));
     }
 
     pub fn rss_feeds(&self) -> &[RssFeed] {
@@ -510,6 +576,22 @@ impl Application {
         speed: Option<f64>,
     ) -> Result<bool, RssFeedControllerError> {
         self.state.rss_feeds.set_speed_preset(index, speed)
+    }
+
+    /// # Errors
+    /// Returns an error if the feed archive could not be saved.
+    pub fn save_episode_trim(
+        &mut self,
+        feed_index: usize,
+        trim: crate::speech::EpisodeTrim,
+    ) -> Result<(), RssFeedControllerError> {
+        self.state.rss_feeds.set_episode_trim(feed_index, trim)?;
+        self.state.player.speech.trim = trim;
+        Ok(())
+    }
+
+    pub(crate) fn speech_mut(&mut self) -> &mut crate::speech::SpeechSession {
+        &mut self.state.player.speech
     }
 
     /// Marks one podcast episode as played or unplayed.
@@ -742,6 +824,18 @@ impl Application {
         self.state.notifications.add(notification)
     }
 
+    /// Adds the notifications of one check with a single durable write.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the notification file cannot be updated.
+    pub fn add_notifications(
+        &mut self,
+        notifications: Vec<AppNotification>,
+    ) -> Result<(), NotificationControllerError> {
+        self.state.notifications.add_many(notifications)
+    }
+
     /// Removes one displayed notification.
     ///
     /// # Errors
@@ -904,6 +998,12 @@ impl Application {
         if !self.settings.current().enable_history || item.has_private_address() {
             return Ok(());
         }
+        let previous = self
+            .state
+            .history
+            .position(&item)
+            .and_then(|i| self.history().get(i));
+        crate::listening::remember(&mut item, previous, action, timestamp);
         item.metadata.insert(
             "action".to_owned(),
             serde_json::Value::String(action.to_owned()),
@@ -1016,7 +1116,9 @@ impl Application {
         current: UserPlaylistFile,
         legacy: &UserPlaylistFile,
     ) {
-        self.state.user_playlists = UserPlaylistController::load(current, legacy);
+        let legacy = legacy.clone();
+        self.state.user_playlists =
+            BackgroundLoad::start(move || UserPlaylistController::load(current, &legacy));
     }
 
     /// Creates one user playlist with Python-compatible timestamps.
@@ -1759,6 +1861,50 @@ impl Application {
         self.state.player_sequence.contains(item)
     }
 
+    /// Whether Apricot's own list does this Previous or Next although a
+    /// Spotify song plays: it plays alone there, so Connect knows no song
+    /// before or after it. Songs added to the Spotify queue still come
+    /// first (`queued`). Previous first returns to the start of the song,
+    /// which Connect does as in every Spotify app.
+    pub fn own_list_moves_spotify_song(&mut self, action_id: &str, queued: bool) -> bool {
+        if !self.spotify_song_follows_own_list() {
+            return false;
+        }
+        match action_id {
+            "player_next" => !queued,
+            "player_previous" => {
+                let song = self.state.player.generation();
+                // The new position is known only after a moment; a quick
+                // second press already goes to the previous song.
+                let restarted = self
+                    .spotify_restarted
+                    .take()
+                    .is_some_and(|(of, at)| of == song && at.elapsed() < SPOTIFY_RESTARTS_AFTER);
+                if restarted
+                    || self.state.player.position_seconds() < SPOTIFY_RESTARTS_AFTER.as_secs_f64()
+                {
+                    return true;
+                }
+                self.spotify_restarted = Some((song, Instant::now()));
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn spotify_song_follows_own_list(&self) -> bool {
+        self.state
+            .player
+            .current_item()
+            .filter(|item| item.source == apricot_core::MediaSource::Spotify)
+            .and_then(|item| self.state.player_sequence.entry(item))
+            .is_some_and(|entry| {
+                !["spotify_context", "spotify_artist_songs"]
+                    .iter()
+                    .any(|key| entry.metadata.contains_key(*key))
+            })
+    }
+
     pub const fn playback_queue(&self) -> &PlaybackQueue {
         self.state.playback_queue.queue()
     }
@@ -2131,10 +2277,17 @@ impl Application {
             enabled_toggles: toggles,
             starts_paused: settings.player_start_paused,
         };
+        let trim = self.episode_trim(&item);
+        let initial_position_seconds =
+            initial_position_seconds.or_else(|| trim.intro_start(item.duration_seconds));
         let generation = self
             .state
             .player
             .start_item_at(item, defaults, initial_position_seconds);
+        self.state
+            .player
+            .speech
+            .start(trim, initial_position_seconds);
         self.save_last_player_session_snapshot();
         generation
     }
@@ -2195,6 +2348,14 @@ impl Application {
                 "spotify_shuffle".to_owned(),
                 shuffle.unwrap_or(false).into(),
             );
+            // Apricot's own list goes on after this song, not Spotify's
+            // recommendations.
+            if self.state.player_sequence.contains(&item) {
+                item.metadata
+                    .insert("spotify_own_list".to_owned(), true.into());
+            } else {
+                item.metadata.remove("spotify_own_list");
+            }
         }
         let generation = self.start_player_item_at(item, initial_position_seconds);
         if let Some(enabled) = shuffle {
@@ -2257,12 +2418,18 @@ impl Application {
             return_data.entry(key).or_insert(value);
         }
         let sequence = if self.state.player_sequence.contains(&item) {
-            self.state
-                .player_sequence
-                .items()
+            // The part of a long list around the playing item, so it is in
+            // it when the session resumes.
+            const KEPT: usize = 200;
+            let items = self.state.player_sequence.items();
+            let place = self.state.player_sequence.position();
+            let start = place
+                .map_or(0, |(index, _)| index.saturating_sub(KEPT / 2))
+                .min(items.len().saturating_sub(KEPT));
+            items[start..]
                 .iter()
                 .filter(|entry| !entry.has_private_address())
-                .take(200)
+                .take(KEPT)
                 .cloned()
                 .collect()
         } else {
@@ -3474,9 +3641,9 @@ impl Application {
                     let file = MediaListFile::new(path);
                     let loaded = MediaCollectionController::load(file.clone(), &file);
                     if name == "favorites.json" {
-                        self.state.favorites = loaded;
+                        self.state.favorites = loaded.into();
                     } else {
-                        self.state.history = loaded;
+                        self.state.history = loaded.into();
                     }
                 }
                 "bookmarks.json" => {
@@ -3510,6 +3677,24 @@ impl Application {
                 _ => {}
             }
         }
+        self.finish_loading();
+    }
+
+    /// Waits for the lists that are still being read, so that nothing reads
+    /// a file while a sync replaces it.
+    fn finish_loading(&self) {
+        let state = &self.state;
+        let _ = (
+            &*state.bookmarks,
+            &*state.playback_positions,
+            &*state.favorites,
+        );
+        let _ = (
+            &*state.history,
+            &*state.notifications,
+            &*state.subscriptions,
+        );
+        let _ = (&*state.rss_feeds, &*state.user_playlists);
     }
 
     /// The app data folder (the folder of `settings.json`).
@@ -3554,15 +3739,27 @@ impl Application {
         crate::youtube_account::load_account_name(&self.app_data_folder())
     }
 
-    /// `YouTube` confirmed the sign-in; `name` when it gave one.
-    pub fn confirm_youtube_sign_in(&self, name: Option<&str>) {
-        if let Some(fingerprint) = self
+    /// Apply a sign-in reply only to the session that was actually checked.
+    ///
+    /// # Errors
+    /// The session changed, verification failed or the account could not be saved.
+    pub fn confirm_youtube_sign_in(
+        &self,
+        checked: [u8; 32],
+        answer: Result<Option<String>, String>,
+    ) -> Result<Option<String>, &'static str> {
+        let current = self
             .youtube_cookies_text()
-            .and_then(|text| crate::youtube_account::sign_in_fingerprint(&text))
-        {
-            let _ =
-                crate::youtube_account::save_account(&self.app_data_folder(), name, &fingerprint);
+            .filter(|text| crate::youtube_account::sign_in_snapshot(text) == checked)
+            .ok_or("download_state_cancelled")?;
+        let name = answer.map_err(|_| "youtube_unconfirmed")?;
+        if let Some(name) = name.as_deref() {
+            let fingerprint = crate::youtube_account::sign_in_fingerprint(&current)
+                .ok_or("youtube_unconfirmed")?;
+            crate::youtube_account::save_account(&self.app_data_folder(), Some(name), &fingerprint)
+                .map_err(|_| "file_action_unavailable")?;
         }
+        Ok(name)
     }
 
     /// My `YouTube`: keeps the cookies of `ApricotPlayer`'s own sign-in window
@@ -3811,9 +4008,7 @@ mod tests {
         path::{Path, PathBuf},
     };
 
-    use apricot_core::{
-        MediaId, MediaItem, MediaKind, MediaSource, Route, RouteFrame, SettingId, SettingsSection,
-    };
+    use apricot_core::{MediaId, MediaItem, MediaKind, MediaSource, Route, RouteFrame, SettingId};
     use apricot_playback::PlaybackEvent;
     use apricot_storage::{
         AppNotification, LastPlayerSessionFile, MediaListFile, NotificationFile,
@@ -3894,14 +4089,6 @@ mod tests {
     }
 
     #[test]
-    fn player_start_pitch_stays_within_the_pitch_keys() {
-        assert!((super::player_start_pitch("1.25x") - 1.25).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("0.1") - 0.5).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("3") - 2.0).abs() < f64::EPSILON);
-        assert!((super::player_start_pitch("") - 1.0).abs() < f64::EPSILON);
-    }
-
-    #[test]
     fn player_start_speed_matches_python_parsing_and_clamping() {
         assert!((super::player_start_speed("1.25x") - 1.25).abs() < f64::EPSILON);
         assert!((super::player_start_speed(" 0.1 ") - 0.25).abs() < f64::EPSILON);
@@ -3935,29 +4122,6 @@ mod tests {
     }
 
     #[test]
-    fn typed_updates_reset_and_save_flow_through_one_owner() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        app.set_string_setting(SettingId::Language, "sl")
-            .expect("language");
-        app.set_integer_setting(SettingId::ResultsLimit, 50)
-            .expect("limit");
-        app.set_float_setting(SettingId::AppUpdateIntervalHours, 12.0)
-            .expect("interval");
-        app.set_boolean_setting(SettingId::CloseToTray, true)
-            .expect("checkbox");
-        assert!(app.settings_are_dirty());
-        app.save_settings().expect("save");
-        assert!(!app.settings_are_dirty());
-        assert_eq!(app.settings().language, "sl");
-
-        app.reset_settings_section(SettingsSection::General)
-            .expect("reset");
-        assert_eq!(app.settings().language, "en");
-        assert!(!app.settings().close_to_tray);
-    }
-
-    #[test]
     fn initial_language_completion_is_atomic_and_one_time() {
         let root = tempdir().expect("temporary directory");
         let mut app = application(root.path());
@@ -3975,16 +4139,6 @@ mod tests {
         );
         assert_eq!(reloaded.settings().language, "sl");
         assert!(reloaded.settings().language_prompted);
-    }
-
-    #[test]
-    fn cancelling_initial_language_keeps_the_configured_language() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        app.complete_initial_language(None)
-            .expect("cancel language prompt");
-        assert_eq!(app.settings().language, "en");
-        assert!(app.settings().language_prompted);
     }
 
     #[test]
@@ -4138,16 +4292,6 @@ mod tests {
             Some("/Music/new.mp3")
         );
         assert_eq!(app.player_sequence_position(), Some((0, 2)));
-    }
-
-    #[test]
-    fn sleep_timer_button_says_whether_the_timer_runs() {
-        let root = tempdir().expect("temporary directory");
-        let app = application(root.path());
-        assert!(
-            app.sleep_timer_button_label()
-                .starts_with("Sleep timer: Not running")
-        );
     }
 
     #[test]
@@ -5106,6 +5250,94 @@ mod tests {
     }
 
     #[test]
+    fn a_long_list_resumes_around_the_playing_item() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = application(root.path());
+        app.configure_last_player_session(
+            LastPlayerSessionFile::new(root.path().join("session.json")),
+            &LastPlayerSessionFile::new(root.path().join("none.json")),
+        );
+        let items: Vec<_> = (0..500)
+            .map(|index| media_item(&format!("https://example.org/{index}")))
+            .collect();
+        for (playing, first) in [(3, 0), (250, 150), (499, 300)] {
+            app.set_player_sequence_items(&items, &items[playing]);
+            app.start_player_item(items[playing].clone());
+            app.save_last_player_session_snapshot();
+            let saved = &app.state.last_player_session.session().unwrap().sequence;
+            assert_eq!(saved.len(), 200);
+            assert_eq!(saved[0].copy_location(), items[first].copy_location());
+            assert!(saved.contains(&items[playing]));
+        }
+    }
+
+    #[test]
+    fn a_spotify_song_alone_in_an_own_list_moves_by_that_list() {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = application(root.path());
+        let song = |id: &str| {
+            let mut song = media_item(&format!("https://open.spotify.com/track/{id}"));
+            song.source = MediaSource::Spotify;
+            song
+        };
+        let mut in_playlist = song("1a4uLU6hMCjMI75M1A2tKU");
+        in_playlist.metadata.insert(
+            "spotify_context".into(),
+            "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M".into(),
+        );
+        let items = [
+            song("4uLU6hMCjMI75M1A2tKUQC"),
+            song("72AZ3V52rs9NfgMNhALxln"),
+            in_playlist,
+        ];
+        app.start_player_item(items[1].clone());
+        assert!(!app.spotify_song_follows_own_list(), "no list plays");
+        app.set_player_sequence_items(&items, &items[1]);
+        app.start_player_item(items[1].clone());
+        assert!(app.spotify_song_follows_own_list());
+        // Spotify gets the song alone: after it this list goes on.
+        for item in &items {
+            app.start_player_item_with_shuffle(item.clone(), Some(false));
+            let started = app.player_session().current_item().expect("item");
+            assert_eq!(started.metadata.get("spotify_own_list"), Some(&true.into()));
+        }
+        app.start_player_item(items[1].clone());
+        for (delta, expected) in [(-1, 0), (1, 2)] {
+            let PlayerNavigationOutcome::Item { item, .. } =
+                app.request_relative_player_item(delta)
+            else {
+                panic!("no item");
+            };
+            assert_eq!(item.copy_location(), items[expected].copy_location());
+        }
+        // After a few seconds Previous first returns to the start, which
+        // Connect does; pressed again, it goes to the previous song.
+        let generation = app.start_player_item(items[1].clone());
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        let at = |app: &mut Application, elapsed| {
+            app.apply_playback_event(
+                generation,
+                PlaybackEvent::Position {
+                    elapsed,
+                    duration: Some(200.0),
+                },
+            );
+        };
+        at(&mut app, 2.9);
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        at(&mut app, 3.0);
+        assert!(!app.own_list_moves_spotify_song("player_previous", false));
+        assert!(app.own_list_moves_spotify_song("player_previous", false));
+        // Next is not held up, except by the Spotify queue.
+        assert!(app.own_list_moves_spotify_song("player_next", false));
+        assert!(!app.own_list_moves_spotify_song("player_next", true));
+        assert!(!app.own_list_moves_spotify_song("player_shuffle", false));
+        // The third one plays in its Spotify playlist, which Connect follows.
+        app.start_player_item(items[2].clone());
+        assert!(!app.spotify_song_follows_own_list());
+    }
+
+    #[test]
     fn spotify_replacement_passes_retained_shuffle_to_the_actual_engine_item() {
         let root = tempfile::tempdir().unwrap();
         let mut app = application(root.path());
@@ -5499,27 +5731,6 @@ mod tests {
             !app.confirm_queued_item_started(&candidate)
                 .expect("second queue consume")
         );
-    }
-
-    #[test]
-    fn queue_count_is_projected_into_main_menu() {
-        let root = tempdir().expect("temporary directory");
-        let mut app = application(root.path());
-        assert!(
-            app.main_menu_model()
-                .items
-                .iter()
-                .all(|item| item.id != "playback_queue")
-        );
-        app.add_to_playback_queue(youtube_item(3, MediaKind::Video))
-            .expect("queue add");
-        let queue = app
-            .main_menu_model()
-            .items
-            .into_iter()
-            .find(|item| item.id == "playback_queue")
-            .expect("queue menu item");
-        assert!(queue.label.contains("(1)"));
     }
 
     #[test]

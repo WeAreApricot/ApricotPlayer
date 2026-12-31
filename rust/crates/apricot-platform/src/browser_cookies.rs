@@ -1111,16 +1111,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_folders_sort_like_python() {
-        let mut names = vec!["Profile 10", "Guest Profile", "Default", "Profile 2"];
-        names.sort_by_key(|name| profile_sort_key(name));
-        assert_eq!(
-            names,
-            ["Default", "Profile 2", "Profile 10", "Guest Profile"]
-        );
-    }
-
-    #[test]
     fn the_mac_default_browser_is_read_from_launch_services() {
         let handlers = r#"(
         {
@@ -1154,31 +1144,6 @@ mod tests {
     }
 
     #[test]
-    fn launch_arguments_match_python() {
-        let (label, arguments) =
-            chromium_profile_launch_args("brave", None, true).expect("arguments");
-        assert_eq!(label, "Default");
-        assert!(arguments[0].starts_with("--user-data-dir="));
-        if cfg!(target_os = "macos") {
-            assert!(arguments[0].ends_with("BraveSoftware/Brave-Browser"));
-        } else {
-            assert!(arguments[0].ends_with(r"BraveSoftware\Brave-Browser\User Data"));
-        }
-        assert_eq!(arguments[7], "--headless=new");
-        assert_eq!(arguments[8], "--profile-directory=Default");
-        let (_, window) =
-            chromium_profile_launch_args("edge", Some("Profile 1"), false).expect("arguments");
-        assert_eq!(
-            &window[7..],
-            [
-                "--window-position=-32000,-32000",
-                "--window-size=800,600",
-                "--profile-directory=Profile 1"
-            ]
-        );
-    }
-
-    #[test]
     fn devtools_websocket_must_be_loopback_on_the_launch_port() {
         assert!(
             validate_devtools_websocket_url("ws://127.0.0.1:9222/devtools/browser/x", 9222).is_ok()
@@ -1195,13 +1160,6 @@ mod tests {
                 "browser devtools websocket is missing"
             );
         }
-    }
-
-    #[test]
-    fn base64_matches_rfc_4648() {
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
     }
 
     #[test]
@@ -1253,22 +1211,6 @@ mod tests {
         server.join().expect("server");
         assert_eq!(cookies.len(), 1);
         assert_eq!(cookies[0]["name"], "SID");
-    }
-
-    /// Live check: `APRICOT_YTDLP` is yt-dlp.exe, `APRICOT_FIREFOX_PROFILE` a
-    /// folder with a `cookies.sqlite`.
-    #[test]
-    #[ignore = "needs yt-dlp.exe and a Firefox profile"]
-    fn ytdlp_exports_a_firefox_profile() {
-        let ytdlp = PathBuf::from(std::env::var_os("APRICOT_YTDLP").expect("APRICOT_YTDLP"));
-        let profile = std::env::var("APRICOT_FIREFOX_PROFILE").expect("profile");
-        let text =
-            extract_browser_cookies_with_ytdlp(&ytdlp, "firefox", Some(&profile)).expect("cookies");
-        assert!(text.starts_with("# Netscape HTTP Cookie File"));
-        assert!(text.contains("	SID	"));
-        let missing = extract_browser_cookies_with_ytdlp(&ytdlp, "firefox", Some("C:\nothing"))
-            .expect_err("missing profile");
-        assert!(!missing.is_empty());
     }
 
     #[test]

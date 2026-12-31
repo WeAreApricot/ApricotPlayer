@@ -1,39 +1,195 @@
-//! The media controls form and the shared shell's media controls.
+//! The media controls form, the remote control for the iPhone app and the
+//! shared shell's media controls.
 
-use apricot_app::integrations::IntegrationSettings;
+use std::time::{Duration, Instant};
+
+use apricot_app::{Application, integrations::IntegrationSettings};
 use apricot_core::TranslationCatalog;
+use apricot_platform::{
+    audiovault_credentials::{forget_protected, protect_data, unprotect_data},
+    integrations::MediaKeyEvent,
+    phone_remote::{self, NowPlaying, PhoneRemote},
+};
 
 use crate::{FeatureForm, FormField, FormValue, FormValues};
 
-/// Media controls: the system media controls and the media keys.
-#[must_use]
-pub fn integrations_form(
-    catalog: &TranslationCatalog,
-    settings: &IntegrationSettings,
-) -> FeatureForm {
-    FeatureForm::localized(
-        catalog,
-        catalog.text("integrations_settings"),
-        vec![FormField::checkbox(
-            "media_controls",
-            catalog.text(if cfg!(target_os = "macos") {
-                "integrations_media_controls_mac"
-            } else {
-                "integrations_media_controls"
-            }),
-            settings.media_controls,
-        )],
-    )
+const PHONE_REMOTE_ENTROPY: &[u8] = b"ApricotPlayer iPhone remote v1";
+
+/// Media controls: the system media controls, the media keys and the remote
+/// control for the iPhone app.
+pub struct IntegrationsForm {
+    pub form: FeatureForm,
+    before: IntegrationSettings,
+    code: String,
 }
 
-/// The settings chosen in [`integrations_form`].
-#[must_use]
-pub fn integrations_from_values(values: &FormValues) -> IntegrationSettings {
-    IntegrationSettings {
-        media_controls: values
-            .get("media_controls")
-            .and_then(FormValue::checked)
-            .unwrap_or_default(),
+/// A key or a command from the phone waits this long for a window that keeps
+/// the player from acting. Later it would surprise.
+const KEY_WAIT: Duration = Duration::from_secs(2);
+
+impl IntegrationsForm {
+    #[must_use]
+    pub fn new(
+        catalog: &TranslationCatalog,
+        settings: &IntegrationSettings,
+        phone: &PhoneRemoteControl,
+    ) -> Self {
+        let saved = phone_remote_code(settings);
+        // Turning it off and on again makes a new code, so an old phone can
+        // be shut out.
+        let code = saved.clone().unwrap_or_else(phone_remote::new_code);
+        let mut fields = vec![
+            FormField::checkbox(
+                "media_controls",
+                catalog.text(if cfg!(target_os = "macos") {
+                    "integrations_media_controls_mac"
+                } else {
+                    "integrations_media_controls"
+                }),
+                settings.media_controls,
+            ),
+            FormField::checkbox(
+                "phone_remote",
+                catalog.text("integrations_phone_remote"),
+                saved.is_some(),
+            ),
+            FormField::read_only(
+                "phone_remote_code",
+                catalog.text("integrations_phone_remote_code"),
+                code.clone(),
+            ),
+        ];
+        if let Some(address) = phone_remote::local_address() {
+            fields.push(FormField::read_only(
+                "phone_remote_address",
+                catalog.text("integrations_phone_remote_address"),
+                match &phone.receiver {
+                    Some((_, receiver)) if receiver.port() != phone_remote::PORT => {
+                        format!("{address}:{}", receiver.port())
+                    }
+                    _ => address.to_string(),
+                },
+            ));
+        }
+        Self {
+            form: FeatureForm::localized(catalog, catalog.text("integrations_settings"), fields),
+            before: settings.clone(),
+            code,
+        }
+    }
+
+    /// The settings chosen in the form.
+    ///
+    /// # Errors
+    ///
+    /// Returns the system's report when the pairing code cannot be protected.
+    pub fn chosen(&self, values: &FormValues) -> Result<IntegrationSettings, String> {
+        let checked = |id: &str| {
+            values
+                .get(id)
+                .and_then(FormValue::checked)
+                .unwrap_or_default()
+        };
+        let phone_remote = if !checked("phone_remote") {
+            String::new()
+        } else if phone_remote_code(&self.before).is_some() {
+            self.before.phone_remote.clone()
+        } else {
+            protect_data(
+                self.code.as_bytes(),
+                PHONE_REMOTE_ENTROPY,
+                "ApricotPlayer iPhone remote",
+            )?
+        };
+        Ok(IntegrationSettings {
+            media_controls: checked("media_controls"),
+            phone_remote,
+        })
+    }
+}
+
+/// `None` while the remote is off, and with settings of another computer or
+/// user, which do not open here.
+fn phone_remote_code(settings: &IntegrationSettings) -> Option<String> {
+    if settings.phone_remote.is_empty() {
+        return None;
+    }
+    unprotect_data(&settings.phone_remote, PHONE_REMOTE_ENTROPY)
+        .and_then(|code| String::from_utf8(code).ok())
+        .filter(|code| !code.is_empty())
+}
+
+/// The running receiver for the iPhone app; both native interfaces own one.
+#[derive(Default)]
+pub struct PhoneRemoteControl {
+    /// With the protected code it was started for.
+    receiver: Option<(String, PhoneRemote)>,
+    shown: Option<Instant>,
+}
+
+impl PhoneRemoteControl {
+    /// Starts or stops the receiver as the settings say. A code that is no
+    /// longer in the settings leaves the system's password store too.
+    ///
+    /// # Errors
+    ///
+    /// Returns the system's report when it cannot listen on the network.
+    pub fn apply(
+        &mut self,
+        settings: &IntegrationSettings,
+        events: impl Fn(MediaKeyEvent) + Send + 'static,
+    ) -> Result<(), String> {
+        if self
+            .receiver
+            .as_ref()
+            .is_some_and(|(code, _)| *code == settings.phone_remote)
+        {
+            return Ok(());
+        }
+        if let Some((replaced, _)) = self.receiver.take() {
+            forget_protected(&replaced);
+        }
+        self.shown = None;
+        if let Some(code) = phone_remote_code(settings) {
+            let receiver = PhoneRemote::start(&code, events).map_err(|error| error.to_string())?;
+            self.receiver = Some((settings.phone_remote.clone(), receiver));
+        }
+        Ok(())
+    }
+
+    /// Tells the phone what plays, a few times a second.
+    pub fn refresh(&mut self, application: &Application) {
+        if self
+            .shown
+            .is_none_or(|shown| shown.elapsed() >= Duration::from_millis(250))
+        {
+            self.show(application);
+        }
+    }
+
+    /// The same at once, for example after the player closes.
+    pub fn show(&mut self, application: &Application) {
+        let Some((_, receiver)) = &self.receiver else {
+            return;
+        };
+        self.shown = Some(Instant::now());
+        let session = application.player_session();
+        receiver.show(
+            session
+                .current_item()
+                .filter(|_| session.is_open())
+                .map(|item| {
+                    let (position, duration) =
+                        apricot_app::playback_features::system_controls_times(application);
+                    NowPlaying {
+                        title: item.title.clone(),
+                        artist: item.channel.clone(),
+                        position,
+                        duration,
+                        paused: session.is_paused(),
+                    }
+                }),
+        );
     }
 }
 
@@ -43,29 +199,35 @@ pub fn integrations_from_values(values: &FormValues) -> IntegrationSettings {
 pub(crate) struct IntegrationState {
     #[cfg(any(windows, target_os = "macos"))]
     media_controls: Option<apricot_platform::integrations::SystemMediaControls>,
-    keys: std::sync::Arc<
-        std::sync::Mutex<std::collections::VecDeque<apricot_platform::integrations::MediaKeyEvent>>,
-    >,
+    keys: std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<(Instant, MediaKeyEvent)>>>,
+    pub(crate) phone: PhoneRemoteControl,
 }
 
 impl crate::Shell {
     /// Starts or stops the media controls as the settings say.
-    pub fn apply_integrations(&mut self) {
+    ///
+    /// # Errors
+    ///
+    /// Returns the system's report when the remote control for the iPhone
+    /// app cannot listen on the network.
+    pub fn apply_integrations(&mut self) -> Result<(), String> {
         let settings = IntegrationSettings::from_settings(self.application.settings());
+        let keys = std::sync::Arc::clone(&self.integrations.keys);
+        let queue = move |event| {
+            if let Ok(mut keys) = keys.lock() {
+                keys.push_back((Instant::now(), event));
+            }
+        };
         #[cfg(any(windows, target_os = "macos"))]
         if !settings.media_controls {
             self.integrations.media_controls = None;
         } else if self.integrations.media_controls.is_none() {
-            let keys = std::sync::Arc::clone(&self.integrations.keys);
             self.integrations.media_controls =
-                apricot_platform::integrations::SystemMediaControls::new(None, move |event| {
-                    if let Ok(mut keys) = keys.lock() {
-                        keys.push_back(event);
-                    }
-                })
-                .ok();
+                apricot_platform::integrations::SystemMediaControls::new(None, queue.clone()).ok();
         }
+        let phone = self.integrations.phone.apply(&settings, queue);
         self.update_integrations();
+        phone
     }
 
     /// What the media controls show for the player.
@@ -85,6 +247,7 @@ impl crate::Shell {
                 None => controls.stopped(),
             }
         }
+        self.integrations.phone.show(&self.application);
     }
 
     /// The player closed: nothing plays any more.
@@ -104,8 +267,8 @@ impl crate::Shell {
             .lock()
             .map(|mut keys| keys.drain(..).collect())
             .unwrap_or_default();
-        for key in keys {
-            if !self.application.player_session().is_open() {
+        for (pressed, key) in keys {
+            if pressed.elapsed() > KEY_WAIT || !self.application.player_session().is_open() {
                 continue;
             }
             let paused = self.application.player_session().is_paused();
@@ -128,6 +291,7 @@ impl crate::Shell {
                         &self.application,
                         seconds,
                     );
+                    self.application.remember_seek(false);
                     let _ = self.execute_player_command(
                         ui,
                         apricot_playback::PlaybackCommand::SeekAbsolute {
@@ -151,10 +315,17 @@ impl crate::Shell {
     pub(crate) fn edit_integrations(&mut self, ui: &mut dyn crate::ShellUi) {
         let catalog = self.catalog();
         let settings = IntegrationSettings::from_settings(self.application.settings());
-        let Some(values) = ui.feature_form(&integrations_form(&catalog, &settings)) else {
+        let form = IntegrationsForm::new(&catalog, &settings, &self.integrations.phone);
+        let Some(values) = ui.feature_form(&form.form) else {
             return;
         };
-        let settings = integrations_from_values(&values);
+        let settings = match form.chosen(&values) {
+            Ok(settings) => settings,
+            Err(error) => {
+                ui.show_error(&phone_remote_failed(&catalog, &error));
+                return;
+            }
+        };
         self.application.set_feature_settings(
             apricot_app::integrations::INTEGRATIONS_KEY,
             serde_json::json!(settings),
@@ -167,30 +338,16 @@ impl crate::Shell {
                     .replace("{error}", &error.to_string()),
             ),
         }
-        self.apply_integrations();
+        if let Err(error) = self.apply_integrations() {
+            ui.show_error(&phone_remote_failed(&catalog, &error));
+        }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_form_round_trips_the_switch() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let settings = IntegrationSettings {
-            media_controls: false,
-        };
-        let values: FormValues = integrations_form(&catalog, &settings)
-            .fields
-            .iter()
-            .filter_map(|field| match field.kind {
-                crate::FormFieldKind::Checkbox { checked } => {
-                    Some((field.id.clone(), FormValue::Checkbox(checked)))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(integrations_from_values(&values), settings);
-    }
+/// The sentence shown when the remote control cannot be turned on.
+#[must_use]
+pub fn phone_remote_failed(catalog: &TranslationCatalog, error: &str) -> String {
+    catalog
+        .text("integrations_phone_remote_failed")
+        .replace("{error}", error)
 }

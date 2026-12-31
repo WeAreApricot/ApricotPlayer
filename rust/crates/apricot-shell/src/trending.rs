@@ -12,7 +12,6 @@ use apricot_app::{
     youtube_trending_public_url,
 };
 use apricot_core::{MediaItem, Route, RouteFrame};
-use apricot_media::YoutubeBackend;
 
 use crate::youtube::{PendingList, ResolvePurpose, components_directory};
 use crate::{ListScreen, ScreenControl, Shell, ShellUi, View};
@@ -257,7 +256,6 @@ impl Shell {
         };
         let config = self.youtube_session_config();
         match self.youtube.search.start_collection(
-            YoutubeBackend::YtDlp,
             &components,
             config,
             pending.work.generation,

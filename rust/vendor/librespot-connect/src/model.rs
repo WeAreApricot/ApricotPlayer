@@ -2,6 +2,7 @@ use crate::{
     core::dealer::protocol::SkipTo, protocol::context_player_options::ContextPlayerOptionOverrides,
 };
 
+use crate::state::ShownTrack;
 use std::ops::Deref;
 
 /// Request for loading playback
@@ -9,6 +10,8 @@ use std::ops::Deref;
 pub struct LoadRequest {
     pub(super) context: PlayContext,
     pub(super) options: LoadRequestOptions,
+    pub(super) shown_order: Option<Vec<ShownTrack>>,
+    pub(super) without_autoplay: bool,
 }
 
 impl Deref for LoadRequest {
@@ -93,7 +96,24 @@ impl LoadRequest {
         Self {
             context: PlayContext::Uri(context_uri),
             options,
+            shown_order: None,
+            without_autoplay: false,
         }
+    }
+
+    /// ApricotPlayer patch: the songs of the context as the user sees them,
+    /// from the start of the list. They play in this order.
+    pub fn with_shown_order(mut self, shown: Vec<ShownTrack>) -> Self {
+        self.shown_order = Some(shown);
+        self
+    }
+
+    /// ApricotPlayer patch: playback stops after the last song of this load,
+    /// also when the account's autoplay is on. The player that asked for it
+    /// has its own list to go on with.
+    pub fn without_autoplay(mut self) -> Self {
+        self.without_autoplay = true;
+        self
     }
 
     /// Create a load request from a set of `tracks`
@@ -104,6 +124,8 @@ impl LoadRequest {
         Self {
             context: PlayContext::Tracks(tracks),
             options,
+            shown_order: None,
+            without_autoplay: false,
         }
     }
 }

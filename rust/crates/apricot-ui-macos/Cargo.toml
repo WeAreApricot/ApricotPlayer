@@ -29,5 +29,13 @@ objc2-quartz-core = { version = "0.3.2", features = ["objc2-open-gl", "objc2-cor
 block2 = "0.6.2"
 objc2-user-notifications = "0.3.2"
 
+[dev-dependencies]
+tempfile = "3"
+
+# AppKit works only on the main thread, which the test harness does not give.
+[[test]]
+name = "modal_menus"
+harness = false
+
 [lints]
 workspace = true

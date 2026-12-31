@@ -10,8 +10,8 @@ if (-not $OutputDir) {
 }
 
 $Version = "2026.08.19"
-$DownloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/download/$Version/yt-dlp.exe"
-$ExpectedHash = "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a"
+$DownloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/download/$Version/yt-dlp_win.zip"
+$ExpectedHash = "30b4c14aafab6082becff7881e41b76df46dc43ea7633479410a91e29da492bf"
 
 function Get-FullPath([string]$Path) {
     return [System.IO.Path]::GetFullPath($Path)
@@ -27,35 +27,36 @@ function Assert-PathInside([string]$Path, [string]$Parent, [string]$Label) {
 }
 
 $OutputDir = Assert-PathInside $OutputDir $LocalRoot "yt-dlp output"
-$ExistingExecutable = Join-Path $OutputDir "yt-dlp.exe"
-if (Test-Path -LiteralPath $ExistingExecutable -PathType Leaf) {
-    $hash = (Get-FileHash -LiteralPath $ExistingExecutable -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($hash -eq $ExpectedHash) {
-        Write-Output "YTDLP_READY=$ExistingExecutable"
-        exit 0
-    }
+$Program = Join-Path $OutputDir "yt-dlp_win\yt-dlp.exe"
+$Stamp = Join-Path $OutputDir "archive.sha256"
+if ((Test-Path -LiteralPath $Program -PathType Leaf) -and (Test-Path -LiteralPath $Stamp -PathType Leaf) -and
+    (Get-Content -LiteralPath $Stamp -Raw).Trim() -eq $ExpectedHash) {
+    Write-Output "YTDLP_READY=$Program"
+    return
 }
 
 $Token = [Guid]::NewGuid().ToString("N")
 $TemporaryRoot = Assert-PathInside (Join-Path $LocalRoot "yt-dlp-staging-$Token") $LocalRoot "yt-dlp staging"
-$DownloadedExecutable = Join-Path $TemporaryRoot "yt-dlp.exe"
+$Archive = Join-Path $TemporaryRoot "yt-dlp_win.zip"
 $StagedOutput = Join-Path $TemporaryRoot "ready"
 
 try {
-    New-Item -ItemType Directory -Path $TemporaryRoot -Force | Out-Null
-    Invoke-WebRequest -Uri $DownloadUrl -OutFile $DownloadedExecutable
-    $hash = (Get-FileHash -LiteralPath $DownloadedExecutable -Algorithm SHA256).Hash.ToLowerInvariant()
+    New-Item -ItemType Directory -Path $StagedOutput -Force | Out-Null
+    Invoke-WebRequest -Uri $DownloadUrl -OutFile $Archive -UseBasicParsing
+    $hash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($hash -ne $ExpectedHash) {
         throw "yt-dlp SHA-256 verification failed"
     }
-    New-Item -ItemType Directory -Path $StagedOutput -Force | Out-Null
-    Copy-Item -LiteralPath $DownloadedExecutable -Destination (Join-Path $StagedOutput "yt-dlp.exe")
-    Set-Content -LiteralPath (Join-Path $StagedOutput "version.txt") -Value $Version -Encoding ascii
+    Expand-Archive -LiteralPath $Archive -DestinationPath (Join-Path $StagedOutput "yt-dlp_win")
+    if (-not (Test-Path -LiteralPath (Join-Path $StagedOutput "yt-dlp_win\yt-dlp.exe") -PathType Leaf)) {
+        throw "yt-dlp.exe is missing from the archive"
+    }
+    Set-Content -LiteralPath (Join-Path $StagedOutput "archive.sha256") -Value $ExpectedHash -Encoding ascii
     if (Test-Path -LiteralPath $OutputDir) {
         Remove-Item -LiteralPath $OutputDir -Recurse -Force
     }
     Move-Item -LiteralPath $StagedOutput -Destination $OutputDir
-    Write-Output "YTDLP_READY=$(Join-Path $OutputDir 'yt-dlp.exe')"
+    Write-Output "YTDLP_READY=$Program"
 }
 finally {
     if (Test-Path -LiteralPath $TemporaryRoot) {

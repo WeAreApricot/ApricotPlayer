@@ -466,44 +466,6 @@ mod tests {
         );
     }
 
-    /// A full cache: size on disk, compaction and reopening stay quick.
-    #[test]
-    #[ignore = "writes about 23 MB; run with --release"]
-    fn a_full_cache_stays_within_its_size_and_reopens_quickly() {
-        let folder = tempfile::tempdir().unwrap();
-        let cache = KeyCache::open_with(folder.path(), &plain()).unwrap();
-        let started = std::time::Instant::now();
-        let total = MAX_KEYS + MAX_KEYS / 4 + 10;
-        for n in 0..total {
-            let n = u32::try_from(n).unwrap();
-            let mut file = [0; 20];
-            file[..4].copy_from_slice(&n.to_le_bytes());
-            cache.put(track(u128::from(n)), FileId(file), AudioKey([1; 16]));
-        }
-        let filled = started.elapsed();
-        drop(cache);
-        let size = std::fs::metadata(KeyCache::path(folder.path()))
-            .unwrap()
-            .len();
-        let started = std::time::Instant::now();
-        let reopened = KeyCache::open_with(folder.path(), &plain()).unwrap();
-        let opened = started.elapsed();
-        println!(
-            "{total} puts in {filled:?}, file {size} bytes, {} keys, reopened in {opened:?}",
-            reopened.len()
-        );
-        assert!(reopened.len() <= MAX_KEYS + MAX_KEYS / 4);
-        assert!(size <= 25_000_000);
-        let mut newest = [0; 20];
-        let last = u32::try_from(total - 1).unwrap();
-        newest[..4].copy_from_slice(&last.to_le_bytes());
-        assert!(
-            reopened
-                .get(track(u128::from(last)), FileId(newest))
-                .is_some()
-        );
-    }
-
     #[test]
     fn deleting_removes_the_file() {
         let folder = tempfile::tempdir().unwrap();

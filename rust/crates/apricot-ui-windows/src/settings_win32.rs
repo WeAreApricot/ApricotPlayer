@@ -39,13 +39,13 @@ use windows::{
                 BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, CBS_DROPDOWNLIST, CW_USEDEFAULT,
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
                 GetMessageW, GetParent, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-                HMENU, IDC_ARROW, IDYES, IsDialogMessageW, KillTimer, LB_ADDSTRING,
-                LB_DELETESTRING, LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL,
-                LBN_SELCHANGE, LBS_NOTIFY, LoadCursorW, MB_ICONERROR, MB_ICONINFORMATION,
-                MB_ICONWARNING, MB_OK, MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow,
-                PostMessageW, PostQuitMessage, RegisterClassW, SB_VERT, SCROLLINFO, SIF_PAGE,
-                SIF_POS, SIF_RANGE, SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+                HMENU, IDC_ARROW, IDYES, IsDialogMessageW, KillTimer, LB_DELETESTRING,
+                LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_SELCHANGE,
+                LBS_NOTIFY, LoadCursorW, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK,
+                MB_YESNO, MESSAGEBOX_STYLE, MSG, MessageBoxW, MoveWindow, PostMessageW,
+                PostQuitMessage, RegisterClassW, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE,
+                SW_SHOW, SendMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
                 WINDOW_LONG_PTR_INDEX, WINDOW_STYLE, WM_CHAR, WM_CLOSE, WM_COMMAND, WM_HSCROLL,
                 WM_KEYDOWN, WM_NCDESTROY, WM_SETFOCUS, WM_SETFONT, WM_SIZE, WM_TIMER, WM_VSCROLL,
                 WNDCLASSW, WS_CHILD, WS_EX_CLIENTEDGE, WS_GROUP, WS_OVERLAPPEDWINDOW, WS_TABSTOP,
@@ -375,9 +375,10 @@ unsafe fn create_base_controls(
     )?;
     // The list's own text is not its name for a screen reader.
     crate::accessibility_win32::set_control_name(section_list, &section_list_name);
-    for section in &model.sections {
-        add_list_string(section_list, &section.label);
-    }
+    crate::list_win32::add_rows(
+        section_list,
+        model.sections.iter().map(|section| &section.label),
+    );
     SendMessageW(section_list, LB_SETCURSEL, Some(WPARAM(0)), None);
     if !SetWindowSubclass(section_list, Some(section_list_proc), 1, 0).as_bool() {
         return Err(windows::core::Error::from_thread());
@@ -615,16 +616,7 @@ unsafe fn finish_audio_device_refresh(window: HWND) {
             .and_then(|index| values.get(index).cloned())
             .unwrap_or(saved);
         let options = apricot_app::audio_devices::refreshed_options_keeping(options, &selected);
-        SendMessageW(bound.control, CB_RESETCONTENT, None, None);
-        for option in &options {
-            add_combo_string(bound.control, &option.label);
-        }
-        let position = options
-            .iter()
-            .position(|option| option.value == selected)
-            .unwrap_or_default();
-        SendMessageW(bound.control, CB_SETCURSEL, Some(WPARAM(position)), None);
-        *values = options.into_iter().map(|option| option.value).collect();
+        show_choice_options(bound.control, values, options, &selected);
         return;
     }
 }
@@ -939,9 +931,7 @@ unsafe fn create_bound_control(
                 WS_EX_CLIENTEDGE,
                 id,
             )?;
-            for category in &categories {
-                add_list_string(control, &category.label);
-            }
+            crate::list_win32::add_rows(control, categories.iter().map(|category| &category.label));
             SendMessageW(control, LB_SETCURSEL, Some(WPARAM(0)), None);
             (
                 Some(label),
@@ -977,9 +967,7 @@ unsafe fn create_bound_control(
                 WS_EX_CLIENTEDGE,
                 id,
             )?;
-            for action in &actions {
-                add_list_string(control, &shortcut_action_label(action));
-            }
+            crate::list_win32::add_rows(control, actions.iter().map(shortcut_action_label));
             if !actions.is_empty() {
                 SendMessageW(control, LB_SETCURSEL, Some(WPARAM(0)), None);
             }
@@ -1315,6 +1303,7 @@ unsafe fn activate_dynamic_control(window: HWND, id: usize) {
         show_error(window, &error.to_string());
         return;
     }
+    refresh_default_rates(state, &bound.binding);
     equalizer_setting_changed(window, &bound.binding);
     if let Some(setting) = dependent_setting(&bound.binding) {
         if let Err(error) = render_controls(window) {
@@ -1323,6 +1312,48 @@ unsafe fn activate_dynamic_control(window: HWND, id: usize) {
         }
         focus_setting(window, setting);
     }
+}
+
+/// A new speed or pitch step changes the choices of the default speed or
+/// pitch above it. The focus stays where it is.
+unsafe fn refresh_default_rates(state: &mut SettingsWindowState, changed: &ControlBinding) {
+    let ControlBinding::Choice { setting, .. } = changed else {
+        return;
+    };
+    let Some(target) = apricot_app::default_rate_of_step(*setting) else {
+        return;
+    };
+    let (options, value) =
+        apricot_app::default_rate_options(target, (&*state.application).settings());
+    for bound in &mut state.controls {
+        if let ControlBinding::Choice {
+            setting, values, ..
+        } = &mut bound.binding
+            && *setting == target
+        {
+            show_choice_options(bound.control, values, options, &value);
+            return;
+        }
+    }
+}
+
+/// Replaces the rows of a drop-down list and selects `selected`.
+unsafe fn show_choice_options(
+    control: HWND,
+    values: &mut Vec<String>,
+    options: Vec<apricot_app::SettingsChoiceOption>,
+    selected: &str,
+) {
+    SendMessageW(control, CB_RESETCONTENT, None, None);
+    for option in &options {
+        add_combo_string(control, &option.label);
+    }
+    let position = options
+        .iter()
+        .position(|option| option.value == selected)
+        .unwrap_or_default();
+    SendMessageW(control, CB_SETCURSEL, Some(WPARAM(position)), None);
+    *values = options.into_iter().map(|option| option.value).collect();
 }
 
 fn dependent_setting(binding: &ControlBinding) -> Option<SettingId> {
@@ -1424,9 +1455,10 @@ unsafe fn refresh_shortcut_browser(state: &mut SettingsWindowState) {
         match &mut bound.binding {
             ControlBinding::ShortcutActionList(current) => {
                 SendMessageW(bound.control, LB_RESETCONTENT, None, None);
-                for action in &actions {
-                    add_list_string(bound.control, &shortcut_action_label(action));
-                }
+                crate::list_win32::add_rows(
+                    bound.control,
+                    actions.iter().map(shortcut_action_label),
+                );
                 if enabled {
                     SendMessageW(bound.control, LB_SETCURSEL, Some(WPARAM(index)), None);
                 }
@@ -1605,6 +1637,7 @@ unsafe fn handle_settings_command(window: HWND, command: SettingsCommand) {
         SettingsCommand::OpenIntegrations
         | SettingsCommand::GlobalShortcuts
         | SettingsCommand::DriveSync
+        | SettingsCommand::DriveSyncSettings
         | SettingsCommand::ExportSettings
         | SettingsCommand::ImportSettings
         | SettingsCommand::ExportBookmarks
@@ -2492,9 +2525,10 @@ unsafe fn rebuild_screen(window: HWND) {
     let _ = SetWindowTextW(state.section_list, PCWSTR(section_name.as_ptr()));
     crate::accessibility_win32::set_control_name(state.section_list, &model.section_list_name);
     SendMessageW(state.section_list, LB_RESETCONTENT, None, None);
-    for section in &model.sections {
-        add_list_string(state.section_list, &section.label);
-    }
+    crate::list_win32::add_rows(
+        state.section_list,
+        model.sections.iter().map(|section| &section.label),
+    );
     let selected = SettingsSection::ALL
         .iter()
         .position(|section| *section == state.selected_section)
@@ -2540,6 +2574,14 @@ unsafe fn restore_defaults(window: HWND) {
     };
     (&mut *state.application).reset_all_settings();
     crate::cookies_win32::reset_repair_suppression();
+    if !state.owner.0.is_null() {
+        let _ = PostMessageW(
+            Some(state.owner),
+            crate::win32::WM_APPLY_INTEGRATIONS,
+            WPARAM(0),
+            LPARAM(0),
+        );
+    }
     if !save_and_register_startup(window, state) {
         return;
     }
@@ -3352,16 +3394,6 @@ unsafe fn create_control(
         Some(instance),
         None,
     )
-}
-
-unsafe fn add_list_string(control: HWND, value: &str) {
-    let value = wide(value);
-    SendMessageW(
-        control,
-        LB_ADDSTRING,
-        None,
-        Some(LPARAM(value.as_ptr() as isize)),
-    );
 }
 
 unsafe fn add_combo_string(control: HWND, value: &str) {

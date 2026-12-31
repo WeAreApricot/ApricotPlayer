@@ -15,8 +15,9 @@ use serde_json::{Map, Value, json};
 pub const STREAM_URL_CACHE_FILE: &str = "stream_url_cache.json";
 /// Python `STREAM_FORMAT_PROFILE`, with a Rust marker: the Rust stream
 /// selection differs, so Python entries never match a Rust key and the other
-/// way around. Both keep each other's entries in the shared file.
-const STREAM_FORMAT_PROFILE: &str = "apricot-rust-2-original-audio";
+/// way around. Both keep each other's entries in the shared file. A new number
+/// leaves behind the streams an older selection chose.
+const STREAM_FORMAT_PROFILE: &str = "apricot-rust-3-better-hls-audio";
 const MAX_ENTRIES: usize = 120;
 const TRIMMED_ENTRIES: usize = 100;
 /// Python: `minutes <= 0` keeps an entry for a year unless the URL expires.
@@ -258,7 +259,10 @@ fn restart_safe(entry: &Value) -> bool {
 mod tests {
     use apricot_core::MediaItem;
 
-    use super::{CachedStream, StreamKeySettings, StreamUrlCache, cache_key, remote_expiry};
+    use super::{
+        CachedStream, STREAM_FORMAT_PROFILE, StreamKeySettings, StreamUrlCache, cache_key,
+        remote_expiry,
+    };
 
     fn stream(expire: i64) -> CachedStream {
         CachedStream {
@@ -297,7 +301,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("folder");
         let path = folder.path().join("stream_url_cache.json");
         let key = cache_key("u", &StreamKeySettings::default());
-        let old_key = key.replace("apricot-rust-2-original-audio", "apricot-rust-2");
+        let old_key = key.replace(STREAM_FORMAT_PROFILE, "apricot-rust-2");
         assert_ne!(key, old_key);
         let now = 1_000_000.0;
         let mut cache = StreamUrlCache::load(path.clone(), now);

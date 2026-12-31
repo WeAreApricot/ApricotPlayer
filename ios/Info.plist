@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDisplayName</key><string>ApricotPlayer</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>APRICOT_GOOGLE_IOS_CLIENT_ID</key><string>$(APRICOT_GOOGLE_IOS_CLIENT_ID)</string>
+<key>UIBackgroundModes</key><array><string>audio</string><string>fetch</string></array>
+<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>podcasts.refresh</string><string>$(PRODUCT_BUNDLE_IDENTIFIER).work.*</string></array>
+<key>NSSpeechRecognitionUsageDescription</key><string>ApricotPlayer na tvojo zahtevo naredi prepis posnetka na iPhonu.</string>
+<key>NSLocalNetworkUsageDescription</key><string>ApricotPlayer uporablja lokalno omrežje za upravljanje predvajanja na računalniku.</string>
+<key>NSBonjourServices</key><array><string>_apricot-remote._udp</string></array>
+<key>NSMicrophoneUsageDescription</key><string>ApricotPlayer potrebuje mikrofon za snemanje zvoka na tvojo zahtevo.</string>
+<key>ApricotAppGroup</key><string>group.$(APRICOT_ID)</string>
+<key>NSAppTransportSecurity</key><dict>
+<key>NSAllowsArbitraryLoads</key><true/>
+<key>NSExceptionDomains</key><dict>
+<key>radio-browser.info</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>apple.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>audiovault.net</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>lrclib.net</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>google.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>googleapis.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+</dict>
+</dict>
+<key>UILaunchScreen</key><dict/>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>UIFileSharingEnabled</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>Media</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.audio</string><string>public.movie</string></array>
+</dict></array>
+</dict></plist>

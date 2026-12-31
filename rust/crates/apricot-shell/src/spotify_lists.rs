@@ -9,12 +9,13 @@
 use std::time::{Duration, Instant};
 
 use apricot_app::context_menu::{ContextCommand, ContextMenuEntry};
-use apricot_app::spotify::{SpotifyHubEntry, item_label, kind_word};
-use apricot_core::{MediaItem, Route, SpotifyEntityKind, SpotifyRef, SpotifyStamp};
+use apricot_app::spotify::{PlaylistTarget, SongsAction, SpotifyHubEntry, item_label, kind_word};
+use apricot_core::{MediaItem, Route, SongOrder, SpotifyEntityKind, SpotifyRef, SpotifyStamp};
 use apricot_spotify::catalog::ArtistSection;
+use apricot_spotify::sorted_lists::{Occurrence, occurrence, row_near, row_of};
 use apricot_spotify::{
-    CatalogItem, CatalogRequest, CatalogResult, EditOutcome, ItemKind, LibraryEdit, LibraryFilter,
-    SearchKind, SpotifyError, SpotifyTrack,
+    CatalogItem, CatalogRequest, CatalogResult, Collection, EditOutcome, ItemKind, LibraryEdit,
+    LibraryFilter, SearchKind, SortedList, Sorting, SpotifyError, SpotifyTrack,
 };
 
 use crate::{ChoiceDialog, ListScreen, ScreenControl, Shell, ShellUi, View};
@@ -204,12 +205,25 @@ struct Frame {
     field_value: Option<String>,
     /// The first page of a new search takes the focus, as in that search.
     focus_results: bool,
+    /// The order the rows are in, or that a list that opens will have.
+    order: SongOrder,
+    /// The songs of a sorted list in the order of the list itself.
+    original: Vec<Occurrence>,
+    /// A song was removed while the list was sorted; it starts again.
+    sort_again: Option<SongOrder>,
+    /// All rows load to be sorted; closing the list ends that.
+    sorting: Option<Sorting>,
+    /// The rows are sorted already, and Spotify is asked what changed since
+    /// (`refresh` waits for the answer).
+    check: Option<Sorting>,
+    /// The song the user was on when they chose the order.
+    sorted_from: Option<Occurrence>,
 }
 
 /// A change waiting for Spotify's answer (Windows `Pending`).
 enum Pending {
     Selection {
-        save: Option<bool>,
+        action: SongsAction,
         marks: apricot_app::spotify::SpotifyMarks,
     },
     CheckSaved {
@@ -270,6 +284,10 @@ pub(crate) struct BrowseState {
     pending: Option<(SpotifyStamp, Pending)>,
     /// Playlists the account may add to, read once per session.
     playlists: Option<Vec<CatalogItem>>,
+    /// They load for the context menu.
+    playlists_load: Option<SpotifyStamp>,
+    /// The context menu waits for them, for this row.
+    context_playlists: Option<(SpotifyStamp, String)>,
     /// Songs the account hid, read when the first personal mix opens.
     hidden: Option<std::collections::HashSet<String>>,
     hidden_load: Option<SpotifyStamp>,
@@ -290,17 +308,54 @@ impl BrowseState {
 }
 
 impl Frame {
+    /// The menu of a list without songs, while it loads to be sorted or when
+    /// that failed, still changes the order.
+    fn order_can_change(&self) -> bool {
+        self.items.is_empty() && self.order != SongOrder::Original
+    }
+
+    /// The rows of the list, sorted by the service.
+    fn show_sorted(&mut self, list: SortedList) -> Collection {
+        self.items.clear();
+        self.order = list.order;
+        self.original = list.original;
+        self.error = None;
+        list.collection
+    }
+
+    /// The order "Sort by" marks: the one the list is being sorted in, or has.
+    fn shown_order(&self) -> SongOrder {
+        self.sorting
+            .as_ref()
+            .map_or(self.order, |sorting| sorting.order)
+    }
+
+    /// How far measuring the tempos is, when the list is being sorted by them.
+    fn sorting_percent(&self) -> Option<usize> {
+        let sorting = self.sorting.as_ref()?;
+        sorting.order.by_tempo().then(|| sorting.percent())
+    }
+
+    /// Its songs tell their tempo, and "Incorrect tempo" can change it.
+    fn tempo_can_change(&self) -> bool {
+        self.order.by_tempo() && self.loaded && self.sorting.is_none()
+    }
+
     /// Removes rows after an edit; the next page then starts as many rows
     /// earlier, and answers read before the edit are dropped (beta 5).
     fn remove_items(&mut self, keep: impl FnMut(&CatalogItem) -> bool) {
         let before = self.items.len();
         self.items.retain(keep);
         let removed = before - self.items.len();
-        if removed > 0 {
+        // A list that is being sorted may have read the removed song.
+        if removed > 0 || self.sorting.is_some() || self.check.is_some() {
             self.next_offset = self
                 .next_offset
                 .map(|offset| offset.saturating_sub(removed as u64));
             self.loading = None;
+            let check = self.check.take();
+            let running = self.sorting.take().or(check);
+            self.sort_again = running.map(|sorting| sorting.order);
             self.refresh = None;
             self.selected = self.selected.min(self.items.len().saturating_sub(1));
         }
@@ -323,6 +378,8 @@ pub(crate) const fn is_browse_command(command: ContextCommand) -> bool {
             | C::SpotifyCopyLink
             | C::SpotifyToggleSaved
             | C::SpotifyAddToPlaylist
+            | C::SpotifyAddToNewPlaylist
+            | C::SpotifyAddToListedPlaylist(_)
             | C::SpotifyRemoveFromPlaylist
             | C::SpotifyMoveUp
             | C::SpotifyMoveDown
@@ -335,6 +392,8 @@ pub(crate) const fn is_browse_command(command: ContextCommand) -> bool {
             | C::SpotifyToggleProfilePublication
             | C::SpotifyToggleVisibility
             | C::SpotifyPlayPreview
+            | C::SpotifySort(_)
+            | C::SpotifyWrongTempo
     )
 }
 
@@ -356,6 +415,9 @@ fn section_row(section: &apricot_spotify::catalog::Section) -> CatalogItem {
         count: Some(section.items.len() as u64),
         editable: false,
         format: String::new(),
+        added: None,
+        bpm: None,
+        about_bpm: false,
     }
 }
 
@@ -527,6 +589,12 @@ impl Shell {
             search_screen: true,
             field_value: Some(self.spotify.browse.last_query.clone()),
             focus_results: false,
+            order: SongOrder::Original,
+            original: Vec::new(),
+            sort_again: None,
+            sorting: None,
+            check: None,
+            sorted_from: None,
         });
         self.view = View::SpotifyBrowse;
         self.browse_render(ui, false);
@@ -632,6 +700,12 @@ impl Shell {
             search_screen: false,
             field_value: None,
             focus_results: false,
+            order: SongOrder::Original,
+            original: Vec::new(),
+            sort_again: None,
+            sorting: None,
+            check: None,
+            sorted_from: None,
         };
         if let Source::Section(items) | Source::SubscriptionChanges { items, .. } = &frame.source {
             frame.items.clone_from(items);
@@ -659,7 +733,14 @@ impl Shell {
         }
         self.spotify.browse.frames.push(frame);
         self.view = View::SpotifyBrowse;
+        let top = self.spotify.browse.frames.len() - 1;
+        if let Some(context) = self.shown_context(top) {
+            self.spotify.browse.frames[top].order =
+                apricot_spotify::sorted_lists::list_order(&context);
+        }
         self.browse_request(0);
+        // They are there when the first context menu opens.
+        self.browse_load_playlists();
         self.browse_render(ui, true);
     }
 
@@ -708,6 +789,15 @@ impl Shell {
     }
 
     fn browse_request(&mut self, offset: u64) {
+        if let Some(order) = self
+            .browse_top()
+            .map(|frame| frame.order)
+            .filter(|order| offset == 0 && *order != SongOrder::Original)
+        {
+            let top = self.spotify.browse.frames.len() - 1;
+            self.browse_load_sorted(top, order);
+            return;
+        }
         let Some(request) = self
             .browse_top()
             .and_then(|frame| frame.source.request(offset))
@@ -725,6 +815,258 @@ impl Shell {
         service.load_catalog(stamp, request);
     }
 
+    /// Asks the service for the whole list `index` in `order`.
+    fn browse_begin_sorting(
+        &mut self,
+        index: usize,
+        order: SongOrder,
+        show_kept: bool,
+    ) -> Option<(SpotifyStamp, Sorting)> {
+        let frame = self.spotify.browse.frames.get(index)?;
+        let list = frame.source.request(0)?;
+        let ffmpeg = apricot_platform::ffmpeg_executable(
+            &self.application.settings().ffmpeg_location,
+            crate::player_tools::application_directory().as_deref(),
+        );
+        let service = self.spotify_service()?;
+        let stamp = self.spotify.epochs.begin();
+        let sorting = service.load_sorted(stamp, list, order, ffmpeg, show_kept);
+        Some((stamp, sorting))
+    }
+
+    /// Loads the whole list `index` in `order`; its rows stay until then.
+    fn browse_load_sorted(&mut self, index: usize, order: SongOrder) {
+        if let Some((stamp, sorting)) = self.browse_begin_sorting(index, order, true) {
+            let frame = &mut self.spotify.browse.frames[index];
+            frame.loading = Some(stamp);
+            // A check for changes that is under way has the rows in another
+            // order.
+            frame.refresh = None;
+            frame.check = None;
+            frame.sorting = Some(sorting);
+        }
+    }
+
+    /// The list `index` is in `order` already: asks what changed on Spotify.
+    fn browse_check_sorted(&mut self, index: usize, order: SongOrder) {
+        if let Some((stamp, sorting)) = self.browse_begin_sorting(index, order, false) {
+            let frame = &mut self.spotify.browse.frames[index];
+            frame.refresh = Some(stamp);
+            frame.check = Some(sorting);
+        }
+    }
+
+    /// "Sort by" in an open playlist or Liked Songs. While it sorts, another
+    /// order or the original one replaces the one that was chosen.
+    fn browse_sort(&mut self, ui: &mut dyn ShellUi, order: SongOrder) {
+        let texts = self.catalog();
+        let Some(frame) = self.browse_top() else {
+            return;
+        };
+        let source = frame.source.clone();
+        let running = frame.sorting.as_ref().map(|sorting| sorting.order);
+        if running == Some(order) {
+            return;
+        }
+        let before = running.unwrap_or(frame.order);
+        // Before its rows are known, nobody can say what measuring the list
+        // costs: it opens in its own order first.
+        let unknown = order.by_tempo() && !before.by_tempo() && frame.items.is_empty();
+        if order == SongOrder::Original || unknown {
+            if before != SongOrder::Original {
+                self.browse_sort_original(ui);
+            }
+            return;
+        }
+        if self.browse_reorder(ui, order) {
+            return;
+        }
+        let Some(frame) = self.browse_top() else {
+            return;
+        };
+        let rows = frame.items.len() as u64;
+        let songs = frame.total.unwrap_or(rows).max(rows);
+        let cost = self
+            .spotify_service_ref()
+            .filter(|_| order.by_tempo())
+            .and_then(|service| service.measuring_cost(songs, &frame.items));
+        if let Some(cost) = cost {
+            let question = apricot_app::spotify::measuring_question(&texts, cost);
+            let go_on = ui.ask_yes_no(&question, texts.text("yes"), texts.text("no"));
+            ui.focus_primary_control();
+            if !go_on {
+                return;
+            }
+        }
+        let mut frames = self.spotify.browse.frames.iter();
+        let Some(index) = frames.rposition(|frame| frame.source == source) else {
+            return;
+        };
+        let from = self.shown_song(ui, index);
+        self.spotify.browse.frames[index].sorted_from = from;
+        let long = order.by_tempo() || songs > apricot_app::spotify::LONG_LIST;
+        ui.set_status(texts.text("spotify_loading"), long);
+        self.browse_load_sorted(index, order);
+    }
+
+    /// Sorts the open list at once and goes to its first song. `false` when
+    /// rows or tempos are missing.
+    fn browse_reorder(&mut self, ui: &mut dyn ShellUi, order: SongOrder) -> bool {
+        let Some(index) = self.spotify.browse.frames.len().checked_sub(1) else {
+            return false;
+        };
+        let frame = &mut self.spotify.browse.frames[index];
+        let whole =
+            !frame.items.is_empty() && frame.next_offset.is_none() && frame.loading.is_none();
+        if !whole
+            || !apricot_spotify::sorted_lists::reorder(
+                &mut frame.items,
+                &mut frame.original,
+                frame.order,
+                order,
+            )
+        {
+            return false;
+        }
+        frame.order = order;
+        frame.selected = 0;
+        frame.refresh = None;
+        frame.check = None;
+        let rows = frame.items.iter();
+        let without_tempo = rows
+            .filter(|row| order.by_tempo() && row.bpm.is_none())
+            .count();
+        self.songs_reordered(index);
+        if let Some(context) = self.shown_context(index) {
+            apricot_spotify::sorted_lists::remember_list_order(&context, order);
+        }
+        self.browse_render(ui, false);
+        self.browse_check_sorted(index, order);
+        let text =
+            apricot_app::spotify::sorted_message(&self.catalog(), order, without_tempo, true);
+        ui.set_status(&text, true);
+        true
+    }
+
+    /// "Incorrect tempo": the song gets another tempo and moves to its place
+    /// among the others; the selection goes with it.
+    fn browse_wrong_tempo(&mut self, ui: &mut dyn ShellUi) {
+        let texts = self.catalog();
+        let Some(index) = self.spotify.browse.frames.len().checked_sub(1) else {
+            return;
+        };
+        let frame = &self.spotify.browse.frames[index];
+        let Some(item) = frame.items.get(frame.selected) else {
+            return;
+        };
+        if item.kind != ItemKind::Track || !frame.tempo_can_change() {
+            return;
+        }
+        let Some(service) = self.spotify_service_ref() else {
+            return;
+        };
+        let tempo = match service.correct_tempo(&item.uri, item.bpm.map(f64::from)) {
+            Ok(Some(tempo)) => tempo,
+            Ok(None) => {
+                ui.set_status(texts.text("bpm_not_available"), true);
+                return;
+            }
+            Err(error) => {
+                ui.set_status(&error.to_string(), true);
+                return;
+            }
+        };
+        let frame = &mut self.spotify.browse.frames[index];
+        let count = frame.items.len();
+        frame.selected = apricot_spotify::sorted_lists::change_tempo(
+            &mut frame.items,
+            frame.order,
+            frame.selected,
+            tempo,
+        );
+        let place = frame.selected;
+        self.songs_reordered(index);
+        self.browse_render(ui, false);
+        let text = apricot_app::spotify::tempo_changed_message(&texts, tempo, place, count);
+        ui.set_status(&text, true);
+    }
+
+    /// The list again as Spotify has it.
+    fn browse_sort_original(&mut self, ui: &mut dyn ShellUi) {
+        let Some(top) = self.spotify.browse.frames.len().checked_sub(1) else {
+            return;
+        };
+        if let Some(context) = self.shown_context(top) {
+            apricot_spotify::sorted_lists::remember_list_order(&context, SongOrder::Original);
+        }
+        let frame = &mut self.spotify.browse.frames[top];
+        frame.check = None;
+        frame.sorted_from = None;
+        // A page of the list in its own order may be on its way already.
+        if frame.sorting.take().is_some() || frame.order != SongOrder::Original {
+            frame.loading = None;
+            frame.refresh = None;
+            frame.error = None;
+        }
+        if frame.order != SongOrder::Original {
+            frame.order = SongOrder::Original;
+            if frame.items.is_empty() {
+                frame.loaded = false;
+                if let Some(context) = self.shown_context(top) {
+                    apricot_spotify::catalog::forget_shown_songs(&context);
+                }
+                self.browse_request(0);
+            } else {
+                apricot_spotify::sorted_lists::restore_order(&mut frame.items, &frame.original);
+                frame.selected = 0;
+                self.songs_reordered(top);
+            }
+            self.browse_render(ui, false);
+        }
+        let text =
+            apricot_app::spotify::sorted_message(&self.catalog(), SongOrder::Original, 0, true);
+        ui.set_status(&text, true);
+    }
+
+    /// Lists that lost a song while they were sorted or checked start again.
+    fn browse_sort_again(&mut self) {
+        let frames = self.spotify.browse.frames.iter_mut().enumerate();
+        let again: Vec<_> = frames
+            .filter_map(|(index, frame)| Some((index, frame.sort_again.take()?)))
+            .collect();
+        for (index, order) in again {
+            let frame = &self.spotify.browse.frames[index];
+            if frame.order == order && !frame.items.is_empty() {
+                self.browse_check_sorted(index, order);
+            } else {
+                self.browse_load_sorted(index, order);
+            }
+        }
+    }
+
+    /// The song the user is on in list `index`.
+    fn shown_song(&self, ui: &dyn ShellUi, index: usize) -> Option<Occurrence> {
+        let frame = self.spotify.browse.frames.get(index)?;
+        let is_top = index + 1 == self.spotify.browse.frames.len();
+        let selected = if is_top && self.view == View::SpotifyBrowse {
+            ui.selected_row()?
+        } else {
+            frame.selected
+        };
+        frame.items.get(selected).map(occurrence)
+    }
+
+    /// The list plays in its new order from now on, also when it starts later.
+    fn songs_reordered(&self, index: usize) {
+        if let Some(context) = self.shown_context(index) {
+            apricot_spotify::catalog::remember_shown_songs(
+                &context,
+                &self.spotify.browse.frames[index].items,
+            );
+        }
+        self.more_songs_shown(index);
+    }
+
     /// The answer to a list request (Windows `loaded`).
     #[allow(clippy::too_many_lines)]
     pub(crate) fn spotify_browse_loaded(
@@ -734,6 +1076,10 @@ impl Shell {
         result: Result<CatalogResult, SpotifyError>,
     ) {
         if !self.spotify.is_current_account(stamp) {
+            return;
+        }
+        if self.spotify.browse.playlists_load == Some(stamp) {
+            self.browse_playlists_loaded(ui, stamp, result);
             return;
         }
         if self
@@ -860,7 +1206,7 @@ impl Shell {
                 self.spotify_service_ref()
                     .unwrap()
                     .load_catalog(next, CatalogRequest::PlaylistProfileState(uri));
-            } else {
+            } else if !self.browse_wait_for_playlists(ui) {
                 self.show_context_menu_for_active_view_ready(ui);
             }
             return;
@@ -898,9 +1244,9 @@ impl Shell {
         );
         if pending_load && let Some((_, pending)) = self.spotify.browse.pending.take() {
             match (pending, result) {
-                (Pending::Selection { save, marks }, Ok(CatalogResult::TrackUris(uris))) => {
+                (Pending::Selection { action, marks }, Ok(CatalogResult::TrackUris(uris))) => {
                     let uris = marks.resolve(uris);
-                    self.browse_bulk_action(ui, uris, save);
+                    self.browse_bulk_action(ui, uris, action);
                 }
                 (Pending::CheckSaved { uris }, Ok(CatalogResult::SavedStates(states))) => {
                     self.browse_save_checked(ui, uris, &states);
@@ -959,6 +1305,14 @@ impl Shell {
             }
             return;
         }
+        let mut frames = self.spotify.browse.frames.iter();
+        let result = match result {
+            Ok(CatalogResult::Sorted(list)) if frames.any(|frame| frame.refresh == Some(stamp)) => {
+                self.browse_checked(ui, stamp, list);
+                return;
+            }
+            other => other,
+        };
         if self.browse_refreshed(ui, stamp, &result) {
             return;
         }
@@ -982,33 +1336,46 @@ impl Shell {
             return;
         };
         let is_top = index + 1 == self.spotify.browse.frames.len();
+        let selected = self.shown_song(ui, index);
         let frame = &mut self.spotify.browse.frames[index];
         frame.loading = None;
+        let sorting = frame.sorting.take();
         let first_page = !frame.loaded;
         frame.loaded = true;
         let focus_results = std::mem::take(&mut frame.focus_results) && first_page;
+        let mut sorted = None;
+        let result = match result {
+            Ok(CatalogResult::Sorted(list)) => {
+                if list.kept {
+                    // What changed since then follows with the same stamp.
+                    frame.refresh = Some(stamp);
+                    frame.check = sorting;
+                }
+                sorted = Some((list.order, list.without_tempo(), list.complete));
+                Ok(CatalogResult::Collection(frame.show_sorted(list)))
+            }
+            other => other,
+        };
         match result {
             Ok(CatalogResult::Page(page)) => {
+                if frame.items.is_empty() {
+                    frame.total = page.total;
+                }
                 frame.items.extend(page.items);
                 frame.next_offset = page.next_offset;
             }
             Ok(CatalogResult::Collection(collection)) => {
-                if first_page && !collection.name.is_empty() {
-                    let kind = match frame.source {
-                        Source::Album(_) => ItemKind::Album,
-                        Source::Playlist(_) => ItemKind::Playlist,
-                        Source::Artist(_) => ItemKind::Artist,
-                        _ => ItemKind::Show,
-                    };
-                    frame.title = [
-                        collection.name.clone(),
-                        kind_word(&texts, kind),
-                        collection.subtitle.clone(),
-                    ]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let kind = match frame.source {
+                    Source::Album(_) => ItemKind::Album,
+                    Source::Playlist(_) => ItemKind::Playlist,
+                    Source::Artist(_) => ItemKind::Artist,
+                    _ => ItemKind::Show,
+                };
+                if first_page
+                    && let Some(title) =
+                        apricot_app::spotify::collection_title(&texts, kind, &collection)
+                {
+                    frame.title = title;
                 }
                 frame.can_edit = collection.can_edit_items;
                 frame.can_rename = collection.can_edit_metadata;
@@ -1089,15 +1456,39 @@ impl Shell {
                 | CatalogResult::SavedStates(_)
                 | CatalogResult::Playlists(_)
                 | CatalogResult::HiddenSongs(_)
-                | CatalogResult::Preview(_),
+                | CatalogResult::Preview(_)
+                | CatalogResult::Sorted(_),
             ) => {}
             Err(error) => {
                 let text = apricot_app::spotify::error_text(&texts, &error);
+                if first_page && is_top && frame.order != SongOrder::Original {
+                    // The list still opens in its own order.
+                    frame.order = SongOrder::Original;
+                    frame.loaded = false;
+                    ui.set_status(&text, true);
+                    self.browse_request(0);
+                    return;
+                }
                 if first_page {
                     frame.error = Some(text.clone());
                 }
                 ui.set_status(&text, true);
             }
+        }
+        if sorted.is_some() {
+            // The user starts at the first song, or stays on the one they
+            // went to while the list was being sorted.
+            let frame = &mut self.spotify.browse.frames[index];
+            let from = frame.sorted_from.take();
+            let stayed = from.is_some() && from == selected;
+            frame.selected = if stayed {
+                0
+            } else {
+                row_of(&frame.items, selected.as_ref())
+            };
+            self.songs_reordered(index);
+        } else {
+            self.more_songs_shown(index);
         }
         let needs_hidden = self.spotify.browse.frames[index].personalised
             && self.spotify.browse.hidden.is_none()
@@ -1107,8 +1498,20 @@ impl Shell {
             self.spotify.browse.hidden_load = Some(stamp);
             service.load_catalog(stamp, CatalogRequest::HiddenSongs);
         }
-        if is_top && self.view == View::SpotifyBrowse {
+        let shown = is_top && self.view == View::SpotifyBrowse;
+        if shown {
             self.browse_render(ui, focus_results);
+        }
+        let Some((order, without_tempo, complete)) = sorted else {
+            return;
+        };
+        if let Some(context) = self.shown_context(index) {
+            apricot_spotify::sorted_lists::remember_list_order(&context, order);
+        }
+        // A list that opens sorted says so with its name.
+        if shown && (!first_page || without_tempo > 0 || !complete) {
+            let text = apricot_app::spotify::sorted_message(&texts, order, without_tempo, complete);
+            ui.set_status(&text, true);
         }
     }
 
@@ -1172,7 +1575,12 @@ impl Shell {
         )
     }
 
-    fn browse_begin_selection(&mut self, ui: &mut dyn ShellUi, selected: &str, save: Option<bool>) {
+    fn browse_begin_selection(
+        &mut self,
+        ui: &mut dyn ShellUi,
+        selected: &str,
+        action: SongsAction,
+    ) {
         if self.spotify.browse.pending.is_some() {
             ui.set_status(&self.text("spotify_loading"), true);
             return;
@@ -1184,29 +1592,29 @@ impl Shell {
                 ui,
                 CatalogRequest::CollectTracks(Box::new(request)),
                 Pending::Selection {
-                    save,
+                    action,
                     marks: self.spotify.browse.marks.clone(),
                 },
             );
             return;
         }
         let uris = self.browse_songs_to_add(selected);
-        self.browse_bulk_action(ui, uris, save);
+        self.browse_bulk_action(ui, uris, action);
     }
 
-    fn browse_bulk_action(&mut self, ui: &mut dyn ShellUi, uris: Vec<String>, save: Option<bool>) {
+    fn browse_bulk_action(&mut self, ui: &mut dyn ShellUi, uris: Vec<String>, action: SongsAction) {
         if uris.is_empty() {
             ui.set_status(&self.text("no_selection"), true);
             return;
         }
-        match save {
-            None => self.browse_add_to_playlist(ui, uris),
-            Some(true) => self.browse_load_for(
+        match action {
+            SongsAction::AddTo(target) => self.browse_add_to_playlist(ui, uris, target),
+            SongsAction::Save(true) => self.browse_load_for(
                 ui,
                 CatalogRequest::SavedStates(uris.clone()),
                 Pending::CheckSaved { uris },
             ),
-            Some(false) => {
+            SongsAction::Save(false) => {
                 let question = self.text("spotify_unlike") + &format!(" ({})?", uris.len());
                 if ui.ask_yes_no(&question, &self.text("yes"), &self.text("no")) {
                     self.browse_begin_edit(
@@ -1346,7 +1754,7 @@ impl Shell {
                 ok: self.text("ok"),
                 cancel: self.text("cancel"),
             });
-            ui.focus_primary_control();
+            self.browse_restore_focus(ui);
             match chosen {
                 Some(0) if new.is_empty() => {
                     ui.set_status(
@@ -1462,7 +1870,7 @@ impl Shell {
             ]
         };
         let screen = ListScreen {
-            list_name: frame.title.clone(),
+            list_name: apricot_app::spotify::sorted_title(&texts, &frame.title, frame.order),
             rows,
             selected: Some(selected),
             controls,
@@ -1497,6 +1905,7 @@ impl Shell {
         let watching = self.view == View::SpotifyBrowse
             && self.spotify.browse.frames.last().is_some_and(|frame| {
                 matches!(frame.source, Source::Playlist(_))
+                    && frame.order == SongOrder::Original
                     && frame.loaded
                     && frame.loading.is_none()
                     && frame.refresh.is_none()
@@ -1546,6 +1955,7 @@ impl Shell {
         let selected = ui.selected_row();
         let frame = &mut self.spotify.browse.frames[index];
         frame.refresh = None;
+        frame.check = None;
         let Ok(CatalogResult::Collection(collection)) = result else {
             return true;
         };
@@ -1589,10 +1999,55 @@ impl Shell {
             .or(selected)
             .unwrap_or(0);
         frame.selected = position.min(frame.items.len().saturating_sub(1));
+        self.more_songs_shown(index);
         if is_top && self.view == View::SpotifyBrowse {
             self.browse_render(ui, false);
         }
         true
+    }
+
+    /// What a sorted list is now. Only what changed on Spotify since shows,
+    /// and the same song stays selected.
+    fn browse_checked(&mut self, ui: &mut dyn ShellUi, stamp: SpotifyStamp, list: SortedList) {
+        let texts = self.catalog();
+        let mut frames = self.spotify.browse.frames.iter();
+        let Some(index) = frames.position(|frame| frame.refresh == Some(stamp)) else {
+            return;
+        };
+        let shown =
+            index + 1 == self.spotify.browse.frames.len() && self.view == View::SpotifyBrowse;
+        let selected = self.shown_song(ui, index);
+        let frame = &mut self.spotify.browse.frames[index];
+        frame.refresh = None;
+        frame.check = None;
+        if frame.order != list.order {
+            return;
+        }
+        let collection = list.collection;
+        let title = apricot_app::spotify::collection_title(&texts, ItemKind::Playlist, &collection);
+        frame.can_edit = collection.can_edit_items;
+        frame.can_rename = collection.can_edit_metadata;
+        frame.total = collection.page.total;
+        frame.original = list.original;
+        let renamed = title.filter(|title| *title != frame.title);
+        let changed = frame.items != collection.page.items;
+        if !changed && renamed.is_none() {
+            return;
+        }
+        if let Some(title) = renamed {
+            frame.title = title;
+        }
+        if shown {
+            frame.selected = ui.selected_row().unwrap_or(frame.selected);
+        }
+        if changed {
+            frame.items = collection.page.items;
+            frame.selected = row_near(&frame.items, selected.as_ref(), frame.selected);
+            self.songs_reordered(index);
+        }
+        if shown {
+            self.browse_render(ui, false);
+        }
     }
 
     /// The selection moved: it is remembered, and the last row loads the
@@ -1780,6 +2235,27 @@ impl Shell {
         self.browse_open(ui, source, title);
     }
 
+    /// The context whose songs the list of frame `index` shows in its own
+    /// order: Liked Songs or a playlist.
+    fn shown_context(&self, index: usize) -> Option<String> {
+        match &self.spotify.browse.frames.get(index)?.source {
+            Source::LikedSongs => self.spotify_service_ref()?.liked_songs_context(),
+            Source::Playlist(uri) => Some(uri.clone()),
+            _ => None,
+        }
+    }
+
+    /// A list that plays goes on in the order of the rows it shows now.
+    fn more_songs_shown(&self, index: usize) {
+        if let Some(context) = self.shown_context(index)
+            && let Some(playback) = self
+                .spotify_service_ref()
+                .and_then(apricot_spotify::SpotifyService::playback)
+        {
+            playback.more_songs_shown(&context, &self.spotify.browse.frames[index].items);
+        }
+    }
+
     /// Plays `item`: a track or episode in the context of the open list, a
     /// collection as its whole context; `shuffle` starts it shuffled.
     fn browse_play(&mut self, ui: &mut dyn ShellUi, item: &CatalogItem, shuffle: bool) {
@@ -1788,6 +2264,13 @@ impl Shell {
             return;
         }
         if let Some(mut media) = self.browse_media_for(item, shuffle) {
+            if item.kind.is_playable_item()
+                && let Some(top) = self.spotify.browse.frames.len().checked_sub(1)
+                && let Some(context) = self.shown_context(top)
+            {
+                let rows = &self.spotify.browse.frames[top].items;
+                apricot_spotify::catalog::remember_shown_songs(&context, rows);
+            }
             if shuffle {
                 media
                     .metadata
@@ -1938,12 +2421,25 @@ impl Shell {
     }
 
     /// The context menu of the selected row (Windows `row_menu`).
+    #[allow(clippy::too_many_lines)] // One row and everything it offers.
     pub(crate) fn spotify_browse_context_entries(
         &self,
         ui: &dyn ShellUi,
         context: &apricot_app::context_menu::ContextMenuContext<'_>,
     ) -> Option<Vec<ContextMenuEntry>> {
-        let item = self.browse_context_item(ui)?;
+        let Some(item) = self.browse_context_item(ui) else {
+            return self
+                .browse_top()
+                .filter(|frame| self.view == View::SpotifyBrowse && frame.order_can_change())
+                .map(|frame| {
+                    let menu = apricot_app::context_menu::SpotifyRowMenu {
+                        sort: Some(frame.shown_order()),
+                        sorting: frame.sorting_percent(),
+                        ..Default::default()
+                    };
+                    apricot_app::context_menu::spotify_browse_context_menu(context, &menu)
+                });
+        };
         let collection = matches!(
             item.kind,
             ItemKind::Album
@@ -1963,6 +2459,8 @@ impl Shell {
         let profile_section =
             item.kind == ItemKind::Section && matches!(frame.source, Source::Profile { .. });
         let editable = frame.can_edit && matches!(frame.source, Source::Playlist(_));
+        // The neighbours in a sorted list are not those in the playlist.
+        let movable = editable && frame.order == SongOrder::Original;
         let index = ui.selected_row().unwrap_or(0);
         let has_uid = |at: Option<usize>| {
             at.and_then(|at| frame.items.get(at))
@@ -2011,8 +2509,8 @@ impl Shell {
             owner: item.kind == ItemKind::Playlist && item.artist_uri.starts_with("spotify:user:"),
             preview: item.kind == ItemKind::Episode,
             in_editable_playlist: editable && item.uid.is_some(),
-            move_up: editable && has_uid(index.checked_sub(1)),
-            move_down: editable && has_uid(Some(index + 1)),
+            move_up: movable && has_uid(index.checked_sub(1)),
+            move_down: movable && has_uid(Some(index + 1)),
             rename: item.kind == ItemKind::Playlist && item.editable,
             create_playlist: matches!(frame.source, Source::Library { .. }),
             hide: frame.personalised && item.kind == ItemKind::Track,
@@ -2026,9 +2524,14 @@ impl Shell {
                 item.kind,
                 ItemKind::Track | ItemKind::Artist | ItemKind::Album | ItemKind::Playlist
             ),
+            sort: matches!(frame.source, Source::Playlist(_) | Source::LikedSongs)
+                .then(|| frame.shown_order()),
+            sorting: frame.sorting_percent(),
+            playlists: self.browse_playlist_names(),
+            wrong_tempo: item.kind == ItemKind::Track && frame.tempo_can_change(),
         };
         Some(apricot_app::context_menu::spotify_browse_context_menu(
-            context, menu,
+            context, &menu,
         ))
     }
 
@@ -2051,7 +2554,7 @@ impl Shell {
         let saved = self.spotify.browse.saved_states.get(&item.uri).copied();
         Some(apricot_app::context_menu::spotify_browse_context_menu(
             context,
-            apricot_app::context_menu::SpotifyRowMenu {
+            &apricot_app::context_menu::SpotifyRowMenu {
                 collection: true,
                 collection_plays: item.playable,
                 link: SpotifyRef::parse(&item.uri).is_some(),
@@ -2207,7 +2710,7 @@ impl Shell {
             && !self.spotify.browse.marks.is_empty()
         {
             let save = self.browse_selection_saved() != Some(true);
-            self.browse_begin_selection(ui, &uri, Some(save));
+            self.browse_begin_selection(ui, &uri, SongsAction::Save(save));
         } else {
             self.browse_begin_edit(LibraryEdit::ToggleSaved { uri }, Pending::Saved);
         }
@@ -2251,6 +2754,9 @@ impl Shell {
         let Source::Playlist(playlist) = &frame.source else {
             return;
         };
+        if frame.order != SongOrder::Original {
+            return;
+        }
         let index = ui.selected_row().unwrap_or(0);
         let other = if up {
             index.checked_sub(1)
@@ -2304,13 +2810,22 @@ impl Shell {
         self.browse_create_playlist_then_add(ui, None);
     }
 
+    /// After a dialog of "Add to Spotify playlist": the Spotify list has
+    /// focus again. The player and other screens keep the control the dialog
+    /// was opened from, which the dialog itself focused again.
+    fn browse_restore_focus(&self, ui: &mut dyn ShellUi) {
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            ui.focus_primary_control();
+        }
+    }
+
     fn browse_create_playlist_then_add(
         &mut self,
         ui: &mut dyn ShellUi,
         then_add: Option<Vec<String>>,
     ) {
         let name = self.browse_ask_text(ui, "spotify_create_playlist", "playlist_name", "", false);
-        ui.focus_primary_control();
+        self.browse_restore_focus(ui);
         let Some(name) = name else {
             return;
         };
@@ -2344,9 +2859,86 @@ impl Shell {
         );
     }
 
-    /// "Add to Spotify playlist": the playlists the account may edit, with
-    /// New playlist first, read once per session.
-    fn browse_add_to_playlist(&mut self, ui: &mut dyn ShellUi, uris: Vec<String>) {
+    /// Loads the playlists for "Add to Spotify playlist" of the context menu,
+    /// once per session. The stamp of the answer, unless they are there.
+    fn browse_load_playlists(&mut self) -> Option<SpotifyStamp> {
+        if self.spotify.browse.playlists.is_some() {
+            return None;
+        }
+        if self.spotify.browse.playlists_load.is_none() {
+            let service = self.spotify_service()?;
+            let stamp = self.spotify.epochs.begin();
+            self.spotify.browse.playlists_load = Some(stamp);
+            service.load_catalog(stamp, CatalogRequest::EditablePlaylists);
+        }
+        self.spotify.browse.playlists_load
+    }
+
+    /// Whether the context menu of a song waits for the playlists.
+    fn browse_wait_for_playlists(&mut self, ui: &dyn ShellUi) -> bool {
+        let song = self
+            .spotify_command_item(ui)
+            .is_some_and(|item| item.kind.is_playable_item() && item.playable);
+        let Some(target) = self.spotify_context_identity(ui).filter(|_| song) else {
+            return false;
+        };
+        let Some(stamp) = self.browse_load_playlists() else {
+            return false;
+        };
+        self.spotify.browse.context_playlists = Some((stamp, target));
+        true
+    }
+
+    /// The answer of [`Self::browse_load_playlists`]. Without the playlists,
+    /// the menu has a command that asks for one.
+    fn browse_playlists_loaded(
+        &mut self,
+        ui: &mut dyn ShellUi,
+        stamp: SpotifyStamp,
+        result: Result<CatalogResult, SpotifyError>,
+    ) {
+        self.spotify.browse.playlists_load = None;
+        if let Ok(CatalogResult::Playlists(playlists)) = result {
+            self.spotify.browse.playlists.get_or_insert(playlists);
+        }
+        let waits = &mut self.spotify.browse.context_playlists;
+        if let Some((_, target)) = waits.take_if(|(wanted, _)| *wanted == stamp)
+            && self.spotify_context_identity(ui) == Some(target)
+        {
+            self.show_context_menu_for_active_view_ready(ui);
+        }
+    }
+
+    /// The names for the "Add to Spotify playlist" submenu. While a new
+    /// playlist is on its way, their places are about to change.
+    fn browse_playlist_names(&self) -> Option<Vec<String>> {
+        let browse = &self.spotify.browse;
+        if matches!(browse.pending, Some((_, Pending::Create { .. }))) {
+            return None;
+        }
+        let playlists = browse.playlists.as_ref()?.iter();
+        Some(playlists.map(|playlist| playlist.name.clone()).collect())
+    }
+
+    /// "Add to Spotify playlist". To ask for one, the playlists the account
+    /// may edit are read once per session.
+    fn browse_add_to_playlist(
+        &mut self,
+        ui: &mut dyn ShellUi,
+        uris: Vec<String>,
+        target: PlaylistTarget,
+    ) {
+        match target {
+            PlaylistTarget::Ask => {}
+            PlaylistTarget::New => {
+                self.browse_create_playlist_then_add(ui, Some(uris));
+                return;
+            }
+            PlaylistTarget::Playlist { uri, name } => {
+                self.browse_add_to(ui, uris, uri, name);
+                return;
+            }
+        }
         if self.spotify.browse.playlists.is_some() {
             self.browse_choose_playlist(ui, uris);
             return;
@@ -2354,10 +2946,51 @@ impl Shell {
         let Some(service) = self.spotify_service() else {
             return;
         };
-        ui.set_status(&self.text("spotify_loading"), false);
+        ui.set_status(&self.text("spotify_loading"), true);
         let stamp = self.spotify.epochs.begin();
         self.spotify.browse.pending = Some((stamp, Pending::Playlists { uris }));
         service.load_catalog(stamp, CatalogRequest::EditablePlaylists);
+    }
+
+    /// The song `spotify_add_to_playlist` adds: the selected one of a Spotify
+    /// list (none is needed when songs are marked), a Spotify song selected
+    /// in another list, or the one that plays when the player has focus or
+    /// the screen has no media rows.
+    pub(crate) fn spotify_playlist_target(&self, ui: &dyn ShellUi) -> Option<String> {
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            return self
+                .browse_context_item(ui)
+                .filter(|item| item.kind.is_playable_item() && item.playable)
+                .map(|item| item.uri)
+                .or_else(|| (!self.spotify.browse.marks.is_empty()).then(String::new));
+        }
+        self.active_media_item(ui)
+            .or_else(|| self.application.player_session().current_item().cloned())
+            .as_ref()
+            .and_then(apricot_app::spotify::playing_item)
+            .map(|song| song.uri)
+    }
+
+    pub(crate) fn spotify_add_to_playlist(&mut self, ui: &mut dyn ShellUi) {
+        self.browse_add_songs(ui, PlaylistTarget::Ask);
+    }
+
+    /// Adds the marked songs, the selected or the playing one to `target`.
+    fn browse_add_songs(&mut self, ui: &mut dyn ShellUi, target: PlaylistTarget) {
+        let Some(song) = self.spotify_playlist_target(ui) else {
+            ui.set_status(&self.text("spotify_add_to_playlist_unavailable"), true);
+            return;
+        };
+        // An answer still to come, such as that of a like, is not lost.
+        if self.spotify.browse.pending.is_some() {
+            ui.set_status(&self.text("spotify_loading"), true);
+            return;
+        }
+        if self.view == View::SpotifyBrowse && ui.focused_player_control().is_none() {
+            self.browse_begin_selection(ui, &song, SongsAction::AddTo(target));
+        } else {
+            self.browse_add_to_playlist(ui, vec![song], target);
+        }
     }
 
     fn browse_choose_playlist(&mut self, ui: &mut dyn ShellUi, uris: Vec<String>) {
@@ -2377,32 +3010,40 @@ impl Shell {
         match chosen {
             Some(0) => self.browse_create_playlist_then_add(ui, Some(uris)),
             Some(index) => {
-                ui.focus_primary_control();
+                self.browse_restore_focus(ui);
                 if let Some(playlist) = playlists.get(index - 1) {
-                    // The whole playlist loads first, to find duplicates.
-                    ui.set_status(
-                        &self
-                            .text("spotify_checking_duplicates")
-                            .replace("{name}", &playlist.name),
-                        false,
-                    );
-                    self.browse_load_for(
-                        ui,
-                        CatalogRequest::CollectTracks(Box::new(CatalogRequest::Playlist {
-                            uri: playlist.uri.clone(),
-                            offset: 0,
-                        })),
-                        Pending::Duplicates {
-                            playlist: playlist.uri.clone(),
-                            name: playlist.name.clone(),
-                            uris,
-                            existing: Vec::new(),
-                        },
-                    );
+                    let CatalogItem { uri, name, .. } = playlist.clone();
+                    self.browse_add_to(ui, uris, uri, name);
                 }
             }
-            None => ui.focus_primary_control(),
+            None => self.browse_restore_focus(ui),
         }
+    }
+
+    /// Adds songs to a playlist; the whole playlist loads first, to find
+    /// duplicates.
+    fn browse_add_to(
+        &mut self,
+        ui: &mut dyn ShellUi,
+        uris: Vec<String>,
+        playlist: String,
+        name: String,
+    ) {
+        let text = self.text("spotify_checking_duplicates");
+        ui.set_status(&text.replace("{name}", &name), false);
+        self.browse_load_for(
+            ui,
+            CatalogRequest::CollectTracks(Box::new(CatalogRequest::Playlist {
+                uri: playlist.clone(),
+                offset: 0,
+            })),
+            Pending::Duplicates {
+                playlist,
+                name,
+                uris,
+                existing: Vec::new(),
+            },
+        );
     }
 
     /// Spotify's answer to a change: one announcement, and the open lists
@@ -2546,6 +3187,9 @@ impl Shell {
                     count: None,
                     editable: true,
                     format: String::new(),
+                    added: None,
+                    bpm: None,
+                    about_bpm: false,
                 };
                 if let Some(playlists) = &mut self.spotify.browse.playlists {
                     playlists.insert(0, created.clone());
@@ -2642,12 +3286,14 @@ impl Shell {
             self.browse_render(ui, false);
         }
         let _ = select;
+        self.browse_sort_again();
         if let Some((edit, pending)) = follow_up {
             self.browse_begin_edit(edit, pending);
         }
     }
 
     /// A context menu command on the selected row (Windows `command`).
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn spotify_browse_command(&mut self, ui: &mut dyn ShellUi, command: ContextCommand) {
         use ContextCommand as C;
         if command == C::SpotifyToggleMenuPin {
@@ -2675,6 +3321,19 @@ impl Shell {
         self.browse_remember_selection(ui);
         if command == C::SpotifyCreatePlaylist {
             self.spotify_create_playlist(ui);
+            return;
+        }
+        if let C::SpotifySort(order) = command {
+            self.browse_sort(ui, order);
+            return;
+        }
+        if command == C::SpotifyWrongTempo {
+            self.browse_wrong_tempo(ui);
+            return;
+        }
+        let playlists = self.spotify.browse.playlists.as_deref();
+        if let Some(target) = PlaylistTarget::of_command(command, playlists.unwrap_or_default()) {
+            self.browse_add_songs(ui, target);
             return;
         }
         let Some(item) = self.spotify_command_item(ui) else {
@@ -2706,13 +3365,6 @@ impl Shell {
                 }
             }
             C::SpotifyToggleSaved => self.spotify_toggle_saved(ui),
-            C::SpotifyAddToPlaylist => {
-                if self.view == View::Player || ui.focused_player_control().is_some() {
-                    self.browse_add_to_playlist(ui, vec![item.uri.clone()]);
-                } else {
-                    self.browse_begin_selection(ui, &item.uri, None);
-                }
-            }
             C::SpotifyRemoveFromPlaylist => self.spotify_browse_remove_selected(ui),
             C::SpotifyMoveUp => self.browse_move_selected(ui, true),
             C::SpotifyMoveDown => self.browse_move_selected(ui, false),
@@ -2960,6 +3612,7 @@ impl Shell {
         self.spotify.browse.context_collection = None;
         self.spotify.browse.context_read = None;
         self.spotify.browse.context_profile = None;
+        self.spotify.browse.context_playlists = None;
         let Some(target) = self.spotify_context_identity(ui) else {
             return false;
         };
@@ -2983,7 +3636,7 @@ impl Shell {
             uris.push(item.uri.clone());
         }
         if uris.is_empty() {
-            return false;
+            return self.browse_wait_for_playlists(ui);
         }
         // Never guess the state after a failed read.
         for uri in &uris {
@@ -3048,9 +3701,17 @@ impl Shell {
                 .hidden
                 .as_ref()
                 .is_some_and(|hidden| hidden.contains(&item.id.0)),
+            playlists: self.browse_playlist_names(),
             ..Default::default()
         };
-        apricot_app::context_menu::player_context_menu_with_spotify(context, item, menu)
+        let mut entries =
+            apricot_app::context_menu::player_context_menu_with_spotify(context, item, menu);
+        entries.extend(
+            self.application.measured_tempo().map(|tempo| {
+                apricot_app::context_menu::measured_tempo_entry(context.catalog, tempo)
+            }),
+        );
+        entries
     }
 
     fn spotify_command_item(&self, ui: &dyn ShellUi) -> Option<CatalogItem> {
@@ -3228,18 +3889,17 @@ impl Shell {
             search_screen: false,
             field_value: None,
             focus_results: false,
+            order: SongOrder::Original,
+            original: Vec::new(),
+            sort_again: None,
+            sorting: None,
+            check: None,
+            sorted_from: None,
         });
         self.view = View::SpotifyBrowse;
         self.browse_render(ui, true);
     }
 
-    pub(crate) fn spotify_browse_test_profile(&mut self, ui: &mut dyn ShellUi) {
-        self.browse_open(
-            ui,
-            Source::MyProfile("spotify:user:me".into()),
-            "My profile".into(),
-        );
-    }
     pub(crate) fn spotify_browse_test_activate(&mut self, ui: &mut dyn ShellUi) {
         self.browse_remember_selection(ui);
         let item = self.browse_selected_item(ui).cloned().unwrap();
@@ -3299,6 +3959,22 @@ impl Shell {
 
     pub(crate) fn spotify_browse_test_next_page(&mut self, offset: u64) {
         self.spotify.browse.frames.last_mut().unwrap().next_offset = Some(offset);
+    }
+
+    /// The list opens with `order` and has no rows yet.
+    pub(crate) fn spotify_browse_test_order(&mut self, order: SongOrder) {
+        let frame = self.spotify.browse.frames.last_mut().unwrap();
+        frame.order = order;
+        frame.loaded = false;
+    }
+
+    /// The open list is being sorted; the answer needs the stamp.
+    pub(crate) fn spotify_browse_test_sorting(&mut self) -> SpotifyStamp {
+        let stamp = self.spotify.epochs.begin();
+        let frame = self.spotify.browse.frames.last_mut().unwrap();
+        frame.loading = Some(stamp);
+        frame.sorting = Some(Sorting::default());
+        stamp
     }
 
     pub(crate) fn spotify_browse_test_personalised(&mut self) {

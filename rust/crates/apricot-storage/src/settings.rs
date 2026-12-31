@@ -108,6 +108,8 @@ pub struct SettingsDocument {
     pub video_playlist_link_choice: String,
     /// 2.1: "full" or "short" announcements.
     pub announcement_verbosity: String,
+    /// 2.3: how long the quick preview plays one row.
+    pub quick_preview_seconds: i64,
     pub volume_step: i64,
     pub default_volume: i64,
     pub volume_boost_by_default: bool,
@@ -249,6 +251,7 @@ impl Default for SettingsDocument {
             ytdlp_update_channel: "stable".to_owned(),
             video_playlist_link_choice: "ask".to_owned(),
             announcement_verbosity: "full".to_owned(),
+            quick_preview_seconds: 15,
             volume_step: 5,
             default_volume: 100,
             volume_boost_by_default: false,
@@ -431,6 +434,7 @@ impl SettingsDocument {
         };
         self.seek_seconds = finite_or(self.seek_seconds, 5.0).clamp(0.1, 600.0);
         self.custom_seek_seconds = self.custom_seek_seconds.clamp(1, 600);
+        self.quick_preview_seconds = self.quick_preview_seconds.clamp(5, 60);
         self.normalize_2_1_choices();
         self.speed_step = finite_or(self.speed_step, 0.01).clamp(0.01, 0.25);
         self.pitch_step = finite_or(self.pitch_step, 0.01).clamp(0.01, 0.25);

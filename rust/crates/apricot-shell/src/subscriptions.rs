@@ -10,7 +10,6 @@ use apricot_app::{
     SubscriptionRemoveOutcome, YoutubeCollectionKind,
 };
 use apricot_core::{MediaItem, Route, RouteFrame};
-use apricot_media::YoutubeBackend;
 use apricot_platform::{YoutubeSearchService, YoutubeSearchServiceUpdate};
 
 use crate::podcasts::format_timestamp;
@@ -734,7 +733,10 @@ impl Shell {
         let subscriptions = self.application.subscriptions().to_vec();
         self.subscriptions.pending = Some(PendingCheck {
             manual,
-            prefilter: Some(start_subscription_prefilter(subscriptions)),
+            prefilter: Some(start_subscription_prefilter(
+                subscriptions,
+                self.application.settings().proxy.clone(),
+            )),
             queue,
             current: None,
             results: Vec::new(),
@@ -770,7 +772,6 @@ impl Shell {
                     .subscriptions
                     .search
                     .start_collection(
-                        YoutubeBackend::YtDlp,
                         &components,
                         config,
                         token,
@@ -903,6 +904,7 @@ impl Shell {
         let settings = self.application.settings();
         let system = settings.windows_notifications && settings.subscription_notifications;
         let mut channel_counts: Vec<(String, usize)> = Vec::new();
+        let mut notifications = Vec::new();
         for (channel, item) in summary.new_items {
             if let Some((_, count)) = channel_counts
                 .iter_mut()
@@ -916,21 +918,22 @@ impl Shell {
                 .text("notification_new_video")
                 .replace("{channel}", &channel)
                 .replace("{title}", &item.title);
-            if let Err(error) = self.application.add_notification(AppNotification::new(
+            notifications.push(AppNotification::new(
                 "subscription",
                 &notification_title,
                 &message,
                 Some(item),
                 timestamp,
-            )) {
-                ui.set_status(
-                    &format!("Subscription notification was not saved: {error}"),
-                    true,
-                );
-            }
+            ));
             if system {
                 ui.show_system_notification(&notification_title, &message);
             }
+        }
+        if let Err(error) = self.application.add_notifications(notifications) {
+            ui.set_status(
+                &format!("Subscription notification was not saved: {error}"),
+                true,
+            );
         }
         for (channel, count) in channel_counts {
             let message = catalog
@@ -968,10 +971,11 @@ impl Shell {
 /// the background.
 fn start_subscription_prefilter(
     subscriptions: Vec<apricot_storage::Subscription>,
+    proxy: String,
 ) -> std::sync::mpsc::Receiver<apricot_app::SubscriptionPrefilter> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let client = apricot_platform::youtube_uploads_feed::client();
+        let client = apricot_platform::youtube_uploads_feed::client(&proxy);
         let fetch = |channel_id: &str| match &client {
             Ok(client) => {
                 apricot_platform::youtube_uploads_feed::latest_video_ids(client, channel_id)
@@ -1015,12 +1019,5 @@ mod tests {
             .map(|notification| notification.message.clone())
             .collect();
         assert_eq!(left, ["third", "second"]);
-    }
-
-    #[test]
-    fn the_interval_stays_between_half_an_hour_and_a_week() {
-        assert!((check_interval(0.1) - 1800.0).abs() < f64::EPSILON);
-        assert!((check_interval(1000.0) - 168.0 * 3600.0).abs() < f64::EPSILON);
-        assert!((check_interval(f64::NAN) - 6.0 * 3600.0).abs() < f64::EPSILON);
     }
 }

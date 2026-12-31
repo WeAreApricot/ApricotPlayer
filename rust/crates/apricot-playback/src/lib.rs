@@ -1,5 +1,4 @@
-//! Playback engine contract. The first implementation controls an isolated mpv
-//! process over bounded JSON IPC.
+//! Playback engine contract and its libmpv implementation.
 
 use apricot_core::MediaItem;
 use thiserror::Error;
@@ -10,8 +9,7 @@ mod crossfade;
 mod equalizer;
 mod headroom_volume;
 mod libmpv;
-mod mpv_ipc;
-mod mpv_process;
+mod options;
 pub mod pcm_source;
 mod render;
 mod runtime;
@@ -27,16 +25,15 @@ pub use equalizer::{
     clipping_headroom_db, equalizer_band_width, equalizer_filter_graph, equalizer_filters,
     protected_volume, tagged_equalizer_filter,
 };
-pub use libmpv::{LibMpvEngine, probe_audio_output_devices};
-pub use mpv_ipc::{MpvIpcClient, make_unique_ipc_path};
-pub use mpv_process::{
-    InitialPlaybackState, MpvCacheConfig, MpvLaunchOptions, MpvProcessEngine, MpvVideoMode,
+pub use libmpv::{LibMpvEngine, probe_audio_output_devices, render_audio_file};
+pub use options::{
+    InitialPlaybackState, MpvCacheConfig, MpvLaunchOptions, MpvVideoMode,
     PlaybackTransitionOptions, RepeatMode,
 };
 pub use render::{GetProcAddress, MpvRenderHost, UpdateCallback};
 pub use runtime::{
-    PlaybackCommandSender, PlaybackPositionReader, PlaybackRuntime, PlaybackRuntimeError,
-    PlaybackUpdate,
+    PlaybackCommandSender, PlaybackHold, PlaybackPositionReader, PlaybackRuntime,
+    PlaybackRuntimeError, PlaybackUpdate,
 };
 
 #[derive(Clone, Debug, PartialEq)]

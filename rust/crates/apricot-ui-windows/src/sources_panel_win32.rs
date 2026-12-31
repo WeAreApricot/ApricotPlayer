@@ -4,7 +4,10 @@
 //! choice in its own message loop, as the separate window did, so the
 //! sources controller keeps one flow for Windows and the Mac.
 
-use apricot_shell::sources::{SourceBrowser, SourceSelection};
+use apricot_shell::{
+    quick_preview::ListPreview,
+    sources::{SourceBrowser, SourceSelection},
+};
 use windows::{
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, POINT, WPARAM},
@@ -17,11 +20,12 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, DestroyMenu, GW_CHILD, GW_HWNDNEXT, GetMessageW,
-                GetWindow, IsChild, IsWindow, IsWindowVisible, LB_ADDSTRING, LB_GETCURSEL,
-                LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK, LBS_NOTIFY, MF_STRING, MSG, MoveWindow,
-                PostQuitMessage, SW_HIDE, SW_SHOW, SendMessageW, ShowWindow, TPM_LEFTALIGN,
-                TPM_RETURNCMD, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP,
-                WM_SETFONT, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
+                GetWindow, IsChild, IsWindow, IsWindowVisible, KillTimer, LB_DELETESTRING,
+                LB_GETCURSEL, LB_INSERTSTRING, LB_RESETCONTENT, LB_SETCURSEL, LBN_DBLCLK,
+                LBS_NOTIFY, MF_CHECKED, MF_POPUP, MF_STRING, MSG, MoveWindow, PostQuitMessage,
+                SW_HIDE, SW_SHOW, SendMessageW, SetTimer, ShowWindow, TPM_LEFTALIGN, TPM_RETURNCMD,
+                TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_KEYDOWN, WM_KEYUP, WM_SETFONT,
+                WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VSCROLL,
             },
         },
     },
@@ -29,6 +33,12 @@ use windows::{
 };
 
 use super::{WindowState, create_control, state, state_mut, wide};
+
+/// Follows the focused row while its quick preview is on.
+pub(super) const PREVIEW_TIMER_ID: usize = 94;
+/// Rewrites rows whose text changes while the list is open.
+pub(super) const REFRESH_TIMER_ID: usize = 95;
+const PREVIEW: &str = "quick_preview";
 
 const PROMPT: usize = 3700;
 const LIST: usize = 3701;
@@ -131,15 +141,7 @@ unsafe fn set_text(control: HWND, text: &str) {
 
 unsafe fn fill(list: HWND, rows: &[String], selected: usize) {
     SendMessageW(list, LB_RESETCONTENT, None, None);
-    for row in rows {
-        let row = wide(row);
-        SendMessageW(
-            list,
-            LB_ADDSTRING,
-            None,
-            Some(LPARAM(row.as_ptr() as isize)),
-        );
-    }
+    crate::list_win32::add_rows(list, rows.iter());
     if !rows.is_empty() {
         SendMessageW(
             list,
@@ -154,6 +156,10 @@ unsafe fn fill(list: HWND, rows: &[String], selected: usize) {
 /// for the next call; `None` (Back or Escape) closes it.
 pub(super) unsafe fn browse(window: HWND, model: &SourceBrowser) -> Option<SourceSelection> {
     let state = state_mut(window)?;
+    // The user left the lists: the ones below close without a word.
+    if state.leave_sources || state.exit_after_sources {
+        return None;
+    }
     if state.sources_panel.is_none() {
         state.sources_panel = Some(SourcesPanel::create(window).ok()?);
     }
@@ -219,7 +225,110 @@ pub(super) unsafe fn browse(window: HWND, model: &SourceBrowser) -> Option<Sourc
         // A new list: the focus moves to it once, so it is read once.
         let _ = SetFocus(Some(list));
     }
-    wait(window)
+    start_preview(window, model);
+    let choice = wait(window);
+    if let Some(preview) = &model.preview {
+        preview.stop();
+    }
+    choice
+}
+
+unsafe fn start_preview(window: HWND, model: &SourceBrowser) {
+    if model.preview.as_ref().is_some_and(ListPreview::is_on) {
+        let _ = SetTimer(Some(window), PREVIEW_TIMER_ID, 80, None);
+    }
+    if model.refresh.is_some() {
+        let _ = SetTimer(Some(window), REFRESH_TIMER_ID, 300, None);
+    }
+}
+
+/// Rewrites the rows whose text changed. The focus and the selection stay;
+/// the selected row is read again only when it changed itself.
+pub(super) unsafe fn refresh_rows(window: HWND) {
+    let Some(panel) = state_mut(window)
+        .and_then(|state| state.sources_panel.as_mut())
+        .filter(|panel| panel.active && panel.waiting > 0)
+    else {
+        let _ = KillTimer(Some(window), REFRESH_TIMER_ID);
+        return;
+    };
+    let list = panel.list;
+    let Some((model, refresh)) = panel
+        .model
+        .as_mut()
+        .and_then(|model| model.refresh.clone().map(|refresh| (model, refresh)))
+    else {
+        let _ = KillTimer(Some(window), REFRESH_TIMER_ID);
+        return;
+    };
+    let changes = refresh.changes(&mut model.rows);
+    if changes.is_empty() {
+        return;
+    }
+    let selected = SendMessageW(list, LB_GETCURSEL, None, None).0;
+    for (index, row) in changes {
+        let row = wide(&row);
+        SendMessageW(list, LB_DELETESTRING, Some(WPARAM(index)), None);
+        SendMessageW(
+            list,
+            LB_INSERTSTRING,
+            Some(WPARAM(index)),
+            Some(LPARAM(row.as_ptr() as isize)),
+        );
+    }
+    if SendMessageW(list, LB_GETCURSEL, None, None).0 != selected
+        && let Ok(selected) = usize::try_from(selected)
+    {
+        SendMessageW(list, LB_SETCURSEL, Some(WPARAM(selected)), None);
+    }
+}
+
+fn shown_preview(state: &WindowState) -> Option<ListPreview> {
+    state
+        .sources_panel
+        .as_ref()
+        .filter(|panel| panel.active && panel.waiting > 0)?
+        .model
+        .as_ref()?
+        .preview
+        .clone()
+}
+
+pub(super) unsafe fn poll_preview(window: HWND) {
+    let Some(state) = state_mut(window) else {
+        return;
+    };
+    let Some(preview) = shown_preview(state).filter(ListPreview::is_on) else {
+        let _ = KillTimer(Some(window), PREVIEW_TIMER_ID);
+        return;
+    };
+    let row = state.sources_panel.as_ref().and_then(|panel| {
+        usize::try_from(SendMessageW(panel.list, LB_GETCURSEL, None, None).0).ok()
+    });
+    preview.follow(&state.application, state.playback.as_ref());
+    if let Some(message) = preview.focus(row) {
+        super::set_status(state, &message, true);
+    }
+}
+
+/// Play or pause while a row's sample holds the music: the sample ends.
+pub(super) fn stop_preview(state: &WindowState) -> bool {
+    shown_preview(state).is_some_and(|preview| preview.stop())
+}
+
+/// Runs a list action. The preview stays in the list; every other action
+/// answers the wait.
+unsafe fn run_action(window: HWND, action: &str) {
+    if action == PREVIEW
+        && let Some(state) = state(window)
+        && let Some(preview) = shown_preview(state)
+    {
+        super::set_status(state, &preview.toggle(), true);
+        let _ = SetTimer(Some(window), PREVIEW_TIMER_ID, 80, None);
+        return;
+    }
+    let choice = selected_choice(window, action);
+    finish(window, choice);
 }
 
 /// Hides the list and gives the focus back to where it was.
@@ -395,7 +504,8 @@ unsafe fn menu(window: HWND) {
         return;
     };
     let row = usize::try_from(SendMessageW(panel.list, LB_GETCURSEL, None, None).0).ok();
-    for (index, action) in model.actions.iter().enumerate() {
+    let mut ids = Vec::new();
+    for action in &model.actions {
         let label = action.label_for(row);
         let label = if action.shortcut.is_empty() {
             label.to_owned()
@@ -403,7 +513,27 @@ unsafe fn menu(window: HWND) {
             format!("{label}\t{}", action.shortcut)
         };
         let label = wide(&label);
-        let _ = AppendMenuW(menu, MF_STRING, index + 1, PCWSTR(label.as_ptr()));
+        if action.choices.is_empty() {
+            ids.push(action.id.to_owned());
+            let _ = AppendMenuW(menu, MF_STRING, ids.len(), PCWSTR(label.as_ptr()));
+            continue;
+        }
+        let Ok(submenu) = CreatePopupMenu() else {
+            continue;
+        };
+        for (index, choice) in action.choices.iter().enumerate() {
+            let choice = wide(choice);
+            let flags = if action.chosen == Some(index) {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            };
+            ids.push(action.choice_id(index));
+            let _ = AppendMenuW(submenu, flags, ids.len(), PCWSTR(choice.as_ptr()));
+        }
+        if AppendMenuW(menu, MF_POPUP, submenu.0 as usize, PCWSTR(label.as_ptr())).is_err() {
+            let _ = DestroyMenu(submenu);
+        }
     }
     let mut point = POINT::default();
     let _ = ClientToScreen(panel.list, &raw mut point);
@@ -418,13 +548,12 @@ unsafe fn menu(window: HWND) {
     )
     .0;
     let _ = DestroyMenu(menu);
-    if let Some(action) = usize::try_from(chosen)
+    if let Some(id) = usize::try_from(chosen)
         .ok()
         .and_then(|chosen| chosen.checked_sub(1))
-        .and_then(|index| model.actions.get(index))
+        .and_then(|index| ids.get(index))
     {
-        let choice = selected_choice(window, action.id);
-        finish(window, choice);
+        run_action(window, id);
     }
 }
 
@@ -477,8 +606,10 @@ unsafe fn key(window: HWND, message: &MSG) -> bool {
             })
             .map(|action| action.id.to_owned())
     {
-        let choice = selected_choice(window, &action);
-        finish(window, choice);
+        // A held F8 turns the preview on or off once (bit 30: was down).
+        if action != PREVIEW || message.lParam.0 & (1 << 30) == 0 {
+            run_action(window, &action);
+        }
         return true;
     }
     if let Some(chord) = crate::shortcut_win32::chord_from_message(message)

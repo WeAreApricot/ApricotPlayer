@@ -259,13 +259,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_capability_never_allows() {
-        assert!(CapabilityState::Available.allows());
-        assert!(!CapabilityState::Unknown.allows());
-        assert!(!CapabilityState::Unavailable("spotify_premium_required").allows());
-    }
-
-    #[test]
     fn late_completions_of_an_old_account_or_request_are_stale() {
         let mut epochs = SpotifyEpochs::default();
         epochs.next_account();

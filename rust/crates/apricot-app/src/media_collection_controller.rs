@@ -137,6 +137,21 @@ impl MediaCollectionController {
         self.position(item).is_some()
     }
 
+    pub(crate) fn set_bpm(
+        &mut self,
+        item: &MediaItem,
+        bpm: f64,
+    ) -> Result<(), MediaCollectionControllerError> {
+        if let Some(i) = self.position(item) {
+            let mut candidate = self.items.clone();
+            candidate[i]
+                .metadata
+                .insert("apricot_bpm".into(), bpm.into());
+            self.commit(candidate)?;
+        }
+        Ok(())
+    }
+
     pub fn position(&self, item: &MediaItem) -> Option<usize> {
         let identity = collection_identity(item)?;
         self.items

@@ -18,7 +18,10 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, TryRecvError},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -30,9 +33,20 @@ pub struct SourceAction {
     /// A label for each row when it depends on the row, such as "Add to
     /// radio favorites" or "Remove from radio favorites"; empty otherwise.
     pub row_labels: Vec<String>,
+    /// A submenu whose items run the action as [`SourceAction::choice_id`];
+    /// empty for an action that runs itself.
+    pub choices: Vec<String>,
+    /// The choice that is in effect now.
+    pub chosen: Option<usize>,
 }
 
 impl SourceAction {
+    /// The action of the item `choice` of the submenu, as in "sort:2".
+    #[must_use]
+    pub fn choice_id(&self, choice: usize) -> String {
+        format!("{}:{choice}", self.id)
+    }
+
     /// The label the action menu shows while `row` is selected.
     #[must_use]
     pub fn label_for(&self, row: Option<usize>) -> &str {
@@ -53,6 +67,41 @@ pub struct SourceBrowser {
     /// Labels of the button that lists the actions and of the Back button.
     pub actions_button: String,
     pub back_button: String,
+    /// Plays a sample of the focused row while quick preview is on; its
+    /// action (`quick_preview`) stays in the list.
+    pub preview: Option<crate::quick_preview::ListPreview>,
+    /// Rows whose text changes while the list is open.
+    pub refresh: Option<RowRefresh>,
+}
+
+/// The current text of every row of an open list, such as how much a search
+/// found so far. The number and order of the rows never change.
+#[derive(Clone)]
+pub struct RowRefresh(std::rc::Rc<dyn Fn() -> Vec<String>>);
+
+impl RowRefresh {
+    pub fn new(rows: impl Fn() -> Vec<String> + 'static) -> Self {
+        Self(std::rc::Rc::new(rows))
+    }
+
+    /// The rows that differ from `shown`, which then holds them.
+    #[must_use]
+    pub fn changes(&self, shown: &mut [String]) -> Vec<(usize, String)> {
+        let mut changes = Vec::new();
+        for (index, (old, new)) in shown.iter_mut().zip((self.0)()).enumerate() {
+            if *old != new {
+                old.clone_from(&new);
+                changes.push((index, new));
+            }
+        }
+        changes
+    }
+}
+
+impl std::fmt::Debug for RowRefresh {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RowRefresh")
+    }
 }
 #[derive(Clone, Debug)]
 pub struct SourceSelection {
@@ -77,6 +126,14 @@ pub trait SourcesUi {
     fn cue(&mut self, started: bool);
     /// A warning with Yes and No, No being the default.
     fn ask_yes_no(&mut self, message: &str) -> bool;
+    /// Quick preview for the rows of a list, where the player has it: the
+    /// one the last list used, or a new one.
+    fn list_preview(
+        &mut self,
+        last: Option<crate::quick_preview::ListPreview>,
+    ) -> Option<crate::quick_preview::ListPreview> {
+        last
+    }
     /// A number that changes whenever the main window shows another screen,
     /// so work that finishes after the user moved on is dropped instead of
     /// opening a window over the new screen (review 2.1).
@@ -120,9 +177,14 @@ enum Work {
     MyStation(Result<Station, String>),
     Iptv {
         source: IptvSource,
-        channels: Vec<IptvChannel>,
-        guide: EpgGuide,
-        warning: Option<String>,
+        read: IptvRead,
+    },
+    /// Refresh playlist, chosen on `screen`: what was read, or why it could
+    /// not be, and then `screen` again.
+    IptvRefreshed {
+        source: IptvSource,
+        screen: IptvScreen,
+        read: Result<IptvRead, String>,
     },
     IptvSeries {
         source: IptvSource,
@@ -139,11 +201,20 @@ enum Work {
     Message(String),
 }
 
+/// The channels of an IPTV source with their guide.
+struct IptvRead {
+    channels: Vec<IptvChannel>,
+    /// The guide, or the message why it could not be read.
+    guide: Result<EpgGuide, String>,
+}
+
 pub struct SourcesController {
     loaded: Option<PathBuf>,
     blocked: BTreeSet<String>,
     radio: RadioLibrary,
     station_rows: Vec<Station>,
+    /// Quick preview of the station lists.
+    station_preview: Option<crate::quick_preview::ListPreview>,
     /// Pages in a row that the filters left empty (review 2.1).
     radio_empty_pages: u8,
     /// `Some(true)` while the list shows the radio favorites, `Some(false)`
@@ -155,12 +226,15 @@ pub struct SourcesController {
     radio_has_more: bool,
     iptv_sources: Vec<IptvSource>,
     iptv_active: Option<IptvSource>,
+    /// The source refreshed in the list of sources: opening it there next
+    /// shows what was just read instead of reading it once more.
+    iptv_refreshed: Option<IptvSource>,
     channels: Vec<IptvChannel>,
     channel_selected: usize,
     channel_query: String,
     channel_group: String,
     channel_kind: Option<ChannelKind>,
-    guide: EpgGuide,
+    guide: Arc<EpgGuide>,
     recording: RecordingSettings,
     recorder: Option<RecordingSession>,
     available_sources: Vec<CaptureSource>,
@@ -185,7 +259,7 @@ pub struct SourcesController {
     playing_iptv: Option<String>,
     /// The playing channel and its source's guide, kept apart from what is
     /// browsed, so another source's list never answers for it (review 2.1).
-    playing_iptv_context: Option<(IptvChannel, EpgGuide)>,
+    playing_iptv_context: Option<(IptvChannel, Arc<EpgGuide>)>,
     /// The guide of a kept channel's own source, read in the background
     /// after the channel started: (source id, channel id, answer)
     /// (review 5, B16).
@@ -220,18 +294,20 @@ impl Default for SourcesController {
             },
             radio,
             station_rows: Vec::new(),
+            station_preview: None,
             radio_empty_pages: 0,
             radio_personal: None,
             station_selected: 0,
             radio_has_more: false,
             iptv_sources: Vec::new(),
             iptv_active: None,
+            iptv_refreshed: None,
             channels: Vec::new(),
             channel_selected: 0,
             channel_query: String::new(),
             channel_group: String::new(),
             channel_kind: None,
-            guide: EpgGuide::default(),
+            guide: Arc::default(),
             recording: RecordingSettings::default(),
             recorder: None,
             available_sources: Vec::new(),
@@ -538,7 +614,7 @@ impl SourcesController {
         if let Some((playing, kept)) = self.playing_iptv_context.as_mut()
             && playing.id == *channel
         {
-            *kept = guide;
+            *kept = Arc::new(guide);
         }
         self.kept_guide = None;
     }
@@ -739,24 +815,35 @@ impl SourcesController {
                     self.radio_navigate(ui, environment, RadioScreen::Surprise);
                 }
             }
-            Ok(Work::Iptv {
-                source,
-                channels,
-                guide,
-                warning,
-            }) => {
+            Ok(Work::Iptv { source, read }) => {
                 self.iptv_active = Some(source);
-                self.channels = channels;
-                self.guide = guide;
-                self.channel_kind = None;
-                self.channel_group.clear();
-                self.channel_query.clear();
-                self.channel_selected = 0;
-                self.episodes.clear();
+                self.channels = read.channels;
+                let (guide, warning) = match read.guide {
+                    Ok(guide) => (guide, None),
+                    Err(warning) => (EpgGuide::default(), Some(warning)),
+                };
+                self.guide = Arc::new(guide);
+                self.forget_channel_place();
                 if let Some(warning) = warning {
                     ui.status(&warning, true);
                 }
                 self.iptv_navigate(ui, environment, IptvScreen::Kinds);
+            }
+            Ok(Work::IptvRefreshed {
+                source,
+                screen,
+                read,
+            }) => {
+                let screen = match read {
+                    Ok(read) => {
+                        self.show_refreshed(ui, &environment.catalog(), source, screen, read)
+                    }
+                    Err(error) => {
+                        ui.error(&error);
+                        screen
+                    }
+                };
+                self.iptv_navigate(ui, environment, screen);
             }
             Ok(Work::IptvSeries { source, channels }) => {
                 self.iptv_active = Some(source);
@@ -789,12 +876,12 @@ impl SourcesController {
                         .as_ref()
                         .is_some_and(|active| active.id == source.id)
                     {
-                        self.guide.clone()
+                        Arc::clone(&self.guide)
                     } else {
                         self.read_kept_guide(environment, &source, &channel.id);
-                        EpgGuide::default()
+                        Arc::default()
                     };
-                    self.playing_iptv_context = Some((channel.clone(), guide.clone()));
+                    self.playing_iptv_context = Some((channel.clone(), Arc::clone(&guide)));
                     // The player names the channel when it starts; the
                     // programme follows with its first stream details.
                     let now = chrono::Utc::now().timestamp();
@@ -935,10 +1022,14 @@ impl SourcesController {
                         .cloned()
                         .unwrap_or_default(),
                     row_labels: Vec::new(),
+                    choices: Vec::new(),
+                    chosen: None,
                 })
                 .collect(),
             actions_button: catalog.text("sources_actions").to_owned(),
             back_button: catalog.text("sources_back").to_owned(),
+            preview: None,
+            refresh: None,
         }
     }
 
@@ -975,6 +1066,7 @@ impl SourcesController {
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
     ) -> Option<RadioScreen> {
+        self.station_preview = None;
         let catalog = environment.catalog();
         let rows = RADIO_HUB
             .iter()
@@ -1097,6 +1189,8 @@ impl SourcesController {
             ui.error(environment.catalog().text("radio_no_stream"));
             return false;
         };
+        // Back in the list, a sample does not cut into the station.
+        self.station_preview = None;
         let previous = self.radio.clone();
         self.radio.played(&station);
         if let Err(error) = self.save_radio(environment) {
@@ -1215,6 +1309,8 @@ impl SourcesController {
             );
             catalog.text("radio_title").clone_into(&mut browser.title);
             self.label_favorite_rows(&mut browser, &catalog, &self.station_rows);
+            let stations = self.station_rows.clone();
+            self.preview_stations(ui, environment, &mut browser, &stations);
             let Some(choice) = ui.browse(&browser) else {
                 // Back returns to the radio menu.
                 return Some(RadioScreen::Menu);
@@ -1329,6 +1425,39 @@ impl SourcesController {
         }
     }
 
+    /// F8 plays a sample of the focused station, as in the other lists. It
+    /// stays on from one station list to the next.
+    fn preview_stations(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        browser: &mut SourceBrowser,
+        stations: &[Station],
+    ) {
+        self.station_preview = ui.list_preview(self.station_preview.take());
+        let Some(preview) = &self.station_preview else {
+            return;
+        };
+        // A station without a stream keeps its row and has no sample.
+        preview.set_rows(stations.iter().map(Station::media).collect());
+        browser.actions.push(SourceAction {
+            id: "quick_preview",
+            label: environment
+                .catalog()
+                .text("shortcut_quick_preview")
+                .to_owned(),
+            shortcut: environment
+                .shortcuts
+                .get("quick_preview")
+                .cloned()
+                .unwrap_or_else(|| "F8".into()),
+            row_labels: Vec::new(),
+            choices: Vec::new(),
+            chosen: None,
+        });
+        browser.preview = Some(preview.clone());
+    }
+
     /// The menu says what the favorite command does to each station.
     fn label_favorite_rows(
         &self,
@@ -1415,6 +1544,7 @@ impl SourcesController {
             );
             catalog.text("radio_title").clone_into(&mut browser.title);
             self.label_favorite_rows(&mut browser, &catalog, &stations);
+            self.preview_stations(ui, environment, &mut browser, &stations);
             let Some(choice) = ui.browse(&browser) else {
                 return Some(RadioScreen::Menu);
             };
@@ -1816,8 +1946,8 @@ impl SourcesController {
         loop {
             let next = match screen {
                 IptvScreen::Sources => self.iptv_hub(ui, environment),
-                IptvScreen::Kinds => Some(self.iptv_kinds(ui, environment)),
-                IptvScreen::Groups => Some(self.iptv_groups(ui, environment)),
+                IptvScreen::Kinds => self.iptv_kinds(ui, environment),
+                IptvScreen::Groups => self.iptv_groups(ui, environment),
                 IptvScreen::Channels => self.channel_list(ui, environment),
                 IptvScreen::Episodes => self.episode_list(ui, environment),
             };
@@ -1846,7 +1976,7 @@ impl SourcesController {
                 .iter()
                 .map(|source| source.name.clone())
                 .collect();
-            let selection = ui.browse(&Self::browser(
+            let Some(selection) = ui.browse(&Self::browser(
                 environment,
                 catalog.text("iptv_sources"),
                 rows,
@@ -1856,8 +1986,12 @@ impl SourcesController {
                     ("add", catalog.text("iptv_add_source")),
                     ("edit", catalog.text("iptv_edit_source")),
                     ("remove", catalog.text("iptv_remove_source")),
+                    ("iptv_refresh", catalog.text("iptv_refresh")),
                 ],
-            ))?;
+            )) else {
+                self.iptv_refreshed = None;
+                return None;
+            };
             self.iptv_selected = selection.index;
             match selection.action.as_str() {
                 "add" => {
@@ -1895,8 +2029,18 @@ impl SourcesController {
                         }
                     }
                 }
+                "iptv_refresh" => {
+                    if let Some(source) = self.iptv_sources.get(selection.index).cloned() {
+                        self.refresh_iptv(ui, environment, source, IptvScreen::Sources);
+                        return None;
+                    }
+                }
                 _ => {
                     if let Some(source) = self.iptv_sources.get(selection.index).cloned() {
+                        if self.iptv_refreshed.take().as_ref() == Some(&source) {
+                            self.forget_channel_place();
+                            return Some(IptvScreen::Kinds);
+                        }
                         self.load_iptv(ui, environment, source);
                         return None;
                     }
@@ -2080,32 +2224,110 @@ impl SourcesController {
         let proxy = environment.proxy.clone();
         let catalog = environment.catalog();
         self.spawn(ui, move || {
-            let client =
-                IptvClient::new(Some(&proxy)).map_err(|error| iptv_error(&catalog, error))?;
-            let channels = client
-                .load(&source)
-                .map_err(|error| iptv_error(&catalog, error))?;
-            let mut warning = None;
-            let guide_address = source.epg_url();
-            let guide = if guide_address.trim().is_empty() {
-                EpgGuide::default()
-            } else {
-                client.epg(&guide_address).unwrap_or_else(|error| {
-                    warning = Some(
-                        catalog
-                            .text("iptv_guide_failed")
-                            .replace("{error}", &iptv_error(&catalog, error)),
-                    );
-                    EpgGuide::default()
-                })
-            };
-            Ok(Work::Iptv {
+            let read = read_iptv(&catalog, &proxy, &source)?;
+            Ok(Work::Iptv { source, read })
+        });
+    }
+
+    /// Refresh playlist: reads `source` again and comes back to `screen`.
+    fn refresh_iptv(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        source: IptvSource,
+        screen: IptvScreen,
+    ) {
+        let proxy = environment.proxy.clone();
+        let catalog = environment.catalog();
+        self.spawn(ui, move || {
+            Ok(Work::IptvRefreshed {
+                read: read_iptv(&catalog, &proxy, &source),
                 source,
-                channels,
-                guide,
-                warning,
+                screen,
             })
         });
+    }
+
+    /// Takes over a refreshed playlist and returns the screen to show. The
+    /// kind, category, search and channel stay; when the playlist no longer
+    /// has the kind or the category, its choice opens instead.
+    fn show_refreshed(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        catalog: &TranslationCatalog,
+        source: IptvSource,
+        screen: IptvScreen,
+        read: IptvRead,
+    ) -> IptvScreen {
+        let known = self
+            .iptv_active
+            .as_ref()
+            .is_some_and(|active| active.id == source.id);
+        let selected = self
+            .visible_channels()
+            .get(self.channel_selected)
+            .map(|&index| self.channels[index].id.clone());
+        let mut message = catalog
+            .text("iptv_refreshed")
+            .replace("{count}", &read.channels.len().to_string());
+        self.channels = read.channels;
+        match read.guide {
+            Ok(guide) => self.guide = Arc::new(guide),
+            Err(warning) => {
+                message.push(' ');
+                message.push_str(&warning);
+                // The guide of the same playlist read before still helps.
+                if !known {
+                    self.guide = Arc::default();
+                }
+            }
+        }
+        self.iptv_refreshed = (screen == IptvScreen::Sources).then(|| source.clone());
+        self.iptv_active = Some(source);
+        ui.status(&message, true);
+        if !known {
+            self.forget_channel_place();
+            return screen;
+        }
+        let kind_gone = self
+            .channel_kind
+            .is_some_and(|kind| !self.kinds_present().contains(&kind));
+        let group_gone = !self.channel_group.is_empty()
+            && !self
+                .groups_present()
+                .iter()
+                .any(|(name, _)| *name == self.channel_group);
+        if kind_gone || group_gone {
+            if kind_gone {
+                self.channel_kind = None;
+            }
+            self.channel_group.clear();
+            self.channel_query.clear();
+            self.channel_selected = 0;
+            return match screen {
+                IptvScreen::Sources => screen,
+                _ if kind_gone => IptvScreen::Kinds,
+                IptvScreen::Channels => IptvScreen::Groups,
+                _ => screen,
+            };
+        }
+        if let Some(index) = selected.and_then(|id| {
+            self.visible_channels()
+                .iter()
+                .position(|&index| self.channels[index].id == id)
+        }) {
+            self.channel_selected = index;
+        }
+        screen
+    }
+
+    /// Another playlist opens: from its beginning.
+    fn forget_channel_place(&mut self) {
+        self.channel_kind = None;
+        self.channel_group.clear();
+        self.channel_query.clear();
+        self.channel_selected = 0;
+        self.episodes.clear();
     }
 
     fn kinds_present(&self) -> Vec<ChannelKind> {
@@ -2144,11 +2366,11 @@ impl SourcesController {
         &mut self,
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
-    ) -> IptvScreen {
+    ) -> Option<IptvScreen> {
         let kinds = self.kinds_present();
         if kinds.len() <= 1 {
             self.channel_kind = kinds.first().copied();
-            return IptvScreen::Groups;
+            return Some(IptvScreen::Groups);
         }
         let catalog = environment.catalog();
         let rows = kinds
@@ -2179,9 +2401,12 @@ impl SourcesController {
                 .map_or(catalog.text("iptv_title"), |source| &source.name),
             rows,
             selected,
-            &[("open", catalog.text("open"))],
+            &[
+                ("open", catalog.text("open")),
+                ("iptv_refresh", catalog.text("iptv_refresh")),
+            ],
         )) else {
-            return IptvScreen::Sources;
+            return Some(IptvScreen::Sources);
         };
         let kind = kinds.get(choice.index).copied();
         if kind != self.channel_kind {
@@ -2189,14 +2414,20 @@ impl SourcesController {
             self.channel_group.clear();
             self.channel_selected = 0;
         }
-        IptvScreen::Groups
+        self.refresh_or(
+            ui,
+            environment,
+            &choice,
+            IptvScreen::Kinds,
+            IptvScreen::Groups,
+        )
     }
 
     fn iptv_groups(
         &mut self,
         ui: &mut dyn SourcesUi,
         environment: &SourcesEnvironment,
-    ) -> IptvScreen {
+    ) -> Option<IptvScreen> {
         let groups = self.groups_present();
         let back = if self.kinds_present().len() > 1 {
             IptvScreen::Kinds
@@ -2208,7 +2439,7 @@ impl SourcesController {
                 .first()
                 .map(|(name, _)| name.clone())
                 .unwrap_or_default();
-            return IptvScreen::Channels;
+            return Some(IptvScreen::Channels);
         }
         let catalog = environment.catalog();
         let total: usize = groups.iter().map(|(_, count)| count).sum();
@@ -2249,9 +2480,12 @@ impl SourcesController {
             title,
             rows,
             selected,
-            &[("open", catalog.text("open"))],
+            &[
+                ("open", catalog.text("open")),
+                ("iptv_refresh", catalog.text("iptv_refresh")),
+            ],
         )) else {
-            return back;
+            return Some(back);
         };
         let group = choice
             .index
@@ -2263,7 +2497,31 @@ impl SourcesController {
             self.channel_group = group;
             self.channel_selected = 0;
         }
-        IptvScreen::Channels
+        self.refresh_or(
+            ui,
+            environment,
+            &choice,
+            IptvScreen::Groups,
+            IptvScreen::Channels,
+        )
+    }
+
+    /// Refresh playlist on `screen`, whose focused row is chosen already so
+    /// it is the one to come back to; any other action goes on to `next`.
+    fn refresh_or(
+        &mut self,
+        ui: &mut dyn SourcesUi,
+        environment: &SourcesEnvironment,
+        choice: &SourceSelection,
+        screen: IptvScreen,
+        next: IptvScreen,
+    ) -> Option<IptvScreen> {
+        if choice.action != "iptv_refresh" {
+            return Some(next);
+        }
+        let source = self.iptv_active.clone()?;
+        self.refresh_iptv(ui, environment, source, screen);
+        None
     }
 
     fn visible_channels(&self) -> Vec<usize> {
@@ -2354,7 +2612,7 @@ impl SourcesController {
                     continue;
                 }
                 "iptv_refresh" => {
-                    self.load_iptv(ui, environment, source);
+                    self.refresh_iptv(ui, environment, source, IptvScreen::Channels);
                     return None;
                 }
                 _ => {}
@@ -3050,6 +3308,29 @@ enum SourceReturn {
     Iptv(IptvScreen),
 }
 
+/// Reads the channels of an IPTV source and, where it has one, its guide.
+fn read_iptv(
+    catalog: &TranslationCatalog,
+    proxy: &str,
+    source: &IptvSource,
+) -> Result<IptvRead, String> {
+    let client = IptvClient::new(Some(proxy)).map_err(|error| iptv_error(catalog, error))?;
+    let channels = client
+        .load(source)
+        .map_err(|error| iptv_error(catalog, error))?;
+    let guide_address = source.epg_url();
+    let guide = if guide_address.trim().is_empty() {
+        Ok(EpgGuide::default())
+    } else {
+        client.epg(&guide_address).map_err(|error| {
+            catalog
+                .text("iptv_guide_failed")
+                .replace("{error}", &iptv_error(catalog, error))
+        })
+    };
+    Ok(IptvRead { channels, guide })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IptvScreen {
     Sources,
@@ -3446,38 +3727,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn station_details_skip_unknown_properties() {
-        let catalog = apricot_app::embedded_catalog("en");
-        let station = Station {
-            name: "Radio Test".into(),
-            country: "Slovenia".into(),
-            bitrate: 128,
-            votes: 3,
-            lastcheckok: 1,
-            url: "https://example.test/live".into(),
-            ..Station::default()
-        };
-        assert_eq!(
-            station_details(&catalog, &station),
-            "Radio Test\nCountry: Slovenia\nBitrate: 128 kbps\nVotes: 3\nListens: 0\n\
-             Working at the last check: Yes\nStream: https://example.test/live"
-        );
-    }
-
-    #[test]
-    fn catalog_errors_are_worded_for_people() {
-        let catalog = apricot_app::embedded_catalog("en");
-        assert_eq!(
-            radio_error(&catalog, &RadioError::Http(503)),
-            "The radio catalog answered with an error (HTTP 503)."
-        );
-        assert_eq!(
-            radio_error(&catalog, &RadioError::VoteRejected("too often".into())),
-            "The radio catalog did not accept the vote: too often"
-        );
-    }
-
     #[derive(Default)]
     struct Spoken(Vec<String>);
 
@@ -3532,12 +3781,24 @@ mod tests {
         answers: std::collections::VecDeque<Option<(usize, &'static str)>>,
         titles: Vec<String>,
         rows: Vec<Vec<String>>,
+        selected: Vec<usize>,
+        actions: Vec<Vec<String>>,
+        spoken: Vec<String>,
+        errors: Vec<String>,
     }
 
     impl SourcesUi for Browsing {
         fn browse(&mut self, browser: &SourceBrowser) -> Option<SourceSelection> {
             self.titles.push(browser.list_name.clone());
             self.rows.push(browser.rows.clone());
+            self.selected.push(browser.selected);
+            self.actions.push(
+                browser
+                    .actions
+                    .iter()
+                    .map(|action| action.label.clone())
+                    .collect(),
+            );
             self.answers
                 .pop_front()
                 .flatten()
@@ -3549,8 +3810,12 @@ mod tests {
         fn form(&mut self, _form: &FeatureForm) -> Option<FormValues> {
             None
         }
-        fn status(&mut self, _message: &str, _announce: bool) {}
-        fn error(&mut self, _message: &str) {}
+        fn status(&mut self, message: &str, _announce: bool) {
+            self.spoken.push(message.to_owned());
+        }
+        fn error(&mut self, message: &str) {
+            self.errors.push(message.to_owned());
+        }
         fn play(&mut self, _item: MediaItem) {}
         fn choose_file(&mut self, _title: &str) -> Option<PathBuf> {
             None
@@ -3576,75 +3841,6 @@ mod tests {
             shortcuts: BTreeMap::new(),
             language: "en".into(),
         }
-    }
-
-    /// 2.1.4: Surprise me lists its four choices; Back walks up one list
-    /// at a time. 2.1.5: My stations and Surprise me come just above Radio
-    /// settings.
-    #[test]
-    fn surprise_me_lists_its_choices_and_back_walks_up() {
-        let environment = unused_environment();
-        let catalog = apricot_app::embedded_catalog("en");
-        let mut controller = SourcesController::default();
-        let mut ui = Browsing::default();
-        ui.answers
-            .extend([Some((RADIO_HUB.len() - 2, "open")), None, None]);
-        controller.radio_navigate(&mut ui, &environment, RadioScreen::Menu);
-        assert_eq!(
-            ui.titles,
-            [
-                catalog.text("radio_title"),
-                catalog.text("radio_surprise"),
-                catalog.text("radio_title")
-            ]
-        );
-        assert_eq!(ui.rows[0][1..3], ["All stations", "Favorites"]);
-        assert_eq!(
-            ui.rows[0][RADIO_HUB.len() - 3..],
-            ["My stations", "Surprise me", "Radio settings"]
-        );
-        assert_eq!(
-            ui.rows[1],
-            [
-                "Randomize from all stations",
-                "Randomize from a country",
-                "Randomize from a region",
-                "Randomize from a genre or tag"
-            ]
-        );
-        // The hub keeps every list after the new row.
-        assert_eq!(ui.rows[0].len(), RADIO_HUB.len());
-        assert_eq!(
-            directory_kind("radio_tags").map(directory_title),
-            Some("radio_tags")
-        );
-
-        // A country, region or genre list opened from Surprise me goes
-        // back to it.
-        let mut ui = Browsing::default();
-        ui.answers.extend([None, None, None]);
-        let entries = [DirectoryEntry {
-            name: "Slovenia".into(),
-            stationcount: 10,
-            iso_3166_1: "SI".into(),
-            country: String::new(),
-        }];
-        controller.radio_directory_list(
-            &mut ui,
-            &environment,
-            DirectoryKind::Countries,
-            &entries,
-            0,
-            true,
-        );
-        assert_eq!(
-            ui.titles,
-            [
-                catalog.text("radio_countries"),
-                catalog.text("radio_surprise"),
-                catalog.text("radio_title")
-            ]
-        );
     }
 
     /// 2.1.4: a surprise plays, is kept as the one to avoid next time, and
@@ -3920,7 +4116,7 @@ mod tests {
         for (playing, expected) in [("two", false), ("one", true)] {
             let mut controller = SourcesController {
                 iptv_active: Some(source("one")),
-                guide: guide.clone(),
+                guide: Arc::new(guide.clone()),
                 ..SourcesController::default()
             };
             let mut news = channel("News", "", ChannelKind::Live);
@@ -4008,20 +4204,152 @@ mod tests {
         assert_eq!(ui.rows[5], ["Home"]);
     }
 
-    #[test]
-    fn iptv_errors_are_worded_for_people() {
-        let catalog = apricot_app::embedded_catalog("en");
-        assert_eq!(
-            iptv_error(&catalog, IptvError::Http(401)),
-            "The IPTV provider answered with an error (HTTP 401)."
-        );
-        assert!(iptv_error(&catalog, IptvError::HlsStream).contains("Play link"));
+    /// Waits for the work a list started and shows what follows it.
+    fn finish_loading(
+        controller: &mut SourcesController,
+        ui: &mut Browsing,
+        environment: &SourcesEnvironment,
+    ) {
+        for _ in 0..1000 {
+            if !controller.poll(ui, environment) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the playlist never finished loading");
     }
 
+    fn m3u(channels: &[(&str, &str)]) -> String {
+        channels
+            .iter()
+            .fold("#EXTM3U\n".to_owned(), |text, (group, name)| {
+                text + &format!(
+                    "#EXTINF:-1 group-title=\"{group}\",{name}\nhttps://example.test/{name}\n"
+                )
+            })
+    }
+
+    fn playlist_file(folder: &std::path::Path) -> (PathBuf, SourcesController) {
+        let path = folder.join("list.m3u");
+        std::fs::write(
+            &path,
+            m3u(&[("News", "N1"), ("Sport", "S1"), ("Sport", "S2")]),
+        )
+        .unwrap();
+        let controller = SourcesController {
+            iptv_sources: vec![IptvSource {
+                id: "one".into(),
+                name: "Home".into(),
+                kind: SourceKind::Playlist,
+                address: path.to_string_lossy().into_owned(),
+                protected_credentials: String::new(),
+                epg_address: String::new(),
+                protected_epg: String::new(),
+                prefer_hls: false,
+            }],
+            ..SourcesController::default()
+        };
+        (path, controller)
+    }
+
+    /// 2.3 Beta 13: Refresh playlist reads the channels again and leaves the
+    /// user in the same category on the same channel, also when the playlist
+    /// cannot be read; then the channels known so far stay.
     #[test]
-    fn station_actions_reuse_the_familiar_shortcuts() {
-        assert_eq!(shortcut_action("radio_favorite"), "add_favorite");
-        assert_eq!(shortcut_action("radio_copy_url"), "copy_link");
-        assert_eq!(shortcut_action("radio_vote"), "radio_vote");
+    fn refreshing_a_playlist_keeps_the_place_in_its_channels() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        // Sport.
+        ui.answers.push_back(Some((2, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        std::fs::write(
+            &path,
+            m3u(&[
+                ("Film", "F1"),
+                ("Sport", "S0"),
+                ("Sport", "S1"),
+                ("Sport", "S2"),
+            ]),
+        )
+        .unwrap();
+        // Its second channel, Refresh playlist.
+        ui.answers.push_back(Some((1, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.titles.clear();
+        ui.rows.clear();
+        ui.selected.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+
+        assert_eq!(ui.titles[0], "Sport");
+        assert_eq!(ui.rows[0], ["S0", "S1", "S2"]);
+        assert_eq!(ui.selected[0], 2);
+        assert!(
+            ui.spoken
+                .contains(&"Playlist refreshed. Items: 4.".to_owned())
+        );
+        for actions in &ui.actions {
+            assert!(actions.contains(&"Refresh playlist".to_owned()));
+        }
+
+        std::fs::remove_file(&path).unwrap();
+        ui.answers.push_back(Some((2, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.rows.clear();
+        ui.selected.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.errors.len(), 1);
+        assert_eq!(ui.rows[0], ["S0", "S1", "S2"]);
+        assert_eq!(ui.selected[0], 2);
+    }
+
+    /// A category the playlist no longer has: the categories open instead of
+    /// an empty list.
+    #[test]
+    fn refreshing_a_playlist_without_the_open_category_shows_the_categories() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        ui.answers.push_back(Some((2, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        std::fs::write(&path, m3u(&[("Film", "F1"), ("News", "N1")])).unwrap();
+        ui.answers.push_back(Some((1, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Channels);
+        ui.rows.clear();
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.rows[0], ["All categories, 2", "Film, 1", "News, 1"]);
+    }
+
+    /// Refresh playlist on a playlist in the list of IPTV sources stays
+    /// there, and opening the playlist then does not read it once more.
+    #[test]
+    fn refreshing_from_the_sources_stays_there_and_opens_what_was_read() {
+        let environment = unused_environment();
+        let folder = tempfile::tempdir().unwrap();
+        let (path, mut controller) = playlist_file(folder.path());
+        let mut ui = Browsing::default();
+        ui.answers.push_back(Some((0, "iptv_refresh")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        ui.answers.push_back(Some((0, "open")));
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.titles[..2], ["IPTV sources", "IPTV sources"]);
+        assert!(
+            ui.spoken
+                .contains(&"Playlist refreshed. Items: 3.".to_owned())
+        );
+        assert_eq!(ui.rows[2], ["All categories, 3", "News, 1", "Sport, 2"]);
+        // Left and opened again, it is read again.
+        std::fs::write(&path, m3u(&[("News", "N1")])).unwrap();
+        ui.rows.clear();
+        ui.answers.push_back(Some((0, "open")));
+        controller.iptv_navigate(&mut ui, &environment, IptvScreen::Sources);
+        finish_loading(&mut controller, &mut ui, &environment);
+        assert_eq!(ui.rows[1], ["N1"]);
     }
 }

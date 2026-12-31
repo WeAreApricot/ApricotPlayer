@@ -32,7 +32,7 @@ use crate::{
     state::{
         context::{ContextType, ResetContext},
         provider::IsProvider,
-        {ConnectConfig, ConnectState},
+        {ConnectConfig, ConnectState, ShownTrack},
     },
 };
 use futures_util::StreamExt;
@@ -101,6 +101,8 @@ struct SpircTask {
     /// A skip at the end waits for the authoritative context resolver.
     pending_next: bool,
     pending_next_at_end: bool,
+    /// ApricotPlayer: this load ends with its last song (`without_autoplay`).
+    without_autoplay: bool,
     /// ApricotPlayer: recommendation pages in a row that brought nothing new.
     empty_autoplay_pages: u8,
 
@@ -213,6 +215,7 @@ mod transport_regressions {
             spirc_id: 0,
             pending_next: false,
             pending_next_at_end: false,
+            without_autoplay: false,
             empty_autoplay_pages: 0,
         }
     }
@@ -723,6 +726,29 @@ mod transport_regressions {
     }
 
     #[tokio::test]
+    async fn a_song_of_another_list_ends_without_recommendations() {
+        let mut task = task(true);
+        let load = |uri: &str| {
+            LoadRequest::from_tracks(
+                vec![uri.to_owned()],
+                LoadRequestOptions {
+                    start_playing: true,
+                    ..LoadRequestOptions::default()
+                },
+            )
+        };
+        task.handle_load(load(FIRST).without_autoplay(), None, None)
+            .await
+            .unwrap();
+        assert!(!task.context_resolver.has_next());
+        task.handle_next(None).unwrap();
+        assert!(!task.pending_next, "the song ends instead of waiting");
+        // The next load goes on with recommendations again.
+        task.handle_load(load(SECOND), None, None).await.unwrap();
+        assert!(task.context_resolver.has_next());
+    }
+
+    #[tokio::test]
     async fn decoder_requests_preserve_the_intent_that_queued_them() {
         let mut task = task(false);
         first_track(&mut task);
@@ -993,6 +1019,11 @@ enum SpircCommand {
         last: bool,
         revision: u64,
     },
+    // ApricotPlayer patch: more of the list is shown now (2.3 beta 6).
+    ShownOrder {
+        context_uri: String,
+        shown: Vec<ShownTrack>,
+    },
     // ApricotPlayer patch: skip to an upcoming recommendation (review 5, B5).
     SkipToUpcoming {
         uid: String,
@@ -1129,6 +1160,7 @@ impl Spirc {
             play_status: SpircPlayStatus::Stopped,
             pending_next: false,
             pending_next_at_end: false,
+            without_autoplay: false,
             empty_autoplay_pages: 0,
 
             connection_id_update,
@@ -1290,6 +1322,18 @@ impl Spirc {
             .send(SpircCommand::SkipToUpcoming { uid, revision })?)
     }
 
+    /// ApricotPlayer: the user sees more of the list `context_uri`, from its
+    /// start; the upcoming songs follow what is shown.
+    pub fn follow_shown_order(
+        &self,
+        context_uri: String,
+        shown: Vec<ShownTrack>,
+    ) -> Result<(), Error> {
+        Ok(self
+            .commands
+            .send(SpircCommand::ShownOrder { context_uri, shown })?)
+    }
+
     /// Loads for a manual intent tag. When the request names its song and
     /// that song cannot load, playback stops on it instead of skipping.
     pub fn load_with_revision(&self, command: LoadRequest, revision: u64) -> Result<(), Error> {
@@ -1389,6 +1433,9 @@ impl Spirc {
     }
 }
 
+/// ApricotPlayer patch: how long a request of a closing device may take.
+const CLOSED_REQUEST_LIMIT: Duration = Duration::from_secs(5);
+
 impl SpircTask {
     async fn run(mut self) {
         // simplify unwrapping of received item or parsed result
@@ -1415,6 +1462,9 @@ impl SpircTask {
             return;
         }
 
+        // ApricotPlayer patch: an idle device notices the end of its
+        // connection at once; upstream only with the next command or event.
+        let session = self.session.clone();
         while !self.session.is_invalid() && !self.shutdown {
             self.begin_publication();
             let commands = self.commands.as_mut();
@@ -1425,6 +1475,7 @@ impl SpircTask {
             let allow_context_resolving = !self.update_state && !self.update_volume;
 
             tokio::select! {
+                _ = session.closed() => {}
                 result = async { self.publication.as_mut().expect("publication guard").await }, if self.publication.is_some() => {
                     self.publication = None;
                     match result {
@@ -1497,8 +1548,16 @@ impl SpircTask {
                     match |session_update| self.handle_session_update(session_update)
                 },
                 cmd = async { commands?.recv().await }, if commands.is_some() && self.connect_established => if let Some(cmd) = cmd {
+                    let load = match &cmd {
+                        SpircCommand::Load(_, revision) => *revision,
+                        _ => None,
+                    };
                     if let Err(e) = self.handle_command(cmd).await {
-                        debug!("could not dispatch command: {e}");
+                        warn!("could not dispatch command: {e}");
+                        // ApricotPlayer patch: the player says so.
+                        if let Some(revision) = load {
+                            self.player.emit_load_request_failed(revision);
+                        }
                     }
                 },
                 event = async { player_events?.recv().await }, if player_events.is_some() => if let Some(event) = event {
@@ -1558,15 +1617,25 @@ impl SpircTask {
 
         if !self.shutdown && self.connect_state.is_active() {
             warn!("unexpected shutdown");
-            if let Err(why) = self.handle_disconnect().await {
-                error!("error during disconnecting: {why}")
+            // Without a network the requests would hold up the next connection.
+            match tokio::time::timeout(CLOSED_REQUEST_LIMIT, self.handle_disconnect()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => error!("error during disconnecting: {why}"),
+                Err(_) => warn!("disconnecting took too long"),
             }
         }
 
         // this should clear the active session id, leaving an empty state
-        if let Err(why) = self.session.spclient().delete_connect_state_request().await {
-            error!("error during connect state deletion: {why}")
-        };
+        match tokio::time::timeout(
+            CLOSED_REQUEST_LIMIT,
+            self.session.spclient().delete_connect_state_request(),
+        )
+        .await
+        {
+            Ok(Ok(_)) => {}
+            Ok(Err(why)) => error!("error during connect state deletion: {why}"),
+            Err(_) => warn!("connect state deletion took too long"),
+        }
 
         self.session.dealer().close().await;
     }
@@ -1744,6 +1813,13 @@ impl SpircTask {
             }
             SpircCommand::PlayContextEdge { last, revision } => {
                 self.handle_context_edge(last, revision).await?;
+            }
+            SpircCommand::ShownOrder { context_uri, shown } => {
+                if self.connect_state.context_uri() != &context_uri
+                    || !self.connect_state.follow_shown_order(shown)?
+                {
+                    return Ok(());
+                }
             }
             SpircCommand::SkipToUpcoming { uid, revision } => {
                 // Only a song that is still upcoming: skipping toward a song
@@ -2065,8 +2141,9 @@ impl SpircTask {
                 && cluster.active_device_id != self.session.device_id();
             if became_inactive {
                 info!("device became inactive");
-                self.handle_disconnect().await?;
+                let told = self.handle_disconnect().await;
                 self.handle_stop();
+                told?;
             } else if self.connect_state.is_active() {
                 // fixme: workaround fix, because of missing information why it behaves like it does
                 //  background: when another device sends a connect-state update, some player's position de-syncs
@@ -2075,6 +2152,10 @@ impl SpircTask {
             }
         } else if self.connect_state.is_active() {
             self.cancel_publication();
+            self.player.emit_session_disconnected_event(
+                self.session.connection_id(),
+                self.session.username(),
+            );
             self.connect_state.became_inactive(&self.session).await?;
         }
 
@@ -2177,6 +2258,8 @@ impl SpircTask {
                             playing_track: play.options.skip_to.and_then(|s| s.try_into().ok()),
                             context_options,
                         },
+                        shown_order: None,
+                        without_autoplay: false,
                     },
                     play.context.pages.pop(),
                     fallback_index,
@@ -2227,6 +2310,7 @@ impl SpircTask {
     fn handle_transfer(&mut self, mut transfer: TransferState) -> Result<(), Error> {
         self.pending_next = false;
         self.pending_next_at_end = false;
+        self.without_autoplay = false;
         let mut ctx_uri = match transfer.current_session.context.uri {
             None => Err(SpircError::NoUri("transfer context"))?,
             // can apparently happen when a state is transferred and was started with "uris" via the api
@@ -2359,12 +2443,14 @@ impl SpircTask {
         // An old active-state request must not reactivate this device after
         // handing playback off or disconnecting.
         self.cancel_publication();
-        self.connect_state.became_inactive(&self.session).await?;
-        self.state_tx
-            .send_replace(self.connect_state.player().clone());
-
+        // ApricotPlayer patch: the device is inactive whether or not the
+        // request below succeeds, so the player hears of it first.
         self.player
             .emit_session_disconnected_event(self.session.connection_id(), self.session.username());
+        let told = self.connect_state.became_inactive(&self.session).await;
+        self.state_tx
+            .send_replace(self.connect_state.player().clone());
+        told?;
 
         Ok(())
     }
@@ -2418,6 +2504,7 @@ impl SpircTask {
     ) -> Result<(), Error> {
         self.pending_next = false;
         self.pending_next_at_end = false;
+        self.without_autoplay = cmd.without_autoplay;
         self.connect_state
             .reset_context(if let PlayContext::Uri(ref uri) = cmd.context {
                 ResetContext::WhenDifferent(uri)
@@ -2443,6 +2530,12 @@ impl SpircTask {
         // for play commands with skip by uid, the context of the command contains
         // tracks with uri and uid, so we merge the new context with the resolved/existing context
         self.connect_state.merge_context(page);
+
+        // ApricotPlayer patch: the list plays in the order it is shown in.
+        if let Some(shown) = cmd.shown_order {
+            self.connect_state.set_shown_order(shown);
+        }
+        self.connect_state.apply_shown_order();
 
         // load here, so that we clear the queue only after we definitely retrieved a new context
         self.connect_state.clear_next_tracks();
@@ -2854,6 +2947,7 @@ impl SpircTask {
             .connect_state
             .has_next_tracks(Some(CONTEXT_FETCH_THRESHOLD))
             && self.session.autoplay()
+            && !self.without_autoplay
             && !self.connect_state.context_uri().is_empty();
 
         if !require_load_new {

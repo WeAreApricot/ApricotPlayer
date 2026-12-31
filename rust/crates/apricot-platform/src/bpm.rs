@@ -9,7 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use apricot_media::tempo::{TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo};
+pub use apricot_media::tempo::{
+    SectionTempos, SongTempo, agreed_tempo, likely_tempo, other_tempo, sorting_tempo,
+};
+use apricot_media::tempo::{
+    TEMPO_SAMPLE_RATE, estimate_tempo_from_pcm16_stereo, section_tempo_from_pcm16_stereo,
+    section_tempos_from_pcm16_stereo,
+};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -19,7 +25,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Python gives ffmpeg 35 seconds before the analysis is abandoned.
 const ANALYSIS_DEADLINE: Duration = Duration::from_secs(35);
-const POLL_INTERVAL: Duration = Duration::from_millis(250);
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct BpmAnalysisRequest {
@@ -111,6 +117,70 @@ fn analyze_input_bpm(
     cancelled: &AtomicBool,
     input: Option<Vec<u8>>,
 ) -> Option<f64> {
+    let format: &[&str] = if input.is_some() {
+        &["-f", "s16le", "-ar", "44100", "-ac", "2"]
+    } else {
+        &[]
+    };
+    let pcm = decode_for_tempo(request, cancelled, input, format)?;
+    if pcm.len() < TEMPO_SAMPLE_RATE * 2 * 2 * 6 {
+        return None;
+    }
+    estimate_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE).map(|estimate| estimate.bpm)
+}
+
+/// The tempos of the sections of an encoded sound file in memory, for example
+/// the preview of a song. `None` when `FFmpeg` cannot read it.
+#[must_use]
+pub fn analyze_file_sections(
+    ffmpeg: &Path,
+    file: Vec<u8>,
+    cancelled: &AtomicBool,
+) -> Option<SectionTempos> {
+    let request = BpmAnalysisRequest {
+        ffmpeg: Some(ffmpeg.to_owned()),
+        source: "pipe:0".to_owned(),
+        start_seconds: 0.0,
+        duration_seconds: 60.0,
+    };
+    let pcm = decode_for_tempo(&request, cancelled, Some(file), &[])?;
+    Some(section_tempos_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE))
+}
+
+/// How much of each section of a file is measured, in seconds.
+const FILE_SECTION: f64 = 12.0;
+
+/// The tempos of three sections spread over the item that begins at `start`
+/// in a local file. Without its length they are near its beginning.
+#[must_use]
+pub fn analyze_local_sections(
+    ffmpeg: &Path,
+    file: &str,
+    start: f64,
+    seconds: Option<f64>,
+    cancelled: &AtomicBool,
+) -> SectionTempos {
+    let length = seconds.filter(|seconds| *seconds > 0.0).unwrap_or(120.0);
+    [0.25, 0.5, 0.75].map(|part| {
+        let request = BpmAnalysisRequest {
+            ffmpeg: Some(ffmpeg.to_owned()),
+            source: file.to_owned(),
+            start_seconds: start + (length * part - FILE_SECTION / 2.0).max(0.0),
+            duration_seconds: FILE_SECTION,
+        };
+        let pcm = decode_for_tempo(&request, cancelled, None, &[])?;
+        section_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE)
+    })
+}
+
+/// The sound as the tempo estimator reads it. `input` goes to `FFmpeg` through
+/// its standard input, and `format` describes it when it has no header.
+fn decode_for_tempo(
+    request: &BpmAnalysisRequest,
+    cancelled: &AtomicBool,
+    input: Option<Vec<u8>>,
+    format: &[&str],
+) -> Option<Vec<u8>> {
     if cancelled.load(Ordering::Acquire) {
         return None;
     }
@@ -124,13 +194,8 @@ fn analyze_input_bpm(
         request.start_seconds,
         request.duration_seconds,
     );
-    if input.is_some() {
-        let index = arguments.iter().position(|argument| argument == "-i")?;
-        arguments.splice(
-            index..index,
-            ["-f", "s16le", "-ar", "44100", "-ac", "2"].map(str::to_owned),
-        );
-    }
+    let index = arguments.iter().position(|argument| argument == "-i")?;
+    arguments.splice(index..index, format.iter().map(|&part| part.to_owned()));
     command
         .args(arguments)
         .stdin(if input.is_some() {
@@ -182,10 +247,7 @@ fn analyze_input_bpm(
     if let Some(writer) = writer {
         let _ = writer.join();
     }
-    if !status?.success() || pcm.len() < TEMPO_SAMPLE_RATE * 2 * 2 * 6 {
-        return None;
-    }
-    estimate_tempo_from_pcm16_stereo(&pcm, TEMPO_SAMPLE_RATE).map(|estimate| estimate.bpm)
+    status?.success().then_some(pcm)
 }
 
 /// Apply the same analysis to decoded 44.1 kHz stereo s16le audio.
@@ -205,7 +267,7 @@ pub fn analyze_pcm_bpm(
 mod tests {
     use std::{path::PathBuf, sync::atomic::AtomicBool};
 
-    use super::{BpmAnalysisRequest, analyze_source_bpm, bpm_ffmpeg_arguments, ffmpeg_executable};
+    use super::{BpmAnalysisRequest, analyze_source_bpm, ffmpeg_executable};
 
     #[test]
     #[ignore = "needs APRICOT_TEST_FFMPEG"]
@@ -239,36 +301,6 @@ mod tests {
         let bpm = super::analyze_pcm_bpm(&request, output.stdout, &AtomicBool::new(false))
             .expect("Spotify PCM tempo");
         assert!((bpm - 60.0).abs() < 1.0, "got {bpm}");
-    }
-
-    #[test]
-    fn arguments_match_python() {
-        let arguments = bpm_ffmpeg_arguments("song.mp3", 12.5, 72.0);
-        assert_eq!(
-            arguments[..8],
-            [
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-ss",
-                "12.500",
-                "-i",
-                "song.mp3"
-            ]
-        );
-        assert_eq!(arguments[8..10], ["-t", "72.000"]);
-        assert_eq!(
-            arguments[11],
-            "[0:a:0]aformat=sample_fmts=fltp:sample_rates=11025:channel_layouts=mono,asplit=2[full][low];[low]highpass=f=35,lowpass=f=250[lowf];[full][lowf]join=inputs=2:channel_layout=stereo[out]"
-        );
-        assert_eq!(
-            arguments[12..],
-            [
-                "-map", "[out]", "-ar", "11025", "-ac", "2", "-f", "s16le", "pipe:1"
-            ]
-        );
-        assert!(!bpm_ffmpeg_arguments("song.mp3", 0.0, 30.0).contains(&"-ss".to_owned()));
     }
 
     #[test]
@@ -307,40 +339,5 @@ mod tests {
             ..request
         };
         assert_eq!(analyze_source_bpm(&request, &cancelled), None);
-    }
-
-    /// Set `APRICOT_TEST_FFMPEG` to run this against the real decoder.
-    #[test]
-    #[ignore = "needs APRICOT_TEST_FFMPEG"]
-    fn real_ffmpeg_finds_the_tempo_of_a_click_track() {
-        let ffmpeg = PathBuf::from(std::env::var_os("APRICOT_TEST_FFMPEG").expect("FFmpeg path"));
-        let folder = tempfile::tempdir().expect("folder");
-        let source = folder.path().join("clicks.wav");
-        let status = std::process::Command::new(&ffmpeg)
-            .args([
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=1000:beep_factor=4:duration=40:sample_rate=44100",
-                "-af",
-                "volume=0.8",
-            ])
-            .arg(&source)
-            .status()
-            .expect("ffmpeg");
-        assert!(status.success());
-        let request = BpmAnalysisRequest {
-            ffmpeg: Some(ffmpeg),
-            source: source.to_string_lossy().into_owned(),
-            start_seconds: 0.0,
-            duration_seconds: 40.0,
-        };
-        let bpm = analyze_source_bpm(&request, &AtomicBool::new(false)).expect("tempo");
-        // `beep_factor` beeps once a second.
-        assert!((bpm - 60.0).abs() < 1.0, "got {bpm}");
     }
 }

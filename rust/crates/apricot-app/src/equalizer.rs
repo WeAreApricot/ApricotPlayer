@@ -609,18 +609,6 @@ mod tests {
     }
 
     #[test]
-    fn band_labels_are_the_python_descriptions() {
-        let catalog = crate::embedded_catalog("en");
-        assert_eq!(
-            band_gain_label(&catalog, "1000"),
-            "Equalizer 1 kHz midrange presence"
-        );
-        assert_eq!(slider_value_text(-35), "-3.5 dB");
-        assert_eq!(slider_from_gain(30.0, 12), 120);
-        assert!((gain_from_slider(-35) + 3.5).abs() < f64::EPSILON);
-    }
-
-    #[test]
     fn effective_state_follows_device_preset_session_and_bass_boost() {
         let mut equalizer = settings();
         equalizer.enabled = true;

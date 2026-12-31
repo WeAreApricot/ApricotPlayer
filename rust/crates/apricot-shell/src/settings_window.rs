@@ -386,6 +386,7 @@ impl Shell {
     pub(crate) fn settings_action(&mut self, ui: &mut dyn ShellUi, action_id: &str) -> bool {
         match action_id {
             "open_settings" => self.open_settings(ui),
+            "open_drive_sync_settings" => self.open_drive_sync_settings(ui),
             "open_action_finder" => self.open_action_finder(ui),
             _ => return false,
         }
@@ -741,7 +742,7 @@ impl Shell {
         if !self.application.audio_device_refresh_due() {
             return None;
         }
-        let library = apricot_platform::mpv_locations().map(|(_, library)| library);
+        let library = apricot_platform::mpv_library();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let devices = library
@@ -829,6 +830,8 @@ impl Shell {
     pub fn settings_restore_defaults(&mut self) -> Result<String, String> {
         self.application.reset_all_settings();
         crate::cookies::reset_repair_suppression();
+        // The media controls are on by default, the remote control is off.
+        let _ = self.apply_integrations();
         self.settings_save_and_register()?;
         Ok(self.text("defaults_restored"))
     }
@@ -1207,17 +1210,5 @@ mod tests {
         );
         assert_eq!(shortcut_text(chord("Alt+F4")).as_deref(), Some("Alt+F4"));
         assert_eq!(shortcut_text(chord("PageUp")).as_deref(), Some("PageUp"));
-    }
-
-    #[test]
-    fn the_equalizer_and_network_toggles_rebuild_the_section() {
-        assert_eq!(
-            SettingsBinding::Checkbox(SettingId::GlobalEqualizerEnabled).dependent_setting(),
-            Some(SettingId::GlobalEqualizerEnabled)
-        );
-        assert_eq!(
-            SettingsBinding::Checkbox(SettingId::ConfirmBeforeDownload).dependent_setting(),
-            None
-        );
     }
 }

@@ -78,14 +78,6 @@ pub(crate) fn bundled_runtime_root(directory: &std::path::Path) -> PathBuf {
     if complete(&internal) {
         return internal;
     }
-    // The YouTube helper runs from the components subfolder.
-    if directory
-        .file_name()
-        .is_some_and(|name| name == "components")
-        && let Some(parent) = directory.parent().filter(|parent| complete(parent))
-    {
-        return parent.to_path_buf();
-    }
     directory.to_path_buf()
 }
 
@@ -113,7 +105,7 @@ mod tests {
     use crate::{ApplicationIdentity, PlatformPaths};
 
     #[test]
-    fn bundled_tools_resolve_for_both_portable_layouts_and_the_helper() {
+    fn bundled_tools_resolve_for_both_portable_layouts() {
         let folder = tempfile::tempdir().expect("folder");
         let root = folder.path();
         assert_eq!(super::bundled_runtime_root(root), root);
@@ -121,14 +113,9 @@ mod tests {
         std::fs::create_dir_all(internal.join("components")).unwrap();
         std::fs::create_dir_all(internal.join("mpv")).unwrap();
         assert_eq!(super::bundled_runtime_root(root), internal);
-        assert_eq!(
-            super::bundled_runtime_root(&internal.join("components")),
-            internal
-        );
         std::fs::create_dir_all(root.join("components")).unwrap();
         std::fs::create_dir_all(root.join("mpv")).unwrap();
         assert_eq!(super::bundled_runtime_root(root), internal);
-        assert_eq!(super::bundled_runtime_root(&root.join("components")), root);
     }
 
     #[test]

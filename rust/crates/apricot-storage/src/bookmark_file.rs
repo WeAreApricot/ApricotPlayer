@@ -119,11 +119,16 @@ impl BookmarkFile {
     ///
     /// Returns an error when the file cannot be read, parsed, or is not an array.
     pub fn load(&self) -> Result<Vec<Bookmark>, BookmarkFileError> {
+        Ok(self
+            .read_values()?
+            .iter()
+            .filter_map(bookmark_from_python_value)
+            .collect())
+    }
+
+    fn read_values(&self) -> Result<Vec<Value>, BookmarkFileError> {
         match read_json::<Value>(&self.path) {
-            Ok(Value::Array(values)) => Ok(values
-                .iter()
-                .filter_map(bookmark_from_python_value)
-                .collect()),
+            Ok(Value::Array(values)) => Ok(values),
             Ok(_) => Err(BookmarkFileError::InvalidRoot),
             Err(JsonFileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
                 Ok(Vec::new())
@@ -141,15 +146,17 @@ impl BookmarkFile {
     ///
     /// As [`Self::load`], or when the cleaned bookmarks cannot be written.
     pub fn load_repairing(&self) -> Result<Vec<Bookmark>, BookmarkFileError> {
-        let bookmarks = self.load()?;
-        let stale = match read_json::<Value>(&self.path) {
-            Ok(Value::Array(values)) => values.iter().any(|value| {
-                bookmark_from_python_value(value).is_some_and(|bookmark| {
-                    is_private(&bookmark.media) && *value != bookmark_to_python_value(&bookmark)
-                })
-            }),
-            _ => false,
-        };
+        let mut stale = false;
+        let bookmarks = self
+            .read_values()?
+            .iter()
+            .filter_map(|value| {
+                let bookmark = bookmark_from_python_value(value)?;
+                stale |=
+                    is_private(&bookmark.media) && *value != bookmark_to_python_value(&bookmark);
+                Some(bookmark)
+            })
+            .collect::<Vec<_>>();
         if stale {
             self.save(&bookmarks)?;
         }

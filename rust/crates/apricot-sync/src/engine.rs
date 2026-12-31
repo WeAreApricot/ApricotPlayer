@@ -80,13 +80,13 @@ fn decode(
     role: &str,
     password: &str,
     recovery: bool,
-    encrypted: bool,
+    expected_encryption: Option<bool>,
 ) -> Result<(Cloud, Option<Vault>), Error> {
     let envelope: Envelope = serde_json::from_slice(bytes)?;
     if envelope.version != 1 {
         return Err(Error::Invalid);
     }
-    if envelope.header.is_some() != encrypted {
+    if expected_encryption.is_some_and(|expected| envelope.header.is_some() != expected) {
         return Err(Error::Locked);
     }
     let data = B64.decode(envelope.data).map_err(|_| Error::Invalid)?;
@@ -170,6 +170,9 @@ pub struct State {
     pub history: Vec<(DateTime<Utc>, String)>,
     pub conflicts: Vec<Conflict>,
     base: Snapshot,
+    /// Settings saved before Listen later could sync take it with Favorites.
+    #[serde(default)]
+    listen_later: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -191,6 +194,7 @@ impl Default for State {
             history: vec![],
             conflicts: vec![],
             base: Snapshot::new(),
+            listen_later: true,
         }
     }
 }
@@ -199,7 +203,16 @@ impl State {
     /// Fails when the local profile, the credential store or Google Drive cannot complete the step.
     pub fn load(root: &Path) -> Result<Self, Error> {
         match fs::read(root.join(STATE)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut state: Self = serde_json::from_slice(&bytes)?;
+                if !state.listen_later {
+                    state.listen_later = true;
+                    if state.prefs.enabled.contains(&Category::Favorites) {
+                        state.prefs.enabled.insert(Category::ListenLater);
+                    }
+                }
+                Ok(state)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(_) => Err(Error::Local),
         }
@@ -312,13 +325,18 @@ impl State {
         {
             return Err(Error::Replaced);
         }
+        // Only the explicit, confirmed "Turn encryption off" command may
+        // accept a peer's change to plaintext on an already linked device.
+        let confirmed_off = self.prefs.encrypt
+            && self.remote_id.is_some()
+            && matches!(job, Job::Rekey { remove: None, new_password } if new_password.is_empty());
         let (mut cloud, mut vault) = if let Some(old) = &revision {
             decode(
                 &old.bytes,
                 SYNC,
                 password,
                 self.recovery,
-                self.prefs.encrypt,
+                (!confirmed_off).then_some(self.prefs.encrypt),
             )?
         } else {
             if self.remote_id.is_some() {
@@ -923,6 +941,50 @@ mod tests {
     }
 
     #[test]
+    fn first_sync_merges_overlapping_histories_and_converges_on_both_devices() {
+        let drive = Fake::default();
+        let connect = |name, newer_parity: i32| {
+            let root = tempfile::tempdir().unwrap();
+            let mut state = device(name);
+            state.prefs.enabled = BTreeSet::from([Category::History]);
+            let rows: Vec<_> = (0..97)
+                .map(|i| {
+                    json!({
+                        "kind":"youtube", "title":format!("track {i}"),
+                        "url":format!("https://www.youtube.com/watch?v={i}"),
+                        "timestamp": if i % 2 == newer_parity { 200+i } else { 100+i },
+                        "action":"played"
+                    })
+                })
+                .collect();
+            fs::write(
+                root.path().join("history.json"),
+                serde_json::to_vec(&rows).unwrap(),
+            )
+            .unwrap();
+            let (state, _) = run(state, root.path(), &drive, &Job::Sync);
+            (root, state)
+        };
+        let (windows, a) = connect("Windows", 0);
+        let (mac, b) = connect("Mac", 1);
+        let (a, _) = run(a, windows.path(), &drive, &Job::Approve(b.device.clone()));
+        let (b, _) = run(b, mac.path(), &drive, &Job::Sync);
+        let (a, _) = run(a, windows.path(), &drive, &Job::Sync);
+        assert!(a.conflicts.is_empty() && b.conflicts.is_empty());
+        for root in [mac, windows] {
+            let rows: Vec<serde_json::Value> =
+                serde_json::from_slice(&fs::read(root.path().join("history.json")).unwrap())
+                    .unwrap();
+            assert_eq!(rows.len(), 97);
+            assert!(
+                rows.iter()
+                    .zip((200..297).rev())
+                    .all(|(row, time)| row["timestamp"] == time)
+            );
+        }
+    }
+
+    #[test]
     fn a_device_on_a_duplicate_state_file_joins_the_oldest_copy() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
@@ -1090,6 +1152,82 @@ mod tests {
         let here = read_json(a_root, "favorites.json");
         assert_eq!(here[0]["local_path"], path);
         assert_eq!(here[0]["title"], "My song");
+    }
+
+    #[test]
+    fn listen_later_follows_the_user_from_one_device_to_the_other() {
+        let (a_root, b_root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (a_root, b_root) = (a_root.path(), b_root.path());
+        let link = |id: &str, title: &str| {
+            // Saved in the order of the ids.
+            json!({"kind": "youtube", "title": title, "apricot_saved_ms": id.as_bytes()[0],
+                   "url": format!("https://www.youtube.com/watch?v={id}")})
+        };
+        let name = "listen-later.json";
+        let titles = |root: &Path| -> Vec<String> {
+            let rows = read_json(root, name);
+            let titles = rows.as_array().unwrap().iter();
+            titles
+                .map(|row| row["title"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let cue = json!({"kind": "local_file", "title": "Track 2", "local_path": "C:/a.flac",
+                         "apricot_segment_start": 60.0, "apricot_saved_ms": 98});
+        let later = ["d", "e", "f"].map(|id| link(id, id));
+        write_json(
+            a_root,
+            name,
+            &json!([link("a", "First"), cue, later[0], later[1], later[2]]),
+        );
+        write_json(b_root, name, &json!([link("c", "Mine")]));
+        let drive = Fake::default();
+        let (a, b) = pair(a_root, b_root, &drive, |state| {
+            state.prefs.enabled = BTreeSet::from([Category::ListenLater]);
+        });
+        assert_eq!(titles(a_root), ["First", "Track 2", "Mine", "d", "e", "f"]);
+        assert_eq!(titles(b_root), ["First", "Mine", "d", "e", "f"]);
+        // Both devices looked up the name of the same link: no question.
+        write_json(
+            a_root,
+            name,
+            &json!([link("a", "Name"), cue, link("c", "Mine")]),
+        );
+        write_json(
+            b_root,
+            name,
+            &json!([link("c", "Mine"), link("a", "The name")]),
+        );
+        let (a, _) = run(a, a_root, &drive, &Job::Sync);
+        let (b, _) = run(b, b_root, &drive, &Job::Sync);
+        assert!(b.conflicts.is_empty());
+        // Finished here, gone there too.
+        write_json(b_root, name, &json!([link("c", "Mine")]));
+        let (_, message) = run(b, b_root, &drive, &Job::Sync);
+        assert_eq!(message, "drive_done");
+        let _ = run(a, a_root, &drive, &Job::Sync);
+        assert_eq!(titles(a_root), ["Track 2", "Mine"]);
+    }
+
+    #[test]
+    fn earlier_settings_sync_listen_later_with_favorites() {
+        let root = tempfile::tempdir().unwrap();
+        for (favorites, later) in [(true, true), (false, false)] {
+            let mut state = State::default();
+            state.prefs.enabled.remove(&Category::ListenLater);
+            if !favorites {
+                state.prefs.enabled.remove(&Category::Favorites);
+            }
+            let mut saved = serde_json::to_value(&state).unwrap();
+            saved.as_object_mut().unwrap().remove("listen_later");
+            write_json(root.path(), STATE, &saved);
+            let mut state = State::load(root.path()).unwrap();
+            assert_eq!(state.prefs.enabled.contains(&Category::ListenLater), later);
+            // Turned off by the user, it stays off.
+            state.prefs.enabled.remove(&Category::ListenLater);
+            state.save(root.path()).unwrap();
+            let state = State::load(root.path()).unwrap();
+            assert!(!state.prefs.enabled.contains(&Category::ListenLater));
+        }
     }
 
     #[test]
@@ -1272,7 +1410,7 @@ mod tests {
         let backup = a.backups.iter().find(|b| b.manual).unwrap().id.clone();
         let b = go(encrypted("Mac"), b_root, &Job::Sync, one);
         let a = go(a, a_root, &Job::Approve(b.device.clone()), one);
-        let _ = go(b, b_root, &Job::Sync, one);
+        let b = go(b, b_root, &Job::Sync, one);
 
         // The new password reaches Drive with B's favorite to write here;
         // a file written meanwhile stops the write but not the password.
@@ -1316,6 +1454,18 @@ mod tests {
             new_password: Zeroizing::new(String::new()),
         };
         let a = go(a, a_root, &off, two);
+        // B still requires encryption. An ordinary sync or a password
+        // change must not consent to A's switch to plaintext.
+        for job in [&Job::Sync, &rekey] {
+            assert!(matches!(
+                b.clone().execute(b_root, &drive, job, one),
+                Err(Error::Locked)
+            ));
+        }
+        let b = go(b, b_root, &off, one);
+        assert!(!b.prefs.encrypt);
+        assert!(b.password.is_empty() && b.code.is_none() && !b.recovery);
+        let _ = go(b, b_root, &Job::Sync, "");
         let a = go(a, a_root, &Job::Backup, "");
         let plain = a
             .backups
@@ -1379,85 +1529,5 @@ mod tests {
             favorites(roots[2].path()),
             BTreeSet::from(["secret".into()])
         );
-    }
-
-    /// Live: `cargo test -p apricot-sync live_google_drive -- --ignored
-    /// --nocapture`, with the developer registration. Signs in in the
-    /// browser, syncs a temporary profile through the real Drive API
-    /// (create, If-Match update, automatic copy, restore) and deletes what
-    /// it wrote. It stops before writing if this account already syncs.
-    #[test]
-    #[ignore = "signs in to Google Drive in the browser"]
-    fn live_google_drive_round_trip_cleans_up() {
-        let login = oauth::Login::start().expect("registration");
-        apricot_platform::shell::open_sign_in(login.url().as_str()).expect("browser");
-        println!(
-            "Sign in to Google in the browser that opened, or open: {}",
-            login.url()
-        );
-        let tokens = login
-            .finish(
-                &std::sync::atomic::AtomicBool::new(false),
-                "ApricotPlayer live check: done, close this tab.",
-            )
-            .expect("sign-in");
-        let drive = crate::drive::Drive::new(tokens.access).unwrap();
-        assert!(
-            drive.read().unwrap().is_none(),
-            "this account already syncs; nothing was written"
-        );
-        let root = tempfile::tempdir().unwrap();
-        let root = root.path();
-        write_favorites(root, &["a", "b"]);
-        let mut state = device("ApricotPlayer live check");
-        state.prefs.encrypt = true;
-        let password = "live check passphrase";
-        let result = (|| {
-            let outcome = state.clone().execute(root, &drive, &Job::Sync, password)?;
-            assert_eq!(outcome.message, "drive_done");
-            let state = outcome.commit(root)?;
-            let older = drive.read()?.expect("the state file");
-            write_favorites(root, &["a", "b", "c"]);
-            let outcome = state.execute(root, &drive, &Job::Sync, password)?;
-            let state = outcome.commit(root)?;
-            // Google Drive refuses a write based on an older version.
-            assert_eq!(
-                drive.publish(Some(&older), older.bytes.clone()).err(),
-                Some(Error::Concurrent),
-                "a stale etag must be refused"
-            );
-            let copy = state
-                .backups
-                .iter()
-                .find(|copy| !copy.manual && copy.device == "ApricotPlayer live check")
-                .expect("automatic copy")
-                .id
-                .clone();
-            let outcome = state.execute(
-                root,
-                &drive,
-                &Job::Restore(
-                    copy,
-                    BTreeSet::from([Category::Favorites]),
-                    BackupKey::Current,
-                ),
-                password,
-            )?;
-            outcome.commit(root)?;
-            Ok::<_, Error>(())
-        })();
-        let stored = drive.read().unwrap().map(|revision| revision.bytes);
-        drive.reset().unwrap();
-        for copy in drive.backups().unwrap() {
-            if copy.name.starts_with("automatic-") && copy.name.contains("ApricotPlayer live check")
-            {
-                drive.trash_copy(&copy.id).unwrap();
-            }
-        }
-        assert!(drive.read().unwrap().is_none());
-        result.unwrap();
-        assert!(!String::from_utf8_lossy(&stored.unwrap()).contains("youtube"));
-        assert_eq!(favorites(root), BTreeSet::from(["a".into(), "b".into()]));
-        println!("Live round trip passed; the test data is deleted.");
     }
 }

@@ -1,3 +1,258 @@
+# v2.3.0 - iPhone remote, Listening, sorting and a notarized Mac app
+
+## Added
+
+### Control from an iPhone
+
+- The ApricotPlayer iPhone app can control ApricotPlayer on your computer over your home network. Open Settings, General, Media controls and turn on Allow control from an iPhone on the same network. Note the code with 12 characters shown there and save. On the iPhone, open Library, Remote control and enter the code once.
+- The phone finds the computer by itself and shows the title, artist and position. You can play, pause, skip, change the item and move the position. The connection is encrypted and goes directly from the phone to the computer, without a server in between.
+- The option is off by default. To get a new code, turn it off and save, then open Media controls again, turn it on and save. If the iPhone does not find the computer, enter the address shown below the code. If Windows asks about the firewall, allow private networks.
+- The iPhone app is still being tested. The remote control needs its build 7 or newer.
+
+### Listening
+
+- Listening (Ctrl+Alt+Shift+5) brings together universal search, unfinished items, Listen later, smart playlists and transcript search.
+- Universal search (Ctrl+Alt+Shift+6) looks through your history, favorites, playlists, podcasts and chosen music folders at once, and adds results from YouTube, SoundCloud, Spotify and Radio.
+- Listen later (Ctrl+Alt+Shift+7) keeps an item for another time. Copy a link in any program and press Win+Ctrl+Alt+I on Windows to save it. On a Mac, choose your own key for this in the global shortcuts.
+- Smart playlists collect music you have not played for a while, your most played items of the month, recent downloads, unplayed episodes, songs by tempo or a random surprise. You can make your own. They include your Spotify Liked Songs and playlists.
+- Search transcripts finds a phrase in your SRT and VTT files and starts playback there. To transcribe recordings on your computer, choose your own copy of whisper.cpp and a model.
+- Quick preview (F8) plays a random part of each item as you move through a list. File preview does this in Play file.
+
+### Sorting and tempo
+
+- Sort the songs inside a Spotify playlist, Liked Songs or a smart playlist by tempo, title, artist, album, date added or length. Open the context menu of a song and choose Sort by. Sorting changes nothing on Spotify.
+- For tempo, ApricotPlayer measures three sections of a song's Spotify preview. In a list sorted by tempo, every song with a known tempo tells it, and "about" means that it was not measured clearly. Incorrect tempo in the context menu corrects it. You can also press B while a song plays and then choose the measured tempo for sorting.
+
+### Google Drive sync and My YouTube
+
+- Sync and backups (Google Drive) keeps favorites, playlists, bookmarks, positions, history, subscriptions, Listen later and settings the same on your devices. You choose what to sync. Your audio and video files stay on your devices. Encryption is on by default, so keep your recovery key in a safe place.
+- You can also back up your data to Google Drive and restore it from a backup. Ctrl+Alt+G opens Sync and backups and Ctrl+Alt+Shift+J syncs now.
+- The My YouTube submenu of a video lets you like it, remove your like or add it to one of your YouTube playlists.
+
+### Playback and lists
+
+- Ctrl+Z in the player returns to where you were before the last jump. Ctrl+Shift+Z opens settings for spoken audio: go back after a longer pause, remove silence, and skip the intro and outro of a podcast.
+- Add to Spotify playlist has a shortcut, Ctrl+Alt+Shift+A, and is a submenu of the context menu.
+- Refresh playlist for IPTV reads the channels and programme guide again and keeps your place.
+
+## Changed
+
+- The Mac app is signed with Developer ID and notarized, so you can open it like any other app.
+- ApricotPlayer opens faster, long lists on Windows appear almost at once, and the first YouTube search on Windows starts about one second sooner. The Windows download is about a quarter smaller than in 2.2.2.
+- YouTube in audio mode plays at about 130 kbps.
+- Playlists and Liked Songs play in the order you see. Previous goes back song by song to the start of the list, also from a Spotify song in Favorites, smart playlists and your own playlists. After three seconds of a Spotify song it first returns to its start.
+- Default speed and Default pitch in Settings move by the steps you have chosen.
+- Remaining time takes the playback speed into account.
+- Questions that you answer with Yes or No are normal dialog boxes of the system.
+
+## Fixed
+
+- When the connection to Spotify is lost, for example after the computer was idle for a while, ApricotPlayer connects again by itself and the player keeps the song, its position and its playlist. A song that was playing goes on once the connection is back, if that takes less than a minute. After a pause, press Play to go on. A song from the Spotify queue goes on without its playlist. Before, the player said "the PCM source is gone" and you had to open the playlist again.
+- Play, Next and Previous also work after a long pause in which Spotify stopped using this computer as its player.
+- On the Mac, commands of the Actions button and the context menu work in the windows of IPTV, Radio, bookmarks, comments and the playback queue.
+- With crossfade on, a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist plays to its end and crossfades into the next one.
+- Some YouTube music videos that did not play in automatic format mode now play.
+- Resume last playback session keeps the part of a very long list around the playing item. Before, it kept only the first 200 items.
+- A speed or pitch step of 0.1 is shown correctly in Settings. Before, Settings showed 0.01 and could save it.
+- Windows uses the yt-dlp update channel you chose in Settings.
+- Checks for new YouTube uploads use the proxy selected in ApricotPlayer from the first request.
+
+## Good to know
+
+- **Mac, once after this update:** because the app has a new signature, macOS may ask once for each saved sign-in whether ApricotPlayer may use it, so the same question can appear several times. Enter your Mac password and choose Always Allow each time. It may also ask again for the microphone, screen recording or control of other apps. Your settings, history and playlists stay in place.
+- If you sync with Google Drive, update every device. Betas before Beta 4 cannot read the current sync data.
+- Google may still limit Google Drive sign-in to approved testers.
+- The first time a list is sorted by tempo, its songs are measured. This takes a few seconds for ordinary playlists and longer for thousands of songs. Smart playlists by tempo measure their songs too. About 0.3 MB is downloaded for each song, once.
+
+# v2.3.0-beta.13 - Refresh IPTV playlists
+
+## Added
+
+- Refresh playlist for IPTV. Open IPTV, press the Applications key or Shift+F10 on a playlist, on the Mac the VoiceOver context menu command, or press the Actions button, and choose Refresh playlist. ApricotPlayer reads the channels and the programme guide again and says how many items the playlist has. The command is also there inside a playlist: in the list of kinds such as Live TV and Movies, in the categories and in the channels.
+
+## Changed
+
+- Refreshing keeps your place. You stay in the same category on the same channel, also when the provider added channels above it. If the category is gone, the list of categories opens. Before, the command in the channel list was called Reload source and took you back to the beginning of the playlist.
+- If you refresh a playlist in the list of IPTV sources and then open it, it opens at once, without loading a second time.
+
+## Fixed
+
+- On the Mac, commands chosen from the Actions button or the context menu did nothing in the windows of IPTV, Radio and other lists that open in their own window. This is why Add source and Remove source seemed dead. macOS silently ignored them. They work now, also in the windows of bookmarks, comments and the playback queue.
+- When a playlist cannot be read again, for example without a connection, the channels loaded before now stay open. When only the programme guide cannot be read, the previous guide stays.
+
+# v2.3.0-beta.12 - Sorted lists open at once
+
+## Added
+
+- Add to Spotify playlist and Sort by are now submenus of the context menu. Press Right Arrow to go through your playlists or the orders and Enter to choose one. New playlist is first among the playlists, and the current order has a check mark. Sort by of a smart playlist works the same way. The shortcut for Add to Spotify playlist opens the list of playlists as before.
+
+## Changed
+
+- Choosing another order takes you to the first song of the list, so you hear the change right away.
+- Every question that you answer with Yes or No is now a normal dialog box of the system, also the question before measuring many songs and the one before removing several marked songs from Liked Songs.
+
+## Fixed
+
+- A sorted playlist or sorted Liked Songs no longer loads all its songs from Spotify again every time you open it. ApricotPlayer keeps the list on your computer and shows it at once. Songs added or removed on Spotify since then follow in the background, without moving you to another song.
+- Changing the order of an open sorted list, for example from slowest first to fastest first, no longer loads the list again. Before, the old order stayed for many seconds and then you remained on the same song, so it seemed that nothing had changed.
+
+# v2.3.0-beta.11 - Better tempo sorting
+
+## Added
+
+- You can use the tempo you measure in the player for sorting. Press B while a song plays, then open the player's context menu and choose Use 90 BPM for sorting, with the measured number. The tempo is remembered like one from Incorrect tempo and counts in every list sorted by tempo and in smart playlists by tempo. Without this command, measuring with B does not change Spotify playlists and Liked Songs.
+
+## Changed
+
+- In lists sorted by tempo, a Spotify song that has no preview or whose measured sections do not agree is no longer at the end when Spotify names a tempo for it. It gets its place by that tempo and says, for example, "about 174 BPM", because Spotify's tempo is sometimes twice or half the real one. Incorrect tempo in its context menu corrects it. Songs for which Spotify names no tempo either are still at the end.
+
+## Fixed
+
+- Many songs were sorted at half their tempo, for example at 45 instead of 90 BPM. ApricotPlayer now compares a slow measurement with the tempo Spotify or the file names and recognizes when it heard only every second or fourth beat. Songs that are already measured are corrected without loading them again. Tempos you corrected yourself stay as they are.
+- Smart playlists by tempo recognize such measurements too, so songs that belong in the range are no longer left out because of them.
+- A tempo measured with B while a song plays faster or slower is now kept at the song's normal speed, so it no longer puts the song in the wrong place in smart playlists.
+
+# v2.3.0-beta.10 - Sorting inside playlists
+
+## Added
+
+- You can sort the songs inside a Spotify playlist, your Liked Songs and a smart playlist. Open the list, press the Applications key or Shift+F10 on any song, on the Mac the VoiceOver context menu command, and choose Sort by.
+- Sort by offers tempo (slowest or fastest first), title (A to Z or Z to A), artist, album, date added (newest or oldest first), length (shortest or longest first) and the original order. Playback follows the order you see.
+- For tempo, ApricotPlayer measures three sections of each song and uses the tempo that at least two of them agree on. If none agree, a section counts when it matches the tempo that Spotify or the file names. Songs without a clear tempo go to the end, and ApricotPlayer says how many there are.
+- In a list sorted by tempo, every song also tells its tempo, for example "174 BPM". Its context menu has one more command, Incorrect tempo. It takes another tempo, first the one that a different section measured, then the one Spotify names, then twice or half the tempo. The song moves to its new place and ApricotPlayer says the new tempo and position. Choose the command again for the next possible tempo.
+- A tempo you choose this way is remembered for the song in every list sorted by tempo and in smart playlists by tempo.
+- Each list remembers its order for the next time you open it. Sorting changes nothing on Spotify.
+
+# v2.3.0-beta.9 - Tempo, crossfade and YouTube sound
+
+## Changed
+
+- Smart playlists by tempo now check the sound of each Spotify song. ApricotPlayer measures three sections of the song's 30-second Spotify preview, and at least two must be in the range you chose. Before, only the tempo from Spotify counted. It is often twice or three times the real one, so waltzes and slow songs got into lists of fast music.
+- Because every song is measured once, such a playlist takes longer to load the first time: one or two minutes for 1,500 songs on a fast connection, with about 0.3 MB of download for each song. Press Enter on it again to hear how far it is. The results are kept, so later it opens fast. Songs without a preview are left out. A tempo you measured yourself still counts.
+- YouTube in audio mode plays at about 130 kbps again instead of about 50 kbps. Seeking in long videos works as before.
+
+## Fixed
+
+- With crossfade on, a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist no longer pauses a few seconds before its end with "Playback finished". It plays to the end.
+- When automatic play of the next item is on, such a song now crossfades into the next song of the same list. Before, there was no crossfade there.
+- Pause, seeking and Previous now also work in the last seconds of such a song.
+- Some YouTube music videos did not play in automatic format mode, because ApricotPlayer chose a protected stream. It now chooses one that plays.
+
+# v2.3.0-beta.8 - Faster and smaller
+
+## Changed
+
+- ApricotPlayer opens faster: about 0.18 instead of 0.26 seconds on our Windows test computer.
+- Long lists appear almost at once on Windows. A list of 5,000 items took about one and a half seconds to fill and now takes less than a tenth of a second.
+- The first YouTube search or playback after opening ApricotPlayer on Windows starts about one second sooner.
+- Podcasts and RSS feeds are checked six at a time, so a check of many feeds ends sooner.
+- Your top songs and artists on Spotify load faster. After Spotify changes its web player, its lists come back sooner.
+- The Windows download and the installed program are about a quarter smaller. The installer is 129 MB instead of 173 MB.
+- If ApricotPlayer has already updated yt-dlp on your Windows computer, the next yt-dlp check downloads it once more in the form that starts faster.
+
+## Fixed
+
+- Windows now uses the yt-dlp update channel you chose in Settings: stable, nightly or master. Before, it always used stable.
+
+# v2.3.0-beta.7 - Liked songs in smart playlists
+
+## Listening
+
+- In smart playlists, a Spotify song now reads as in the Spotify lists: title, artists, length and "liked" when it is in your Liked Songs. A song you like or unlike in ApricotPlayer changes there at once. A change you make in another Spotify app can take up to ten minutes.
+
+## Spotify
+
+- When a Spotify song in a smart playlist, in Favorites or in an ApricotPlayer playlist has played for three seconds or more, Previous (Ctrl+PageUp) returns to its start again. Press it once more to go to the previous song, as in the Spotify apps. In Beta 6 it went to the previous song at once.
+
+# v2.3.0-beta.6 - Spotify in smart playlists
+
+## Listening
+
+- Smart playlists now include your Spotify music: your Liked Songs and the songs of all playlists in your Spotify library. This works for music you have not played for a while, songs by tempo, the random surprise and the smart playlists you make yourself. Most played this month and recent downloads work as before, because they show what you did in ApricotPlayer.
+- Tempo for Spotify songs comes from Spotify, so you do not have to measure it. If you measured the BPM of a song yourself, your value counts.
+- A Spotify song you have never played in ApricotPlayer counts as not played for a while from the day you added it to Spotify.
+- The first time, Spotify music needs a few seconds. The smart playlist then says that it is loading and, when it is ready, how many songs it has. Press Enter again to open it.
+- When you play from the middle of a very long list, Resume last playback session now remembers the part of the list around that item. Before, it kept only the first 200 items.
+
+## Spotify
+
+- Playlists and Liked Songs now play in the order you see. Before, some playlists, such as On Repeat and Your Top Songs, and Liked Songs with whole albums played in a different order, so Previous and Next went to other songs than the ones above and below.
+- In smart playlists, Favorites and your own ApricotPlayer playlists, Previous (Ctrl+PageUp) on a Spotify song now goes to the previous item of that list. Before, it only started the same song again.
+
+# v2.3.0-beta.5 - Finer speed and pitch
+
+## Speed and pitch
+
+- Default speed and Default pitch in Settings, Playback now move by the speed step and pitch step you have chosen. With a step of 0.01 you can choose 1.0, 1.01, 1.02 and so on. When you change a step, the choices change at once.
+- A speed or pitch step of 0.1 is now shown correctly in Settings. Before, Settings showed 0.01 and could save it.
+- Quick preview (F8) and File preview in Play file now use your default speed and pitch.
+
+## Listening
+
+- If you leave out the name of a new smart playlist, or enter a BPM range that does not work, the form comes back with everything you entered and the focus in the field to correct.
+- Listening is now below Resume last playback session in the main menu.
+
+## Spotify
+
+- Add to Spotify playlist now has a shortcut: Ctrl+Alt+Shift+A on Windows, Command+Option+Shift+A on Mac. It adds the selected, marked or playing song. You can change it with the other keyboard shortcuts in Settings.
+- Previous (Ctrl+PageUp) now goes back song by song to the start of a playlist or album. Before, it stopped after ten songs when you started playback in the middle.
+- When you go back and then forward again in a long playlist, no songs are left out.
+
+# v2.3.0-beta.4 - Listening and quick preview
+
+## Listening
+
+- Open Listening from the main menu or with Ctrl+Alt+Shift+5. It brings together universal search, unfinished items, Listen later, smart playlists and transcript search.
+- Universal search (Ctrl+Alt+Shift+6) looks through your history, favorites, playlists, podcasts and chosen music folders at once. Results from YouTube, SoundCloud, Spotify and Radio arrive while you read the others.
+- Listen later (Ctrl+Alt+Shift+7) keeps the selected item for another time. Copy a link in any program and press Win+Ctrl+Alt+I to save it while ApricotPlayer is in the background. In Listening you can choose to remove items when they finish.
+- Smart playlists collect music you have not played for a while, your most played items of the month, recent downloads, unplayed podcast episodes, songs by tempo or a random surprise. You can also make your own.
+- Search transcripts finds a phrase in your SRT and VTT files and starts playback there. To transcribe recordings on your computer, choose your own copy of whisper.cpp and a model.
+
+## Quick preview
+
+- Press F8 in a list to hear a random part of each item as you move through it. Your music pauses and then continues from the same place. The queue, history and saved positions do not change.
+- Set how long each item plays, from 5 to 60 seconds, with Quick preview length in Settings, Playback.
+- When you choose a file with Play file, select File preview to hear each file as you move through the folder. These previews play to the end.
+
+## Playback
+
+- Ctrl+Z in the player returns to where you were before the last jump.
+- Ctrl+Shift+Z in the player opens settings for spoken audio: go back a few seconds after a longer pause, remove silence, and skip the intro and outro of a podcast.
+- Remaining time now takes the playback speed into account.
+
+## Google Drive sync
+
+- Listen later now syncs between your devices. It is on if you already sync Favorites; you can change this in Sync settings. A local file appears as unavailable on a device that does not have it.
+- Update ApricotPlayer on every device that syncs. Earlier 2.3 betas cannot read the updated sync data. They report that the data could not be read and change nothing until you update them.
+
+# v2.3.0-beta.3 - Sync settings and history
+
+## Google Drive sync and backups
+
+- Choose Sync now to start a sync and stay on that row. Open Status to check progress or press Escape to leave the menu.
+- In Settings, choose Sync and backups (Google Drive). Choose Sync settings to edit your preferences directly, or open the full menu for backups, devices and encryption. If you haven't connected yet, either command starts setup.
+- Choose how to unlock your data and confirm. If you choose a recovery key, the next dialog has a single field named Recovery key. Only passwords need to be repeated during setup.
+- With the recommended merge setting, when the same item appears in both histories, ApricotPlayer keeps the more recent event by its playback time. It still asks about conflicting deletions and ambiguous times. Your choice of conflict strategy stays the same.
+
+# v2.3.0-beta.2 - WeAreApricot and beta updates
+
+## Project move
+
+- ApricotPlayer is moving to [WeAreApricot](https://github.com/WeAreApricot/ApricotPlayer). Bookmark the project website at https://weareapricot.github.io/ApricotPlayer/ and privacy policy at https://weareapricot.github.io/ApricotPlayer/privacy.html.
+- Update checks now use the permanent GitHub repository ID. You can install this update through the usual update menu. Your profile, playlists, history and update channel stay in place.
+- ApricotPlayer's own code is available under the GNU GPL version 3 or later. The Windows and Mac packages include the license text.
+
+# v2.3.0-beta.1 - Google Drive sync and My YouTube actions
+
+## Added
+
+- Sync and backups (Google Drive) lets you choose which parts of your ApricotPlayer profile to sync across devices and restore from backups. Encryption is on by default. Media files stay on your devices. Google sign-in may be limited to approved testers during the beta.
+- In the context menu of a YouTube video or the player, open My YouTube to like the video, remove your like or add it to an existing YouTube playlist. Local favorites and playlists stay separate.
+
+## Fixed
+
+- Background checks for new YouTube uploads now use the proxy selected in ApricotPlayer, including the initial check of each channel's feed.
+
 # v2.2.2 - WeAreApricot and update continuity
 
 ## Project move

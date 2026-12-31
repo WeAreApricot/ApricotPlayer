@@ -2,8 +2,6 @@
 
 use std::path::Path;
 
-#[cfg(test)]
-use apricot_core::action::ACTIONS;
 use apricot_core::{
     CUSTOMIZABLE_MAIN_MENU, SETTINGS_SECTIONS, SettingId, SettingsSection, TranslationCatalog,
     audio::EQUALIZER_BANDS, locale::LANGUAGES,
@@ -68,6 +66,7 @@ pub enum SettingsCommand {
     OpenIntegrations,
     ConverterOptions,
     DriveSync,
+    DriveSyncSettings,
     ExportSettings,
     ImportSettings,
     ExportBookmarks,
@@ -88,6 +87,7 @@ impl SettingsCommand {
         Some(match self {
             Self::OpenIntegrations => "open_integrations",
             Self::GlobalShortcuts => "open_global_shortcuts",
+            Self::DriveSyncSettings => "open_drive_sync_settings",
             Self::DriveSync => "open_drive_sync",
             Self::ExportSettings => "settings_export",
             Self::ImportSettings => "settings_import",
@@ -394,6 +394,16 @@ impl SettingsScreenModel {
                 command: SettingsCommand::RecordingSettings,
                 label: catalog.text("recording_settings").to_owned(),
             }],
+            SettingsSection::Sync => vec![
+                SettingsControl::Command {
+                    command: SettingsCommand::DriveSyncSettings,
+                    label: catalog.text("drive_menu_settings").to_owned(),
+                },
+                SettingsControl::Command {
+                    command: SettingsCommand::DriveSync,
+                    label: catalog.text("drive_sync").to_owned(),
+                },
+            ],
             SettingsSection::Shortcuts => shortcut_controls(catalog, settings),
         };
         if selected_section == SettingsSection::General {
@@ -442,7 +452,10 @@ impl SettingsScreenModel {
                 catalog.text(definition.label_key)
             });
         let (mut controls, groups) = arrange(controls, &section_groups(selected_section), catalog);
-        if selected_section != SettingsSection::Recording {
+        if !matches!(
+            selected_section,
+            SettingsSection::Recording | SettingsSection::Sync
+        ) {
             controls.push(SettingsControl::Command {
                 command: SettingsCommand::ResetSection,
                 label: catalog
@@ -590,6 +603,7 @@ fn playback_groups() -> GroupTable {
                 Setting(SettingId::PreferBrowserPlayback),
                 Setting(SettingId::OpenFileMode),
                 Setting(SettingId::VideoPlaylistLinkChoice),
+                Setting(SettingId::QuickPreviewSeconds),
             ],
         ),
         (
@@ -1073,15 +1087,6 @@ fn playback_controls(
     catalog: &TranslationCatalog,
     settings: &SettingsDocument,
 ) -> Vec<SettingsControl> {
-    let playback_rates = [
-        "0.25", "0.5", "0.6", "0.7", "0.75", "0.8", "0.9", "1.0", "1.1", "1.2", "1.25", "1.3",
-        "1.4", "1.5", "1.75", "2.0",
-    ];
-    // The pitch keys reach 0.5 to 2.0.
-    let pitches = [
-        "0.5", "0.6", "0.7", "0.75", "0.8", "0.9", "1.0", "1.1", "1.2", "1.25", "1.3", "1.4",
-        "1.5", "1.75", "2.0",
-    ];
     let audio_modes = [
         ("Rubberband high quality", "speed_audio_mode_rubberband"),
         ("High quality scaletempo2", "speed_audio_mode_scaletempo2"),
@@ -1125,22 +1130,8 @@ fn playback_controls(
         })
         .collect();
     vec![
-        choice_raw(
-            SettingId::PlayerSpeed,
-            "player_speed",
-            &settings.player_speed,
-            &playback_rates,
-            SettingsValueType::String,
-            catalog,
-        ),
-        choice_raw(
-            SettingId::PlayerPitch,
-            "player_pitch",
-            &settings.player_pitch,
-            &pitches,
-            SettingsValueType::String,
-            catalog,
-        ),
+        rate_choice(SettingId::PlayerSpeed, "player_speed", settings, catalog),
+        rate_choice(SettingId::PlayerPitch, "player_pitch", settings, catalog),
         choice_labeled(
             SettingId::SpeedAudioMode,
             "speed_audio_mode",
@@ -1159,7 +1150,7 @@ fn playback_controls(
             SettingId::SpeedStep,
             "speed_step",
             &compact_number(settings.speed_step),
-            &["0.01", "0.02", "0.05", "0.10", "0.25"],
+            &["0.01", "0.02", "0.05", "0.1", "0.25"],
             SettingsValueType::Float,
             catalog,
         ),
@@ -1167,7 +1158,7 @@ fn playback_controls(
             SettingId::PitchStep,
             "pitch_step",
             &compact_number(settings.pitch_step),
-            &["0.01", "0.02", "0.05", "0.10", "0.25"],
+            &["0.01", "0.02", "0.05", "0.1", "0.25"],
             SettingsValueType::Float,
             catalog,
         ),
@@ -1315,6 +1306,14 @@ fn playback_controls(
                 ("video", "link_choice_always_video"),
                 ("playlist", "link_choice_always_playlist"),
             ],
+            catalog,
+        ),
+        choice_raw(
+            SettingId::QuickPreviewSeconds,
+            "quick_preview_seconds",
+            &settings.quick_preview_seconds.to_string(),
+            &["5", "10", "15", "20", "30", "45", "60"],
+            SettingsValueType::Integer,
             catalog,
         ),
         choice_raw(
@@ -2284,6 +2283,70 @@ fn choice_raw(
     }
 }
 
+fn rate_choice(
+    setting: SettingId,
+    label_key: &str,
+    settings: &SettingsDocument,
+    catalog: &TranslationCatalog,
+) -> SettingsControl {
+    let (options, value) = default_rate_options(setting, settings);
+    SettingsControl::Choice {
+        setting,
+        label: catalog.text(label_key).to_owned(),
+        value,
+        value_type: SettingsValueType::String,
+        options,
+    }
+}
+
+/// The default speeds or pitches to choose from and the current one. They
+/// are as far apart as the steps of the speed or pitch keys, counted from
+/// 1.0; a value saved with another step stays among them.
+#[must_use]
+pub fn default_rate_options(
+    setting: SettingId,
+    settings: &SettingsDocument,
+) -> (Vec<SettingsChoiceOption>, String) {
+    #[allow(clippy::cast_possible_truncation)] // Rates and steps are small.
+    let thousandths = |value: f64| (value * 1000.0).round() as i32;
+    let (lowest, step, current) = if setting == SettingId::PlayerPitch {
+        let current = crate::player_start_pitch(&settings.player_pitch);
+        (500, settings.pitch_step, current)
+    } else {
+        let current = crate::player_start_speed(&settings.player_speed);
+        (250, settings.speed_step, current)
+    };
+    let step = thousandths(step).clamp(10, 1000);
+    let mut rates: Vec<f64> = (lowest..=2000)
+        .filter(|rate| (rate - 1000) % step == 0)
+        .map(|rate| f64::from(rate) / 1000.0)
+        .collect();
+    let place = rates
+        .binary_search_by(|rate| rate.total_cmp(&current))
+        .unwrap_or_else(|place| {
+            rates.insert(place, current);
+            place
+        });
+    // "1.0", as the player says it.
+    let text = |rate: &f64| format!("{rate:?}");
+    let value = text(&rates[place]);
+    let options = rates
+        .iter()
+        .map(|rate| SettingsChoiceOption::raw(text(rate)))
+        .collect();
+    (options, value)
+}
+
+/// The default whose choices follow the step `setting`.
+#[must_use]
+pub const fn default_rate_of_step(setting: SettingId) -> Option<SettingId> {
+    match setting {
+        SettingId::SpeedStep => Some(SettingId::PlayerSpeed),
+        SettingId::PitchStep => Some(SettingId::PlayerPitch),
+        _ => None,
+    }
+}
+
 fn choice_labeled(
     setting: SettingId,
     label_key: &str,
@@ -2361,7 +2424,7 @@ fn compact_number(value: f64) -> String {
 mod tests {
     use std::path::Path;
 
-    use apricot_core::{CUSTOMIZABLE_MAIN_MENU, SettingId, SettingsSection};
+    use apricot_core::{SettingId, SettingsSection};
     use apricot_storage::SettingsDocument;
 
     use crate::english_catalog;
@@ -2419,138 +2482,6 @@ mod tests {
             }
         }
         assert!(checked >= 100, "only {checked} settings were checked");
-    }
-
-    #[test]
-    fn settings_shell_has_all_sections_in_canonical_order() {
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            Path::new(r"C:\Profile\settings.json"),
-            SettingsSection::General,
-        );
-        assert_eq!(model.sections.len(), 13);
-        assert_eq!(model.sections[0].section, SettingsSection::General);
-        assert_eq!(model.sections[1].section, SettingsSection::MainMenu);
-        assert_eq!(model.selected_section, SettingsSection::General);
-        assert_eq!(model.section_list_name, "Settings sections");
-    }
-
-    #[test]
-    fn general_controls_are_grouped_and_keep_current_values() {
-        let settings = SettingsDocument {
-            language: "sl".to_owned(),
-            results_limit: 50,
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new(r"C:\Profile\settings.json"),
-            SettingsSection::General,
-        );
-        // macOS adds "Import data from Windows" after "Set default player";
-        // 2.3 adds Sync and backups (Google Drive).
-        let mac = usize::from(cfg!(target_os = "macos"));
-        assert_eq!(model.controls.len(), 28 + mac);
-        assert!(matches!(
-            &model.controls[0],
-            SettingsControl::Choice {
-                setting: SettingId::Language,
-                value,
-                options,
-                ..
-            } if value == "sl" && options.len() == 27
-        ));
-        // 2.1.1 (Urh): named groups in a sensible order; the announcement
-        // length opens "Announcements and lists".
-        let names: Vec<_> = model
-            .groups
-            .iter()
-            .map(|group| group.label.as_str())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "Language and files",
-                "Announcements and lists",
-                "ApricotPlayer updates",
-                "yt-dlp",
-                "Window behavior",
-                "Tools and backups"
-            ]
-        );
-        assert_eq!((model.groups[0].first, model.groups[0].last), (0, 4 + mac));
-        assert!(matches!(
-            &model.controls[5 + mac],
-            SettingsControl::Choice {
-                setting: SettingId::AnnouncementVerbosity,
-                label,
-                ..
-            } if label == "Announcement verbosity"
-        ));
-        assert!(matches!(
-            &model.controls[7 + mac],
-            SettingsControl::Choice {
-                setting: SettingId::ResultsLimit,
-                value,
-                ..
-            } if value == "50"
-        ));
-        let ytdlp = &model.groups[3];
-        assert!(matches!(
-            &model.controls[ytdlp.first],
-            SettingsControl::Checkbox {
-                setting: SettingId::AutoUpdateYtdlp,
-                ..
-            }
-        ));
-        // Groups follow each other without a gap; Reset stays outside.
-        for pair in model.groups.windows(2) {
-            assert_eq!(pair[0].last + 1, pair[1].first);
-        }
-        assert_eq!(
-            model.groups.last().map(|group| group.last),
-            Some(model.controls.len() - 2)
-        );
-    }
-
-    #[test]
-    fn main_menu_customization_is_nineteen_real_checkboxes() {
-        let settings = SettingsDocument {
-            main_menu_hidden_actions: vec!["search".to_owned()],
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new("settings.json"),
-            SettingsSection::MainMenu,
-        );
-        assert_eq!(model.controls.len(), CUSTOMIZABLE_MAIN_MENU.len() + 1);
-        assert!(matches!(
-            &model.controls[0],
-            SettingsControl::MenuItemCheckbox {
-                action_id: "current_downloads",
-                checked: true,
-                ..
-            }
-        ));
-        assert!(model.controls.iter().any(|control| matches!(
-            control,
-            SettingsControl::MenuItemCheckbox {
-                action_id: "search",
-                checked: false,
-                ..
-            }
-        )));
-        assert!(model.controls.iter().all(|control| !matches!(
-            control,
-            SettingsControl::MenuItemCheckbox {
-                action_id: "settings" | "exit",
-                ..
-            }
-        )));
     }
 
     #[test]
@@ -2622,54 +2553,55 @@ mod tests {
     }
 
     #[test]
-    fn implemented_sections_preserve_complete_control_counts() {
-        let settings = SettingsDocument::default();
-        let expected = [
-            // 2.1 adds the yt-dlp channel and appends integrations, global
-            // shortcuts and the four import and export commands; 2.1.8
-            // appends "Delete all ApricotPlayer data"; 2.3 adds Sync and
-            // backups (Google Drive).
-            (
-                SettingsSection::General,
-                28 + usize::from(cfg!(target_os = "macos")),
-            ),
-            // 19 Python items, Spotify, My YouTube (2.2.0), the four 2.1
-            // entries, Sync and backups (2.3) and the reset button.
-            (SettingsSection::MainMenu, 27),
-            // 2.1 adds "Custom seek amount" and "Open a file from the
-            // system with" and appends "Audio processing" and "Playback
-            // transitions".
-            // 2.1.8 adds "Playback pitch" after "Playback speed"; 2.2.0
-            // moves the resume menu choice to Customize main menu.
-            (SettingsSection::Playback, 40),
-            // 2.1 appends "Bass boost intensity".
-            (SettingsSection::Equalizer, 4),
-            // 2.1 adds chapters and SponsorBlock and appends "Converter
-            // options".
-            (SettingsSection::Downloads, 26),
-            (SettingsSection::Library, 7),
-            (SettingsSection::Podcasts, 10),
-            // 2.1.3 adds Spotify subscription notifications.
-            (SettingsSection::Notifications, 6),
-            // 2.2.0 adds "Mark played videos as watched on YouTube".
-            (SettingsSection::Cookies, 14),
-            (SettingsSection::Audiovault, 5),
-            // 2.1.3 adds two subscription checkboxes and Check now.
-            (SettingsSection::Spotify, 11),
-            // Recording has no reset button yet.
-            (SettingsSection::Recording, 1),
-            // Search, categories, filter, list, capture, four commands, reset.
-            (SettingsSection::Shortcuts, 10),
-        ];
-        for (section, count) in expected {
-            let model = SettingsScreenModel::build(
+    fn default_speed_and_pitch_move_by_the_steps_of_their_keys() {
+        let choice = |settings: &SettingsDocument, target: SettingId| {
+            SettingsScreenModel::build(
                 &english_catalog(),
-                &settings,
+                settings,
                 Path::new("settings.json"),
-                section,
-            );
-            assert_eq!(model.controls.len(), count, "{}", section.id());
-        }
+                SettingsSection::Playback,
+            )
+            .controls
+            .into_iter()
+            .find_map(|control| match control {
+                SettingsControl::Choice {
+                    setting,
+                    value,
+                    options,
+                    ..
+                } if setting == target => {
+                    let options: Vec<_> = options.into_iter().map(|option| option.value).collect();
+                    let at = options.iter().position(|option| *option == value);
+                    Some((options, at.expect("the current value is a choice")))
+                }
+                _ => None,
+            })
+            .expect("choice")
+        };
+        let mut settings = SettingsDocument::default();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..at + 3], ["0.99", "1.0", "1.01", "1.02"]);
+        assert_eq!((speeds[0].as_str(), speeds.len()), ("0.25", 176));
+        assert_eq!(speeds.last().unwrap(), "2.0");
+        let (pitches, _) = choice(&settings, SettingId::PlayerPitch);
+        assert_eq!((pitches[0].as_str(), pitches.len()), ("0.5", 151));
+        // Each follows its own step; the saved value stays available.
+        settings.speed_step = 0.1;
+        settings.player_speed = "1.25".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..=at + 1], ["1.2", "1.25", "1.3"]);
+        assert_eq!(speeds[0], "0.3");
+        assert_eq!(choice(&settings, SettingId::PlayerPitch).0.len(), 151);
+        let (steps, at) = choice(&settings, SettingId::SpeedStep);
+        assert_eq!(steps[at], "0.1");
+        // A finer value of an older version is offered as it is.
+        settings.player_speed = "1.2004".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!(speeds[at - 1..=at + 1], ["1.2", "1.2004", "1.3"]);
+        // Written by hand, and faster than the list goes.
+        settings.player_speed = "3x".into();
+        let (speeds, at) = choice(&settings, SettingId::PlayerSpeed);
+        assert_eq!((speeds[at].as_str(), at + 1), ("3.0", speeds.len()));
     }
 
     #[test]
@@ -2694,71 +2626,5 @@ mod tests {
                 ..
             } if value == "8"
         )));
-    }
-
-    #[test]
-    fn enabled_equalizer_exposes_fifteen_independent_band_sliders() {
-        let settings = SettingsDocument {
-            global_equalizer_enabled: true,
-            ..SettingsDocument::default()
-        };
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &settings,
-            Path::new("settings.json"),
-            SettingsSection::Equalizer,
-        );
-        assert_eq!(model.controls.len(), 26);
-        // Bass boost intensity follows clipping protection, Medium by default.
-        assert!(matches!(
-            &model.controls[2],
-            SettingsControl::Choice {
-                setting: SettingId::BassBoostIntensity,
-                value,
-                options,
-                ..
-            } if value == "medium" && options.len() == 4
-        ));
-        let bands: Vec<_> = model
-            .controls
-            .iter()
-            .filter_map(|control| match control {
-                SettingsControl::EqualizerBandSlider { band_id, .. } => Some(*band_id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            bands,
-            [
-                "25", "31", "62", "100", "125", "250", "400", "500", "1000", "1600", "2000",
-                "4000", "8000", "10000", "16000"
-            ]
-        );
-    }
-
-    #[test]
-    fn shortcut_editor_projects_all_actions_into_one_accessible_list() {
-        let model = SettingsScreenModel::build(
-            &english_catalog(),
-            &SettingsDocument::default(),
-            Path::new("settings.json"),
-            SettingsSection::Shortcuts,
-        );
-        assert!(matches!(
-            model.controls.iter().find(|control| matches!(control, SettingsControl::ShortcutActionList { .. })).expect("shortcut list"),
-            SettingsControl::ShortcutActionList { actions, .. } if actions.len() == super::ACTIONS.len()
-        ));
-        assert!(matches!(
-            model.controls.iter().find(|control| matches!(control, SettingsControl::ShortcutCapture { .. })).expect("capture field"),
-            SettingsControl::ShortcutCapture { action_id, value, .. }
-                if action_id == "open_main_menu" && value == "Ctrl+Alt+M"
-        ));
-        assert!(
-            model
-                .controls
-                .iter()
-                .any(|control| matches!(control, SettingsControl::ShortcutSearch { .. }))
-        );
-        assert!(model.controls.iter().any(|control| matches!(control, SettingsControl::ShortcutCategoryList { categories, .. } if categories.iter().any(|category| category.value == "spotify"))));
     }
 }

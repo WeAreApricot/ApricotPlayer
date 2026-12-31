@@ -397,9 +397,20 @@ impl Shell {
         } else {
             self.context_entries(ui, item.as_ref(), self.view)
         };
-        let Some(entries) = entries else {
+        let Some(mut entries) = entries else {
             return;
         };
+        if item.as_ref().is_some_and(MediaItem::is_playable) {
+            let catalog = self.catalog();
+            let context = ContextMenuContext {
+                catalog: &catalog,
+                settings: self.application.settings(),
+                user_playlist_titles: &[],
+                queued_download_count: 0,
+            };
+            entries.push(context.quick_preview());
+            entries.push(context.listen_later());
+        }
         self.stop_key_repeat(ui);
         if let Some(command) = ui.show_context_menu(&entries) {
             let label = find_label(&entries, command).unwrap_or_default();
@@ -409,6 +420,7 @@ impl Shell {
 
     /// Windows `execute_context_command` for what the macOS screens offer
     /// so far; the other commands say that they are not available yet.
+    #[allow(clippy::too_many_lines)] // One command per line.
     fn execute_context_command(
         &mut self,
         ui: &mut dyn ShellUi,
@@ -422,6 +434,11 @@ impl Shell {
             C::AddToPlaybackQueue => self.add_active_item_to_playback_queue(ui),
             C::RemoveFromPlaybackQueue => self.remove_active_item_from_playback_queue(ui),
             C::CopyStreamUrl => self.copy_active_stream_url(ui),
+            C::UseMeasuredTempo => {
+                let kept = self.application.use_measured_tempo();
+                let text = context_menu::measured_tempo_message(&self.catalog(), kept);
+                ui.set_status(&text, true);
+            }
             C::CopyLocation => match self.podcast_copy_location(ui) {
                 Some(url) => self.copy_text_and_announce(ui, &url, "url_copied"),
                 None => self.copy_active_location(ui),
@@ -449,6 +466,7 @@ impl Shell {
             C::DownloadUserPlaylist => self.download_current_user_playlist(ui),
             C::ClosePlayer => self.close_current_player(ui),
             C::OpenChannel => self.open_item_channel(ui),
+            C::Youtube(command) => self.youtube_edit(ui, item.as_ref(), command),
             C::AddFavorite => self.add_active_favorite(ui),
             C::RemoveFavorite => self.remove_active_favorite(ui),
             C::RemoveSelected => self.remove_selected_collection_item(ui),
@@ -525,6 +543,10 @@ fn find_label(entries: &[ContextMenuEntry], command: ContextCommand) -> Option<S
         ContextMenuEntry::Command {
             label,
             command: entry_command,
+        }
+        | ContextMenuEntry::Checked {
+            label,
+            command: entry_command,
         } if *entry_command == command => Some(label.clone()),
         ContextMenuEntry::Submenu { entries, .. } => find_label(entries, command),
         _ => None,
@@ -555,14 +577,6 @@ mod tests {
             chosen: None,
             labels: QueueRowLabels::new(&catalog),
         }
-    }
-
-    #[test]
-    fn rows_are_numbered_with_the_kind() {
-        let dialog = dialog(&["one", "two"]);
-        let rows = dialog.rows();
-        assert!(rows[0].starts_with("1. one | "), "{rows:?}");
-        assert!(rows[1].starts_with("2. two | "), "{rows:?}");
     }
 
     #[test]

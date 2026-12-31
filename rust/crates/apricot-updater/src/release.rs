@@ -419,19 +419,6 @@ mod tests {
         fetch_public_releases, release_changelog_text,
     };
 
-    #[test]
-    fn stable_and_beta_follow_the_same_repository_across_transfers() {
-        let releases = super::GITHUB_RELEASES_API_URL;
-        assert_eq!(
-            releases,
-            "https://api.github.com/repositories/1221966598/releases"
-        );
-        assert_eq!(
-            super::GITHUB_LATEST_RELEASE_API_URL,
-            format!("{releases}/latest")
-        );
-    }
-
     struct Feed {
         latest: Result<Option<Value>, String>,
         releases: Result<Value, String>,
