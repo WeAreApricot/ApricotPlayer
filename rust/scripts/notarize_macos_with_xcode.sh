@@ -59,6 +59,8 @@ name = {"CFBundleIdentifier": "com.apricotplayer.NotaryCarrier",
     "CreationDate": datetime.datetime.now()}))
 PY
     cp "$1" "$carrier/Contents/Resources/"
+    # codesign refuses the Finder information that hdiutil leaves on a DMG.
+    xattr -cr "$carrier"
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$carrier"
     echo "Sending $(basename "$1") to Apple"
     xcodebuild -exportArchive -archivePath "$WORK/carrier.xcarchive" \
@@ -93,7 +95,8 @@ mkdir -p "$OUTPUT"
 ZIP="$OUTPUT/ApricotPlayer-macos-arm64.zip"
 DMG="$OUTPUT/ApricotPlayer-macOS-arm64.dmg"
 rm -f "$ZIP" "$DMG"
-ditto -c -k --keepParent "$APP" "$ZIP"
+# Without the ._ files that macOS adds for its own attributes.
+ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
 ln -s /Applications "$WORK/package/Applications"
 hdiutil create -quiet -volname "$PRODUCT" -srcfolder "$WORK/package" -ov -format UDZO "$DMG"
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
