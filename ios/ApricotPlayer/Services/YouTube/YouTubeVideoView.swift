@@ -23,14 +23,14 @@ struct YouTubeVideoView: UIViewRepresentable {
         view.backgroundColor = .black
         view.scrollView.isScrollEnabled = false
         player.run = { [weak view] script in view?.evaluateJavaScript("if (window.player && player.playVideo) { \(script) }") }
-        let origin = YouTubePage.origin
-        let language = Locale.current.language.languageCode?.identifier ?? "en"
-        view.loadHTMLString(
-            YouTubePage.html(
-                video: player.current?.key ?? "", origin: origin?.absoluteString ?? "", language: language
-            ),
-            baseURL: origin
-        )
+        player.open = { [weak view] key in
+            let origin = YouTubePage.origin
+            let language = Locale.current.language.languageCode?.identifier ?? "en"
+            view?.loadHTMLString(
+                YouTubePage.html(video: key, origin: origin?.absoluteString ?? "", language: language), baseURL: origin
+            )
+        }
+        player.begin()
         return view
     }
 
@@ -74,7 +74,7 @@ struct YouTubeVideoView: UIViewRepresentable {
             return nil
         }
 
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { player.handle(.error(0)) }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { player.handle(.broken) }
 
         private func open(_ url: URL?) {
             guard let url, url.scheme == "https" else { return }

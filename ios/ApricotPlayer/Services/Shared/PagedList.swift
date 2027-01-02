@@ -29,9 +29,10 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID == String {
 
     init(load: @escaping @MainActor (String?) async throws -> Page) { self.load = load }
 
-    /// Loads the first page once. Coming back to the screen keeps what is already there.
+    /// Loads the first page once. Coming back to the screen keeps what is already there,
+    /// but not a load that was cancelled and has not ended yet.
     func start() async {
-        guard phase == .idle else { return }
+        guard phase == .idle || phase == .loading else { return }
         await refresh()
     }
 
@@ -47,8 +48,7 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID == String {
             counts = [:]
             add(page)
         } catch {
-            failedMore = false
-            fail(error, run: current)
+            fail(error, run: current, more: false)
         }
     }
 
@@ -65,15 +65,16 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID == String {
             add(page)
             return rows.count > count ? rows[count].id : nil
         } catch {
-            failedMore = true
-            fail(error, run: current)
+            fail(error, run: current, more: true)
             return nil
         }
     }
 
-    /// Repeats what failed.
-    func retry() async {
-        if failedMore { _ = await more() } else { await refresh() }
+    /// Repeats what failed and returns the id of the first row it brought.
+    func retry() async -> String? {
+        if failedMore { return await more() }
+        await refresh()
+        return phase == .loaded ? rows.first?.id : nil
     }
 
     private func add(_ page: Page) {
@@ -86,8 +87,9 @@ final class PagedList<Item: Identifiable & Sendable> where Item.ID == String {
         phase = .loaded
     }
 
-    private func fail(_ error: any Error, run current: Int) {
+    private func fail(_ error: any Error, run current: Int, more: Bool) {
         guard current == run else { return }
+        failedMore = more
         // The screen was closed. It starts again when it comes back.
         if error is CancellationError || Task.isCancelled {
             phase = rows.isEmpty ? .idle : .loaded

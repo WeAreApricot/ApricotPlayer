@@ -39,7 +39,7 @@ enum YouTubePage {
           post({ event: "time", position: player.getCurrentTime() || 0, duration: player.getDuration() || 0, rate: player.getPlaybackRate() || 1 });
         }
         </script>
-        <script src="https://www.youtube.com/iframe_api" onerror="post({ event: 'error', value: 0 })"></script>
+        <script src="https://www.youtube.com/iframe_api" onerror="post({ event: 'broken' })"></script>
         </body></html>
         """
     }
@@ -52,6 +52,7 @@ enum YouTubePage {
         }
         switch name {
         case "ready": return .ready
+        case "broken": return .broken
         case "state": return number("value").map { .state(Int($0)) }
         case "error": return number("value").map { .error(Int($0)) }
         case "time":

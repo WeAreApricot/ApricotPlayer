@@ -9,9 +9,13 @@ final class YouTubePlayer {
         case failed(String)
     }
 
+    private enum Page { case closed, opening, ready }
+
     /// What the page with the player reports.
     enum Event: Equatable {
         case ready
+        /// The page itself did not load or stopped working.
+        case broken
         case state(Int)
         case error(Int)
         case time(position: Double, duration: Double, rate: Double)
@@ -28,8 +32,16 @@ final class YouTubePlayer {
 
     /// Whether the next video starts when one ends.
     @ObservationIgnored var advances = true
+    /// Nothing may play while the player is covered.
+    @ObservationIgnored var isActive = true { didSet { if !isActive { pause() } } }
+    /// Opens the page with the player and a video.
+    @ObservationIgnored var open: (String) -> Void = { _ in }
     /// Runs a command in the page.
     @ObservationIgnored var run: (String) -> Void = { _ in }
+    /// The page answers only between `ready` and its failure.
+    @ObservationIgnored private var page = Page.closed
+    /// The video that the page was last given.
+    @ObservationIgnored private var given: String?
     /// Until then the shown position is the chosen one, not a report that is already on its way.
     @ObservationIgnored private var holdUntil = ContinuousClock.now
 
@@ -44,16 +56,25 @@ final class YouTubePlayer {
     var hasPrevious: Bool { index > 0 }
     var hasNext: Bool { index + 1 < items.count }
 
+    /// Opens the page for the chosen video.
+    func begin() {
+        guard let current else { return }
+        page = .opening
+        given = current.key
+        open(current.key)
+    }
+
     func toggle() { isPlaying ? pause() : play() }
 
     func play() {
         if case .failed = phase { return load() }
+        if given != current?.key { return load() }
         run("player.playVideo()")
     }
 
     func pause() {
         run("player.pauseVideo()")
-        if phase == .playing { phase = .paused }
+        if phase == .playing || (phase == .loading && page == .ready) { phase = .paused }
     }
 
     func jump(_ seconds: Double) { seek(to: position + seconds) }
@@ -77,18 +98,26 @@ final class YouTubePlayer {
     func handle(_ event: Event) {
         switch event {
         case .ready:
-            run("player.playVideo()")
+            page = .ready
+            guard isActive else { return phase = .paused }
+            // Another video can be chosen before the page is ready.
+            if given == current?.key { run("player.playVideo()") } else { load() }
+        case .broken:
+            page = .closed
+            phase = .failed(Self.explanation(of: 0))
         case .state(let value):
             switch value {
+            case 1 where !isActive: pause()
             case 1: phase = .playing
             case 2: phase = .paused
             case 0:
                 phase = .ended
-                if advances, hasNext { next() }
+                if advances, isActive, hasNext { next() }
             // Buffering and a cued video change nothing that the controls show.
             default: break
             }
         case .error(let code):
+            if page == .opening { page = .closed }
             phase = .failed(Self.explanation(of: code))
         case .time(let position, let duration, let rate):
             self.duration = duration
@@ -110,7 +139,13 @@ final class YouTubePlayer {
         phase = .loading
         position = 0
         duration = current.seconds ?? 0
-        run("player.loadVideoById(\"\(current.key)\")")
+        switch page {
+        case .closed: begin()
+        case .opening: break
+        case .ready:
+            given = current.key
+            run("player.loadVideoById(\"\(current.key)\")")
+        }
     }
 
     private static func explanation(of code: Int) -> String {

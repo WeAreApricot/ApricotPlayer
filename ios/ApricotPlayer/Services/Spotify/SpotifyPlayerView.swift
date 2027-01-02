@@ -38,9 +38,13 @@ struct SpotifyPlayerView: View {
 
     @ViewBuilder private var controls: some View {
         let playback = spotify.playback
-        if let item = playback?.item {
-            SpotifyNowPlaying(item: item)
-            if let playback, playback.duration > 0 {
+        if let playback {
+            if let item = playback.item {
+                SpotifyNowPlaying(item: item)
+            } else if !playback.title.isEmpty {
+                Text(playback.title).font(.headline).accessibilityAddTraits(.isHeader)
+            }
+            if playback.duration > 0 {
                 ServicePosition(
                     position: playback.position, duration: playback.duration, step: Double(audio.preferences.sliderStep)
                 ) { send(.seek($0)) }
@@ -78,7 +82,7 @@ struct SpotifyPlayerView: View {
     private var devices: some View {
         Section("Naprave") {
             ForEach(spotify.devices) { device in
-                let isUsed = device.name == spotify.playback?.device
+                let isUsed = device.id == spotify.playback?.deviceID
                 Button { Task { await spotify.use(device) } } label: {
                     HStack {
                         Label(device.name, systemImage: device.symbol)
@@ -103,7 +107,7 @@ struct SpotifyPlayerView: View {
     /// - Parameter restriction: the name Spotify uses when it does not allow this now.
     private func control(_ title: LocalizedStringResource, _ symbol: String, _ command: SpotifyPlayer.Command, _ restriction: String) -> some View {
         Button { send(command) } label: { Label { Text(title) } icon: { Image(systemName: symbol) } }
-            .disabled(spotify.playback?.item == nil || spotify.playback?.disallowed.contains(restriction) == true)
+            .disabled(spotify.playback == nil || spotify.playback?.disallowed.contains(restriction) == true)
     }
 
     private func send(_ command: SpotifyPlayer.Command) {

@@ -322232,6 +322232,340 @@
           }
         }
       }
+    },
+    "Spotify je odprt na več napravah. Na zaslonu predvajalnika Spotify izberi eno med napravami." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify مفتوح على عدة أجهزة. اختر واحدًا من قسم الأجهزة في شاشة مشغل Spotify."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify je otevřené na více zařízeních. Na obrazovce přehrávače Spotify vyber jedno v části Zařízení."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify ist auf mehreren Geräten geöffnet. Wähle auf dem Spotify-Playerbildschirm eines unter „Geräte“ aus."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Spotify είναι ανοιχτό σε πολλές συσκευές. Επιλέξτε μία στις Συσκευές, στην οθόνη αναπαραγωγής του Spotify."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify is open on several devices. Choose one under Devices on the Spotify player screen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify está abierto en varios dispositivos. Elige uno en Dispositivos, en la pantalla del reproductor de Spotify."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify on auki usealla laitteella. Valitse yksi Laitteet-kohdasta Spotify-soittimen näytöllä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify est ouvert sur plusieurs appareils. Choisissez-en un sous Appareils sur l’écran du lecteur Spotify."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify कई डिवाइस पर खुला है। Spotify प्लेयर की स्क्रीन पर डिवाइस में से एक चुनें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify je otvoren na više uređaja. Na zaslonu Spotify playera odaberi jedan pod Uređaji."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Spotify több eszközön is meg van nyitva. A Spotify lejátszó képernyőjén válassz egyet az Eszközök alatt."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify terbuka di beberapa perangkat. Pilih salah satu di bagian Perangkat pada layar pemutar Spotify."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify è aperto su più dispositivi. Scegline uno in Dispositivi nella schermata del lettore Spotify."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotifyが複数のデバイスで開いています。Spotifyプレーヤー画面の「デバイス」から1つ選んでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify가 여러 기기에서 열려 있습니다. Spotify 플레이어 화면의 기기에서 하나를 선택하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify is op meerdere apparaten geopend. Kies er een onder Apparaten op het scherm van de Spotify-speler."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify jest otwarty na kilku urządzeniach. Wybierz jedno w sekcji Urządzenia na ekranie odtwarzacza Spotify."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Spotify está aberto em vários dispositivos. Escolha um em Dispositivos no ecrã do leitor do Spotify."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify este deschis pe mai multe dispozitive. Alege unul la Dispozitive, pe ecranul playerului Spotify."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify открыт на нескольких устройствах. Выберите одно в разделе «Устройства» на экране плеера Spotify."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify je otvorené na viacerých zariadeniach. Na obrazovke prehrávača Spotify vyber jedno v časti Zariadenia."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify je odprt na več napravah. Na zaslonu predvajalnika Spotify izberi eno med napravami."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify је отворен на више уређаја. На екрану Spotify плејера изабери један под Уређаји."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify är öppet på flera enheter. Välj en under Enheter på Spotify-spelarens skärm."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify birden fazla cihazda açık. Spotify oynatıcı ekranında Cihazlar altından birini seç."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify відкрито на кількох пристроях. Виберіть один у розділі «Пристрої» на екрані плеєра Spotify."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify 已在多台设备上打开。请在 Spotify 播放器屏幕的“设备”中选择一台。"
+          }
+        }
+      }
+    },
+    "Ta račun Google še nima kanala YouTube. Ustvari ga na YouTubu in poskusi znova." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يملك حساب Google هذا قناة على YouTube بعد. أنشئ قناة على YouTube ثم حاول مجددًا."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento účet Google ještě nemá kanál YouTube. Vytvoř ho na YouTube a zkus to znovu."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Google-Konto hat noch keinen YouTube-Kanal. Erstelle einen auf YouTube und versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αυτός ο λογαριασμός Google δεν έχει ακόμη κανάλι YouTube. Δημιουργήστε ένα στο YouTube και δοκιμάστε ξανά."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Google account has no YouTube channel yet. Create one on YouTube and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta de Google aún no tiene un canal de YouTube. Crea uno en YouTube e inténtalo de nuevo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tällä Google-tilillä ei ole vielä YouTube-kanavaa. Luo sellainen YouTubessa ja yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte Google n’a pas encore de chaîne YouTube. Créez-en une sur YouTube et réessayez."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस Google खाते का अभी कोई YouTube चैनल नहीं है। YouTube पर एक बनाएं और फिर से कोशिश करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ovaj Google račun još nema YouTube kanal. Stvori ga na YouTubeu i pokušaj ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ennek a Google-fióknak még nincs YouTube-csatornája. Hozz létre egyet a YouTube-on, és próbáld újra."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akun Google ini belum memiliki channel YouTube. Buat channel di YouTube, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo account Google non ha ancora un canale YouTube. Creane uno su YouTube e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このGoogleアカウントにはまだYouTubeチャンネルがありません。YouTubeで作成してからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Google 계정에는 아직 YouTube 채널이 없습니다. YouTube에서 채널을 만든 후 다시 시도하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit Google-account heeft nog geen YouTube-kanaal. Maak er een op YouTube en probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To konto Google nie ma jeszcze kanału YouTube. Utwórz go w YouTube i spróbuj ponownie."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conta Google ainda não tem um canal do YouTube. Crie um no YouTube e tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acest cont Google nu are încă un canal YouTube. Creează unul pe YouTube și încearcă din nou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У этого аккаунта Google ещё нет канала YouTube. Создайте его на YouTube и повторите попытку."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento účet Google ešte nemá kanál YouTube. Vytvor ho na YouTube a skús to znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta račun Google še nima kanala YouTube. Ustvari ga na YouTubu in poskusi znova."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Овај Google налог још нема YouTube канал. Направи га на YouTube-у и покушај поново."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Det här Google-kontot har ingen YouTube-kanal än. Skapa en på YouTube och försök igen."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Google hesabının henüz bir YouTube kanalı yok. YouTube'da bir kanal oluşturup yeniden dene."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У цього облікового запису Google ще немає каналу YouTube. Створіть його на YouTube і спробуйте ще раз."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Google 账号还没有 YouTube 频道。请在 YouTube 上创建频道后重试。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

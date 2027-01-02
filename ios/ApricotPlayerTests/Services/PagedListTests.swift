@@ -31,7 +31,7 @@ import Testing
         #expect(list.rows.count == 1)
         #expect(list.phase == .failed(ServiceError.offline.localizedDescription))
         source.pages["2"] = .success(.init(items: [Item(id: "b")], next: nil))
-        await list.retry()
+        #expect(await list.retry() == "b")
         #expect(list.rows.map(\.id) == ["a", "b"])
         #expect(list.phase == .loaded)
     }
@@ -45,7 +45,7 @@ import Testing
         await list.refresh()
         #expect(list.rows.count == 1)
         source.pages["first"] = .success(.init(items: [Item(id: "b")], next: nil))
-        await list.retry()
+        #expect(await list.retry() == "b")
         #expect(list.rows.map(\.id) == ["b"])
     }
 }

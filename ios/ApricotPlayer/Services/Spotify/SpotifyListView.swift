@@ -29,6 +29,7 @@ struct SpotifyListView: View {
             if case .inside(let item) = source {
                 Section {
                     Button("Predvajaj", systemImage: "play.fill") { playAll(item, navigator) }
+                        .disabled(item.kind == .show && list.rows.isEmpty)
                         .accessibilityFocused(navigator.focus, equals: "play")
                         .id("play")
                     if item.kind != .artist { SpotifySaveButton(item: item) }

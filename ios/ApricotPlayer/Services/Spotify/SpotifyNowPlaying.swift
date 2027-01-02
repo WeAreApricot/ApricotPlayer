@@ -6,14 +6,11 @@ struct SpotifyNowPlaying: View {
 
     var body: some View {
         VStack {
-            AsyncImage(url: item.artwork) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Image(systemName: item.kind.symbol).font(.largeTitle).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, idealHeight: 220, maxHeight: 220)
-            .clipShape(.rect(cornerRadius: 8))
-            .accessibilityHidden(true)
+            ServiceArtwork(url: item.artwork, symbol: item.kind.symbol)
+                .font(.largeTitle)
+                .frame(maxWidth: .infinity, idealHeight: 220, maxHeight: 220)
+                .clipShape(.rect(cornerRadius: 8))
+                .accessibilityHidden(true)
             Text(item.title).font(.headline)
             if !item.author.isEmpty { Text(item.author).foregroundStyle(.secondary) }
         }

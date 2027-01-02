@@ -14,22 +14,25 @@ struct SpotifyPlayback: Equatable, Sendable {
         }
     }
 
+    /// `nil` for a file that the user added to Spotify. It can be controlled, but has no address.
     var item: SpotifyItem?
-    var device: String
+    var title: String
+    var duration: Double
+    var deviceID: String?
     var position: Double
     var isPlaying: Bool
     var isShuffled: Bool
     var repeats: Repeat
     /// What Spotify does not allow at the moment, such as skipping.
     var disallowed: Set<String>
-
-    var duration: Double { item?.seconds ?? 0 }
 }
 
 extension SpotifyPlayback {
     init(_ state: SpotifyAnswer.State) {
         item = state.item.flatMap(SpotifyItem.init)
-        device = state.device?.name ?? ""
+        title = state.item?.name ?? ""
+        duration = (state.item?.durationMs ?? 0) / 1000
+        deviceID = state.device?.id
         position = (state.progressMs ?? 0) / 1000
         isPlaying = state.isPlaying ?? false
         isShuffled = state.shuffleState ?? false

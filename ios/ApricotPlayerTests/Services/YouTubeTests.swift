@@ -65,7 +65,7 @@ import Testing
 
     @Test(arguments: [
         (403, "quotaExceeded", ServiceError.quota), (403, "rateLimitExceeded", .busy), (403, "forbidden", .notAllowed),
-        (404, "playlistNotFound", .notFound), (500, "backendError", .offline),
+        (404, "playlistNotFound", .notFound), (500, "backendError", .offline), (401, "youtubeSignupRequired", .youtubeChannel),
     ])
     func failuresAreExplained(status: Int, reason: String, error: ServiceError) async throws {
         service.answer("/videos?", #"{"error":{"errors":[{"reason":"\#(reason)"}]}}"#, status: status)
@@ -104,10 +104,40 @@ import Testing
         #expect(!player.hasNext)
     }
 
+    @Test func thePageFollowsWhatWasChosen() {
+        var second = video
+        second.key = "BBBBBBBBBBB"
+        let player = YouTubePlayer(items: [video, second])
+        var opened: [String] = [], scripts: [String] = []
+        player.open = { opened.append($0) }
+        player.run = { scripts.append($0) }
+        player.begin()
+        // Chosen before the page is ready.
+        player.next()
+        #expect(scripts.isEmpty)
+        player.handle(.ready)
+        #expect(scripts == [#"player.loadVideoById("BBBBBBBBBBB")"#])
+        // A page that does not work is opened again.
+        player.handle(.broken)
+        player.play()
+        #expect(opened == [video.key, second.key])
+        #expect(player.phase == .loading)
+        // Nothing starts under a sheet.
+        scripts = []
+        player.isActive = false
+        player.handle(.ready)
+        player.handle(.state(1))
+        #expect(player.phase == .paused)
+        #expect(scripts.allSatisfy { $0 == "player.pauseVideo()" })
+    }
+
     @Test func aVideoThatCannotPlayIsNotSkippedInSilence() {
         let player = YouTubePlayer(items: [video, video])
         player.handle(.error(150))
-        guard case .failed = player.phase else { return #expect(Bool(false)) }
+        guard case .failed = player.phase else {
+            Issue.record("The failure is not shown")
+            return
+        }
         #expect(player.index == 0)
     }
 

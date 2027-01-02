@@ -151,6 +151,7 @@ struct YouTubeAPI {
         let reasons = (try? JSONDecoder().decode(YouTubeAnswer.Failure.self, from: data))?.error?.errors?.compactMap(\.reason) ?? []
         if reasons.contains(where: ["quotaExceeded", "dailyLimitExceeded"].contains) { throw ServiceError.quota }
         if response.statusCode == 429 || reasons.contains(where: ["rateLimitExceeded", "userRateLimitExceeded"].contains) { throw ServiceError.busy }
+        if reasons.contains("youtubeSignupRequired") { throw ServiceError.youtubeChannel }
         throw switch response.statusCode {
         case 401: ServiceError.signIn
         case 404: ServiceError.notFound

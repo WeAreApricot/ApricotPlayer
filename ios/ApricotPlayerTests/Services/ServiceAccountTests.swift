@@ -65,6 +65,26 @@ import Testing
         #expect(saved == "refresh1")
     }
 
+    /// The request of one account must not be repeated with the sign-in of the next one.
+    @Test func aRequestEndsWithItsSignIn() async throws {
+        let account = service.account(secrets: secrets)
+        service.answer("api/token", #"{"access_token":"a1","expires_in":3600}"#)
+        service.answer("v1/me", status: 401)
+        service.answer("api/token", #"{"access_token":"b1","refresh_token":"other","expires_in":3600}"#)
+        let authorization = ServiceAuthorization(provider: FakeService.provider)
+        let callback = try #require(URL(string: "apricotplayer-spotify://callback?code=x&state=\(authorization.state)"))
+        service.before.withLock {
+            $0 = ("v1/me", {
+                try? account.signOut()
+                try? await account.signIn(authorization, callback: callback)
+            })
+        }
+        await #expect(throws: ServiceError.signIn) { try await account.send(request) }
+        #expect(account.isSignedIn)
+        #expect(saved == "other")
+        #expect(!service.requests.contains { $0.value(forHTTPHeaderField: "Authorization") == "Bearer b1" })
+    }
+
     @Test func cancelledPermissionSignsOut() async {
         let account = service.account(secrets: secrets)
         service.answer("api/token", #"{"error":"invalid_grant"}"#, status: 400)

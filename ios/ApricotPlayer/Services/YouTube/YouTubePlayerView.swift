@@ -39,8 +39,12 @@ struct YouTubePlayerView: View {
             isShown = true
             audio.pause()
         }
-        .onDisappear { isShown = false }
-        .onChange(of: isActive) { if !isActive { player.pause() } }
+        .onDisappear {
+            isShown = false
+            // A hidden screen may not be updated, so it does not wait for `onChange`.
+            player.isActive = false
+        }
+        .onChange(of: isActive, initial: true) { player.isActive = isActive }
         .onChange(of: audio.preferences.advancesAutomatically, initial: true) { _, advances in player.advances = advances }
         // Two things never play at the same time.
         .onChange(of: audio.isPlaying) { if audio.isPlaying { player.pause() } }
@@ -52,8 +56,8 @@ struct YouTubePlayerView: View {
         .accessibilityAction(.magicTap) { player.toggle() }
     }
 
-    /// Nothing may play behind another screen or in the background.
-    private var isActive: Bool { isShown && scenePhase != .background }
+    /// Nothing may play behind another screen, under a sheet or in the background.
+    private var isActive: Bool { isShown && adding == nil && scenePhase != .background }
 
     @ViewBuilder private var controls: some View {
         if let current = player.current {

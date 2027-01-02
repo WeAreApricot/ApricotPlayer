@@ -30,6 +30,8 @@ final class ServiceAccount {
     @ObservationIgnored private var refresh: Task<String, any Error>?
     /// Changes with every sign-in and sign-out. A late answer to an earlier one is dropped.
     @ObservationIgnored private var generation = 0
+    /// When the service asked for a pause, the time it ends.
+    @ObservationIgnored private(set) var pausedUntil = ContinuousClock.now
 
     init(
         provider: ServiceProvider, http: ServiceHTTP = .live,
@@ -78,13 +80,26 @@ final class ServiceAccount {
     }
 
     /// Sends the request with the sign-in and repeats it once when the service no longer accepts the token.
+    /// What was asked with one sign-in never continues with another.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let run = generation
         let token = try await token()
-        let first = try await http.send(Self.signed(request, token))
-        guard first.1.statusCode == 401 else { return first }
-        let second = try await http.send(Self.signed(request, try await self.token(replacing: token)))
-        guard second.1.statusCode != 401 else { throw ServiceError.signIn }
-        return second
+        var answer = try await answer(to: request, token, run: run)
+        if answer.1.statusCode == 401 {
+            answer = try await self.answer(to: request, try await self.token(replacing: token), run: run)
+        }
+        if answer.1.statusCode == 429 {
+            let wait = answer.1.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init) ?? 30
+            pausedUntil = .now + .seconds(max(1, wait))
+        }
+        return answer
+    }
+
+    private func answer(to request: URLRequest, _ token: String, run: Int) async throws -> (Data, HTTPURLResponse) {
+        guard run == generation else { throw ServiceError.signIn }
+        let answer = try await http.send(Self.signed(request, token))
+        guard run == generation else { throw ServiceError.signIn }
+        return answer
     }
 
     private static func signed(_ request: URLRequest, _ token: String) -> URLRequest {

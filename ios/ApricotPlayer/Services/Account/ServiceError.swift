@@ -18,8 +18,12 @@ enum ServiceError: LocalizedError, Equatable {
     case spotifyRefused
     case spotifyPremium
     case spotifyDevice
-    /// Spotify gives other apps only the lists of the user.
+    /// Spotify is open in several places and plays in none of them.
+    case spotifyChoice
+    /// Spotify keeps the contents of some lists, such as its own, from other apps.
     case spotifyHiddenList
+    /// A Google account can exist without a YouTube channel, which lists and likes belong to.
+    case youtubeChannel
 
     var errorDescription: String? {
         switch self {
@@ -36,6 +40,8 @@ enum ServiceError: LocalizedError, Equatable {
         case .spotifyRefused: String(localized: "Spotify je zavrnil dostop. Med preizkušanjem ga dovoli samo računom, ki so dodani med preizkuševalce.")
         case .spotifyPremium: String(localized: "Za upravljanje predvajanja Spotify zahteva Premium.")
         case .spotifyDevice: String(localized: "Spotify ni odprt na nobeni napravi. Odpri ga, začni predvajati in se vrni sem.")
+        case .spotifyChoice: String(localized: "Spotify je odprt na več napravah. Na zaslonu predvajalnika Spotify izberi eno med napravami.")
+        case .youtubeChannel: String(localized: "Ta račun Google še nima kanala YouTube. Ustvari ga na YouTubu in poskusi znova.")
         case .spotifyHiddenList: String(localized: "Spotify vsebine tega seznama drugim aplikacijam ne pokaže. Seznam lahko vseeno predvajaš.")
         }
     }

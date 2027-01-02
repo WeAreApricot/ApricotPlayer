@@ -94,7 +94,7 @@ Na iPhonu uporabljamo samo uradne vmesnike. To določa, kaj je mogoče.
 | Predvajanje | Uradni predvajalnik IFrame, samo dokler je viden. Brez ozadja, prenosov in ločenega zvoka. | Aplikacija Spotify na iPhonu ali drugi napravi. ApricotPlayer jo upravlja prek Spotify Connect. |
 | Prijava | Ni potrebna za iskanje in predvajanje. Isti odjemalec OAuth kot Google Drive, a ločena prijava. | Obvezna, z naročnino Premium. |
 | Omejitev | Kvota YouTube Data API velja za vse uporabnike skupaj. Iskanje zato steče samo na ukaz. | V razvojnem načinu največ pet uporabnikov, dodanih na nadzorni plošči Spotify. |
-| Ni na voljo | Poslušaj pozneje in zgodovina prek API-ja | Vsebina seznamov, ki niso uporabnikovi. Predvajati jih je mogoče. |
+| Ni na voljo | Poslušaj pozneje in zgodovina prek API-ja | Vsebina seznamov, ki jih je pripravil Spotify. Predvajati jih je mogoče. |
 
 Vsaka storitev ima svoje zaslone. Njunih zadetkov ne mešamo med seboj ali z lokalnimi, ker tega pravila Spotifyja ne dovolijo. Vsebine ne shranjujemo. Žeton za osvežitev je v Keychainu.
 

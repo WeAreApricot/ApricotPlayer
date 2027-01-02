@@ -179,6 +179,7 @@ struct SpotifyAPI {
         case (429, "QUOTA_EXCEEDED"): ServiceError.quota
         case (429, _): ServiceError.busy
         case (403, _) where message.localizedCaseInsensitiveContains("registered"): ServiceError.spotifyRefused
+        case (401, _): ServiceError.signIn
         case (404, _) where request.url?.path().hasPrefix("/v1/me/player") == true: ServiceError.spotifyDevice
         case (404, _): ServiceError.notFound
         case (500..., _): ServiceError.offline

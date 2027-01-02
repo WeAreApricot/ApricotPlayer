@@ -28,10 +28,13 @@ struct SpotifyPlaylistPicker: View {
     private static func playlists() -> PagedList<SpotifyItem> {
         PagedList { next in
             guard let api = SpotifyAPI.shared else { throw ServiceError.signIn }
-            async let user = api.userID()
-            var page = try await api.page(.library(.playlist), after: next)
-            let own = try await user
-            page.items = page.items.filter { $0.ownerID == own || $0.isCollaborative }
+            let own = try await api.userID()
+            var page = PagedList<SpotifyItem>.Page(items: [], next: next)
+            // A whole page can hold only the lists of others.
+            repeat {
+                page = try await api.page(.library(.playlist), after: page.next)
+                page.items = page.items.filter { $0.ownerID == own || $0.isCollaborative }
+            } while page.items.isEmpty && page.next != nil
             return page
         }
     }

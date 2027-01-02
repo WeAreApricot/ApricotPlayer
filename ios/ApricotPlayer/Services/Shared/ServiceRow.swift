@@ -15,14 +15,10 @@ struct ServiceRow: View {
         Button(action: action) {
             HStack {
                 if !typeSize.isAccessibilitySize {
-                    AsyncImage(url: artwork) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        Image(systemName: symbol).foregroundStyle(.secondary)
-                    }
-                    .frame(width: pictureSize.width, height: pictureSize.height)
-                    .clipShape(.rect(cornerRadius: 4))
-                    .accessibilityHidden(true)
+                    ServiceArtwork(url: artwork, symbol: symbol)
+                        .frame(width: pictureSize.width, height: pictureSize.height)
+                        .clipShape(.rect(cornerRadius: 4))
+                        .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading) {
                     Text(title).font(.headline)

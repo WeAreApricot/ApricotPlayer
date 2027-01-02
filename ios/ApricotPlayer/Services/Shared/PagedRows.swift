@@ -14,15 +14,19 @@ struct PagedRows<Item: Identifiable & Sendable, Destination: Hashable, Content: 
                 .accessibilityFocused(navigator.focus, equals: row.id)
                 .id(row.id)
         }
-        LoadStateSection(phase: list.phase, isEmpty: list.rows.isEmpty, emptyText: emptyText) { await list.retry() }
+        LoadStateSection(phase: list.phase, isEmpty: list.rows.isEmpty, emptyText: emptyText) { await focus(list.retry()) }
         if list.next != nil, list.phase == .loaded {
             Button("Naloži več", systemImage: "chevron.down") {
-                Task {
-                    // VoiceOver continues where the list went on.
-                    if let first = await list.more() { navigator.focus.wrappedValue = first }
-                }
+                Task { await focus(list.more()) }
             }
             .disabled(list.isLoadingMore)
         }
+    }
+
+    /// VoiceOver continues where the list went on.
+    private func focus(_ row: String?) async {
+        guard let row else { return }
+        await Task.yield()
+        navigator.focus.wrappedValue = row
     }
 }

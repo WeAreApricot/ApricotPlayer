@@ -101,7 +101,7 @@ import Testing
         {"devices":[{"id":"d1","name":"Mac","type":"Computer","is_active":false},{"id":"d2","name":"Zvočnik","type":"Speaker"},{"id":null,"name":"Skrita"}]}
         """)
         await player.play(.items([track.uri]))
-        #expect(player.problem == .spotifyDevice)
+        #expect(player.problem == .spotifyChoice)
         #expect(player.devices.map(\.id) == ["d1", "d2"])
         service.answer("device_id=d2", status: 204)
         // It asks a few times, because Spotify needs a moment to start.
@@ -112,13 +112,40 @@ import Testing
         #expect(started.contains(track.uri))
     }
 
-    @Test func clearingForgetsEverything() async {
+    @Test func commandsGoOneAfterAnotherAndEndWithTheSignIn() async {
         let player = SpotifyPlayer(api: api())
-        service.answer("me/player/pause", status: 403)
-        await player.send(.pause)
-        #expect(player.problem == .notAllowed)
-        player.clear()
+        var pause: Task<Void, Never>?
+        service.answer("me/player/play", status: 204)
+        service.before.withLock {
+            $0 = ("me/player/play", {
+                // Asked for while the first one is still on its way, and forgotten before its turn.
+                pause = Task { await player.send(.pause) }
+                for _ in 0..<20 { await Task.yield() }
+                player.clear()
+            })
+        }
+        await player.play(.items([track.uri]))
+        await pause?.value
+        #expect(pause != nil)
+        #expect(!service.requests.contains { $0.url?.path().hasSuffix("pause") == true })
         #expect(player.problem == nil)
-        #expect(player.playback == nil)
+    }
+
+    @Test func aJumpStaysInsideAndAPauseIsRespected() async {
+        let player = SpotifyPlayer(api: api())
+        service.answer("me/player/play", status: 204)
+        service.answer("me/player?", #"{"is_playing":true,"progress_ms":5000,"item":\#(Self.trackBody)}"#)
+        await player.play(.items([track.uri]))
+        service.answer("me/player/seek", status: 204)
+        service.answer("me/player?", status: 429, headers: ["Retry-After": "600"])
+        await player.send(.seek(-25))
+        #expect(service.requests.contains { $0.url?.query()?.contains("position_ms=0") == true })
+        #expect(player.problem == .busy)
+        #expect(player.playback?.position == 0)
+        let count = service.requests.count
+        let following = Task { await player.follow() }
+        try? await Task.sleep(for: .milliseconds(100))
+        following.cancel()
+        #expect(service.requests.count == count)
     }
 }
