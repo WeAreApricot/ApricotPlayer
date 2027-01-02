@@ -67,8 +67,8 @@ enum Destination: String, CaseIterable, Identifiable, Codable {
         case .radio: RadioView()
         case .television: IPTVView()
         case .audioVault: AudioVaultView()
-        case .youtube: ServiceView(service: .youtube)
-        case .spotify: ServiceView(service: .spotify)
+        case .youtube: if YouTubeAPI.shared == nil { ServiceView(service: .youtube) } else { YouTubeView() }
+        case .spotify: if let account = ServiceAccount.spotify { SpotifyView(account: account) } else { ServiceView(service: .spotify) }
         case .soundCloud: ServiceView(service: .soundCloud)
         case .remote: DesktopRemoteView()
         case .queue: QueueView()

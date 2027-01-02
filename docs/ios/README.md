@@ -4,7 +4,7 @@ Izvedbeni načrt za prvo samostojno aplikacijo v SwiftUI. Izhodišče sta stabil
 
 **Prvi cilj je poslušanje na telefonu brez računalnika.** V Datotekah izberem zvočno knjigo, jo poslušam z zaklenjenim zaslonom, dodam zaznamek ter naslednji dan nadaljujem. Medtem lahko brskam po knjižnici. Ob zaprtju predvajalnika VoiceOver prebere isti gumb ali vrstico, s katere sem ga odprl. Za to pot ne potrebujem računa pri ponudniku vsebin, strežnika ali povezave v internet.
 
-[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. Za YouTube je na voljo uradni vidni predvajalnik, Spotify pa se odpira v svoji aplikaciji ali na spletu. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
+[Zasloni, dejanja in preizkus z VoiceOverjem](DESIGN.md) so del meril za dokončanje vsakega koraka. YouTube se predvaja v uradnem vidnem predvajalniku, Spotify pa v svoji aplikaciji, ki jo ApricotPlayer upravlja. Obstoječe knjižnice na drugih napravah morajo vseeno ohraniti njegove zapise.
 
 ## Namestitev brez javne objave
 
@@ -79,11 +79,24 @@ Vsaka vrstica pove, kje funkcijo najdemo na telefonu. Oznaka koraka pomeni zače
 | P3 | `listening`, `search` | Poslušaj in Iskanje, najprej po lokalnih podatkih |
 | P4 | `drive_sync` | Nastavitve, Sinhronizacija in kopije |
 | P5 | `audiovault`, `iptv` | Knjižnica, če je vir omogočen |
-| Delno | `trending`, `my_youtube`, `subscriptions` | Knjižnica → YouTube. Povezave do naročnin in zgodovine, vdelani videi ter seznami. Brez lokalnega uvoza naročnin ali lestvic. |
+| Delno | `trending`, `my_youtube`, `subscriptions` | Knjižnica → YouTube. Iskanje, trenutno priljubljene, naročnine, seznami in priljubljene prek uradnega API-ja. Poslušaj pozneje in zgodovina sta povezavi. Brez lokalnega uvoza naročnin in skupnega seznama novih videov. |
 | P6 | `recording`, `file_converter`, `folder_converter` | Orodja v Knjižnici in dejanja datotek |
 | Vsi | `diagnostic_report`, `settings` | Nastavitve in pomoč |
 | iOS | `update_available`, `exit` | Distribucija upravlja posodobitve. Predvajalnik ima ukaz Ustavi, iOS upravlja življenjski cikel. |
-| Delno | `spotify` | Iskanje, knjižnica in seznami se odprejo v Spotifyju. |
+| Delno | `spotify` | Knjižnica → Spotify. Iskanje, knjižnica, seznami, priljubljene, vrsta, naprave in upravljanje aplikacije Spotify. Brez razvrščanja po tempu in pametnih seznamov. |
+
+## YouTube in Spotify
+
+Na iPhonu uporabljamo samo uradne vmesnike. To določa, kaj je mogoče.
+
+| | YouTube | Spotify |
+|---|---|---|
+| Predvajanje | Uradni predvajalnik IFrame, samo dokler je viden. Brez ozadja, prenosov in ločenega zvoka. | Aplikacija Spotify na iPhonu ali drugi napravi. ApricotPlayer jo upravlja prek Spotify Connect. |
+| Prijava | Ni potrebna za iskanje in predvajanje. Isti odjemalec OAuth kot Google Drive, a ločena prijava. | Obvezna, z naročnino Premium. |
+| Omejitev | Kvota YouTube Data API velja za vse uporabnike skupaj. Iskanje zato steče samo na ukaz. | V razvojnem načinu največ pet uporabnikov, dodanih na nadzorni plošči Spotify. |
+| Ni na voljo | Poslušaj pozneje in zgodovina prek API-ja | Vsebina seznamov, ki niso uporabnikovi. Predvajati jih je mogoče. |
+
+Vsaka storitev ima svoje zaslone. Njunih zadetkov ne mešamo med seboj ali z lokalnimi, ker tega pravila Spotifyja ne dovolijo. Vsebine ne shranjujemo. Žeton za osvežitev je v Keychainu.
 
 ## Kako uporabimo obstoječi Rust
 

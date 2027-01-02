@@ -10,4 +10,6 @@ enum SearchRoute: Hashable {
     case channel(ChannelDestination, IPTVSource)
     case vault(VaultTitle)
     case transcripts(String)
+    case youtube(String)
+    case spotify(String)
 }

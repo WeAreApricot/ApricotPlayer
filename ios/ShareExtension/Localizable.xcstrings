@@ -997,168 +997,169 @@
         }
       }
     },
-    "Povezav s Spotifyja in YouTuba ApricotPlayer na iPhonu ne predvaja. Deli neposredno povezavo do posnetka." : {
+    "Povezavo do YouTuba prilepi v iskalno polje v razdelku YouTube. Povezavo do Spotifyja odpri v aplikaciji Spotify." : {
+      "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يشغّل ApricotPlayer للـ iPhone الروابط من Spotify وYouTube. شارك رابطًا مباشرًا للمقطع."
+            "value" : "ألصق رابط YouTube في حقل البحث في قسم YouTube. افتح رابط Spotify في تطبيق Spotify."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer pro iPhone nepřehrává odkazy ze Spotify a YouTube. Sdílejte přímý odkaz na skladbu."
+            "value" : "Odkaz na YouTube vlož do vyhledávacího pole v části YouTube. Odkaz na Spotify otevři v aplikaci Spotify."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer für iPhone spielt keine Links von Spotify und YouTube ab. Teilen Sie einen direkten Link zum Titel."
+            "value" : "Füge einen YouTube-Link in das Suchfeld im Bereich YouTube ein. Öffne einen Spotify-Link in der Spotify-App."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Το ApricotPlayer για iPhone δεν αναπαράγει συνδέσμους από Spotify και YouTube. Κοινοποιήστε άμεσο σύνδεσμο προς το κομμάτι."
+            "value" : "Επικολλήστε τον σύνδεσμο YouTube στο πεδίο αναζήτησης της ενότητας YouTube. Ανοίξτε τον σύνδεσμο Spotify στην εφαρμογή Spotify."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer for iPhone does not play links from Spotify and YouTube. Share a direct link to the track."
+            "value" : "Paste a YouTube link into the search field in the YouTube section. Open a Spotify link in the Spotify app."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer para iPhone no reproduce enlaces de Spotify ni de YouTube. Comparte un enlace directo a la pista."
+            "value" : "Pega el enlace de YouTube en el campo de búsqueda de la sección YouTube. Abre el enlace de Spotify en la app de Spotify."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhonen ApricotPlayer ei toista Spotify- ja YouTube-linkkejä. Jaa suora linkki kappaleeseen."
+            "value" : "Liitä YouTube-linkki YouTube-osion hakukenttään. Avaa Spotify-linkki Spotify-sovelluksessa."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer pour iPhone ne lit pas les liens Spotify et YouTube. Partagez un lien direct vers le titre."
+            "value" : "Collez le lien YouTube dans le champ de recherche de la section YouTube. Ouvrez le lien Spotify dans l’app Spotify."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone के लिए ApricotPlayer, Spotify और YouTube के लिंक नहीं चलाता। ट्रैक का सीधा लिंक शेयर करें।"
+            "value" : "YouTube लिंक को YouTube अनुभाग के खोज फ़ील्ड में पेस्ट करें। Spotify लिंक को Spotify ऐप में खोलें।"
           }
         },
         "hr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer za iPhone ne reproducira poveznice sa Spotifyja i YouTubea. Podijelite izravnu poveznicu na zapis."
+            "value" : "Poveznicu na YouTube zalijepi u polje za pretraživanje u odjeljku YouTube. Poveznicu na Spotify otvori u aplikaciji Spotify."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Az iPhone-os ApricotPlayer nem játssza le a Spotify- és YouTube-hivatkozásokat. Ossza meg a számra mutató közvetlen hivatkozást."
+            "value" : "A YouTube-linket illeszd be a YouTube rész keresőmezőjébe. A Spotify-linket a Spotify alkalmazásban nyisd meg."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer untuk iPhone tidak memutar tautan dari Spotify dan YouTube. Bagikan tautan langsung ke trek."
+            "value" : "Tempel tautan YouTube di kolom pencarian pada bagian YouTube. Buka tautan Spotify di aplikasi Spotify."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer per iPhone non riproduce link di Spotify e YouTube. Condividi un link diretto al brano."
+            "value" : "Incolla il link di YouTube nel campo di ricerca della sezione YouTube. Apri il link di Spotify nell’app Spotify."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone 版 ApricotPlayer は Spotify と YouTube のリンクを再生できません。トラックへの直接リンクを共有してください。"
+            "value" : "YouTube のリンクは、YouTube セクションの検索欄に貼り付けてください。Spotify のリンクは Spotify アプリで開いてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone용 ApricotPlayer는 Spotify와 YouTube 링크를 재생하지 않습니다. 트랙의 직접 링크를 공유하세요."
+            "value" : "YouTube 링크는 YouTube 섹션의 검색란에 붙여 넣으세요. Spotify 링크는 Spotify 앱에서 여세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer voor iPhone speelt geen links van Spotify en YouTube af. Deel een directe link naar het nummer."
+            "value" : "Plak een YouTube-link in het zoekveld van het onderdeel YouTube. Open een Spotify-link in de Spotify-app."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer na iPhonie nie odtwarza linków ze Spotify i YouTube. Udostępnij bezpośredni link do utworu."
+            "value" : "Wklej link do YouTube w polu wyszukiwania w sekcji YouTube. Link do Spotify otwórz w aplikacji Spotify."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O ApricotPlayer para iPhone não reproduz links do Spotify nem do YouTube. Compartilhe um link direto para a faixa."
+            "value" : "Cola a ligação do YouTube no campo de pesquisa da secção YouTube. Abre a ligação do Spotify na app Spotify."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer pentru iPhone nu redă linkuri din Spotify și YouTube. Partajează un link direct către piesă."
+            "value" : "Lipește linkul YouTube în câmpul de căutare din secțiunea YouTube. Deschide linkul Spotify în aplicația Spotify."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer для iPhone не воспроизводит ссылки Spotify и YouTube. Поделитесь прямой ссылкой на трек."
+            "value" : "Вставьте ссылку YouTube в поле поиска в разделе YouTube. Ссылку Spotify откройте в приложении Spotify."
           }
         },
         "sk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer pre iPhone neprehráva odkazy zo Spotify a YouTube. Zdieľajte priamy odkaz na skladbu."
+            "value" : "Odkaz na YouTube vlož do vyhľadávacieho poľa v časti YouTube. Odkaz na Spotify otvor v aplikácii Spotify."
           }
         },
         "sl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Povezav s Spotifyja in YouTuba ApricotPlayer na iPhonu ne predvaja. Deli neposredno povezavo do posnetka."
+            "value" : "Povezavo do YouTuba prilepi v iskalno polje v razdelku YouTube. Povezavo do Spotifyja odpri v aplikaciji Spotify."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer за iPhone не репродукује везе са Spotify-а и YouTube-а. Поделите директну везу ка запису."
+            "value" : "YouTube везу налепи у поље за претрагу у одељку YouTube. Spotify везу отвори у апликацији Spotify."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer för iPhone spelar inte länkar från Spotify och YouTube. Dela en direktlänk till låten."
+            "value" : "Klistra in YouTube-länken i sökfältet i avsnittet YouTube. Öppna Spotify-länken i Spotify-appen."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone’daki ApricotPlayer, Spotify ve YouTube bağlantılarını oynatmaz. Parçanın doğrudan bağlantısını paylaşın."
+            "value" : "YouTube bağlantısını YouTube bölümündeki arama alanına yapıştır. Spotify bağlantısını Spotify uygulamasında aç."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ApricotPlayer для iPhone не відтворює посилання Spotify та YouTube. Поширте пряме посилання на трек."
+            "value" : "Вставте посилання YouTube у поле пошуку в розділі YouTube. Посилання Spotify відкрийте в застосунку Spotify."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iPhone 版 ApricotPlayer 不播放 Spotify 和 YouTube 链接。请共享曲目的直接链接。"
+            "value" : "请将 YouTube 链接粘贴到“YouTube”部分的搜索栏。请在 Spotify App 中打开 Spotify 链接。"
           }
         }
       }

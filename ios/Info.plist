@@ -11,6 +11,8 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>APRICOT_GOOGLE_IOS_CLIENT_ID</key><string>$(APRICOT_GOOGLE_IOS_CLIENT_ID)</string>
+<key>APRICOT_YOUTUBE_API_KEY</key><string>$(APRICOT_YOUTUBE_API_KEY)</string>
+<key>APRICOT_SPOTIFY_CLIENT_ID</key><string>$(APRICOT_SPOTIFY_CLIENT_ID)</string>
 <key>UIBackgroundModes</key><array><string>audio</string><string>fetch</string></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>podcasts.refresh</string><string>$(PRODUCT_BUNDLE_IDENTIFIER).work.*</string></array>
 <key>NSSpeechRecognitionUsageDescription</key><string>ApricotPlayer na tvojo zahtevo naredi prepis posnetka na iPhonu.</string>
@@ -27,6 +29,11 @@
 <key>lrclib.net</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
 <key>google.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
 <key>googleapis.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>youtube.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>youtube-nocookie.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>ytimg.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>spotify.com</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
+<key>scdn.co</key><dict><key>NSIncludesSubdomains</key><true/><key>NSExceptionAllowsInsecureHTTPLoads</key><false/></dict>
 </dict>
 </dict>
 <key>UILaunchScreen</key><dict/>

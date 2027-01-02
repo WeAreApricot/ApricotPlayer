@@ -11,12 +11,16 @@ ENABLE_TESTABILITY[config=Debug] = YES
 DEBUG_INFORMATION_FORMAT[config=Release] = dwarf-with-dsym
 SWIFT_COMPILATION_MODE[config=Release] = wholemodule
 CODE_SIGN_STYLE = Automatic
-CURRENT_PROJECT_VERSION = 7
+CURRENT_PROJECT_VERSION = 8
 MARKETING_VERSION = 2.3.0
 APRICOT_ID = org.weareapricot.ApricotPlayer
 // The Google OAuth client for iOS, ending in .apps.googleusercontent.com. Set
 // it in Signing.xcconfig. While it is empty, the app syncs through a folder.
 APRICOT_GOOGLE_IOS_CLIENT_ID =
+// A YouTube Data API key restricted to this bundle ID, and the client ID of a
+// Spotify app. While they are empty, those screens only open the service's page.
+APRICOT_YOUTUBE_API_KEY =
+APRICOT_SPOTIFY_CLIENT_ID =
 #include? "Signing.xcconfig"
 SWIFT_INCLUDE_PATHS = $(inherited) "$(SRCROOT)/VaultBridge/include"
 LIBRARY_SEARCH_PATHS = $(inherited) "$(BUILT_PRODUCTS_DIR)"

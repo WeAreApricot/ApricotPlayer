@@ -25,6 +25,8 @@ struct SearchRouteView: View {
             VaultTitleView(title: title, model: .shared).task { await VaultModel.shared.prepare() }
         case .transcripts(let text):
             TranscriptSearchView(query: text) { results.transcriptSources }
+        case .youtube(let query): YouTubeListView(source: .search(query, nil))
+        case .spotify(let query): SpotifyListView(source: .search(query, nil))
         }
     }
 }

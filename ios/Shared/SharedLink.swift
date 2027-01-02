@@ -10,7 +10,7 @@ enum SharedLink {
             case .notWeb: "To ni spletna povezava. Deli povezavo, ki se začne s https."
             case .insecure: "Ta povezava ni zaščitena. ApricotPlayer sprejme samo naslove HTTPS."
             case .login: "Ta povezava vsebuje prijavo ali osebni ključ, zato je ApricotPlayer ne shrani. Deli javno povezavo."
-            case .streamingService: "Povezav s Spotifyja in YouTuba ApricotPlayer na iPhonu ne predvaja. Deli neposredno povezavo do posnetka."
+            case .streamingService: "Povezavo do YouTuba prilepi v iskalno polje v razdelku YouTube. Povezavo do Spotifyja odpri v aplikaciji Spotify."
             }
         }
     }
