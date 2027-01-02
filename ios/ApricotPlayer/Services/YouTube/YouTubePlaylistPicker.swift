@@ -5,13 +5,14 @@ struct YouTubePlaylistPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var list = Self.playlists()
     @State private var message: String?
+    @State private var isAdding = false
     let video: YouTubeItem
 
     var body: some View {
         NavigationStack {
             ReturningList(rowIDs: list.rows.map(\.id)) { (navigator: ListNavigator<String>) in
                 PagedRows(list: list, navigator: navigator, emptyText: "Ni seznamov") { row in
-                    Button(row.item.title) { add(to: row.item) }
+                    Button(row.item.title) { add(to: row.item) }.disabled(isAdding)
                 }
             } screen: { _ in
                 EmptyView()
@@ -32,7 +33,11 @@ struct YouTubePlaylistPicker: View {
     }
 
     private func add(to playlist: YouTubeItem) {
+        // A second choice would add it to both lists.
+        guard !isAdding else { return }
+        isAdding = true
         Task {
+            defer { isAdding = false }
             do {
                 try await YouTubeAPI.shared?.add(video, to: playlist)
                 dismiss()

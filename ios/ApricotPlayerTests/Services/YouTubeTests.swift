@@ -18,7 +18,7 @@ import Testing
         {"id":{"kind":"youtube#playlist","playlistId":"PL123"},"snippet":{"title":"Seznam"}},
         {"id":{"kind":"youtube#video","videoId":"\\");x(\\""},"snippet":{"title":"Slab ključ"}}]}
         """)
-        service.answer("/videos?", #"{"items":[{"id":"Abc123-X_YZ","contentDetails":{"duration":"PT1H2M3S"}}]}"#)
+        service.answer("/videos?", #"{"items":[{"id":"Abc123-X_YZ","snippet":{"title":"V"},"contentDetails":{"duration":"PT1H2M3S"}}]}"#)
         let page = try await api().page(.search("rock", nil), after: nil)
         #expect(page.items.map(\.id) == ["video:Abc123-X_YZ", "channel:UC123", "playlist:PL123"])
         #expect(page.items[0].title == "Rock & Roll '26")
@@ -34,8 +34,8 @@ import Testing
     @Test func moreThanFiftyVideosAreAskedInParts() async throws {
         let entries = (10..<62).map { #"{"id":{"videoId":"AAAAAAAAA\#($0)"},"snippet":{"title":"V"}}"# }
         service.answer("/search?", #"{"items":[\#(entries.joined(separator: ","))]}"#)
-        service.answer("/videos?", #"{"items":[{"id":"AAAAAAAAA10","contentDetails":{"duration":"PT1S"}}]}"#)
-        service.answer("/videos?", #"{"items":[{"id":"AAAAAAAAA61","contentDetails":{"duration":"PT2S"}}]}"#)
+        service.answer("/videos?", #"{"items":[{"id":"AAAAAAAAA10","snippet":{"title":"V"},"contentDetails":{"duration":"PT1S"}}]}"#)
+        service.answer("/videos?", #"{"items":[{"id":"AAAAAAAAA61","snippet":{"title":"V"},"contentDetails":{"duration":"PT2S"}}]}"#)
         let items = try await api().page(.search("v", .video), after: nil).items
         #expect(items.count == 52)
         #expect(items.first?.seconds == 1)
@@ -51,6 +51,10 @@ import Testing
         let page = try await api().page(.playlist(YouTubeItem(kind: .playlist, key: "PL1", title: "")), after: nil)
         #expect(page.items.map(\.key) == ["BBBBBBBBBBB"])
         #expect(page.items.first?.channel == "Lastnik videa")
+        service.answer("/playlistItems?", #"{"items":[{"snippet":{"title":"Prenos","videoOwnerChannelTitle":"K"},"contentDetails":{"videoId":"BBBBBBBBBBB"}}]}"#)
+        service.answer("/videos?", #"{"items":[{"id":"BBBBBBBBBBB","snippet":{"title":"Prenos","liveBroadcastContent":"live"},"contentDetails":{"duration":"P0D"}}]}"#)
+        let live = try await api().page(.playlist(YouTubeItem(kind: .playlist, key: "PL1", title: "")), after: nil)
+        #expect(live.items.first?.isLive == true)
     }
 
     @Test func aSignInReplacesTheKey() async throws {

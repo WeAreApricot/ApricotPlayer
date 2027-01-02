@@ -90,30 +90,32 @@ struct YouTubeAPI {
             item.channel = YouTubeItem.unescaped(item.channel)
             return item
         }
-        return Page(items: await withDurations(items), next: answer.nextPageToken)
+        return Page(items: await withDetails(items), next: answer.nextPageToken)
     }
 
     private func videos(on playlist: String, _ token: String?) async throws -> Page {
         let answer = try await get("playlistItems", ["part": "snippet,contentDetails", "playlistId": playlist, "maxResults": "50"], token)
         // Private and deleted videos have no owner and cannot be played.
         let items = (answer.items ?? []).filter { $0.snippet?.videoOwnerChannelTitle != nil }.compactMap { YouTubeItem($0, as: .video) }
-        return Page(items: await withDurations(items), next: answer.nextPageToken)
+        return Page(items: await withDetails(items), next: answer.nextPageToken)
     }
 
-    /// Search results and playlists come without durations. The list is useful without them too.
-    private func withDurations(_ items: [YouTubeItem]) async -> [YouTubeItem] {
+    /// Search results come without durations, and playlists also do not tell what is live. A list is useful without this too.
+    private func withDetails(_ items: [YouTubeItem]) async -> [YouTubeItem] {
         let keys = items.filter { $0.kind == .video }.map(\.key)
-        var durations: [String: Double] = [:]
+        var details: [String: YouTubeItem] = [:]
         // A search can give a few more than 50 videos, and one question takes at most 50.
         for start in stride(from: 0, to: keys.count, by: 50) {
             let part = keys[start..<min(start + 50, keys.count)].joined(separator: ",")
-            for entry in (try? await get("videos", ["part": "contentDetails", "id": part]))?.items ?? [] {
-                if let key = entry.id?.plain { durations[key] = entry.contentDetails?.duration.flatMap(YouTubeItem.seconds) }
+            for entry in (try? await get("videos", ["part": "snippet,contentDetails", "id": part]))?.items ?? [] {
+                if let video = YouTubeItem(entry, as: .video) { details[video.key] = video }
             }
         }
         return items.map { item in
             var item = item
-            if item.kind == .video, let seconds = durations[item.key] { item.seconds = seconds }
+            guard item.kind == .video, let found = details[item.key] else { return item }
+            item.seconds = found.seconds
+            item.isLive = found.isLive
             return item
         }
     }

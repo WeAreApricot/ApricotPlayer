@@ -14,8 +14,9 @@ struct SpotifySaveButton: View {
             .disabled(isSaved == nil)
             .task(id: item.id) {
                 let id = item.id
-                guard let isSaved = try? await SpotifyAPI.shared?.isSaved(item), !Task.isCancelled else { return }
-                answer = (id, isSaved)
+                let isSaved = try? await SpotifyAPI.shared?.isSaved(item)
+                // Saving again does no harm, so a failed question does not take the button away.
+                if !Task.isCancelled { answer = (id, isSaved ?? false) }
             }
             .errorAlert($message)
     }

@@ -30,12 +30,22 @@ struct YouTubeLinkView: View {
             return .playlist(playlist ?? YouTubeItem(kind: .playlist, key: key, title: String(localized: "Seznam predvajanja")))
         }
         // A mix that YouTube makes on the spot has no list here, so only the video plays.
-        if let list = link.playlist,
-           let videos = try? await api?.page(.playlist(YouTubeItem(kind: .playlist, key: list, title: "")), after: nil).items,
-           let index = videos.firstIndex(where: { $0.key == key }) {
-            return .videos(videos, index)
-        }
+        if let list = link.playlist, let (videos, index) = await queue(list, with: key) { return .videos(videos, index) }
         let video = try? await api?.video(key)
         return .videos([video ?? YouTubeItem(kind: .video, key: key, title: "")], 0)
+    }
+
+    /// The playlist as far as the page with the video. In a very long one the search ends, so the video starts soon.
+    private func queue(_ list: String, with key: String) async -> ([YouTubeItem], Int)? {
+        var videos: [YouTubeItem] = [], next: String?
+        for _ in 0..<10 {
+            let source = YouTubeSource.playlist(YouTubeItem(kind: .playlist, key: list, title: ""))
+            guard let page = try? await YouTubeAPI.shared?.page(source, after: next) else { return nil }
+            videos += page.items
+            if let index = videos.firstIndex(where: { $0.key == key }) { return (videos, index) }
+            next = page.next
+            if next == nil { return nil }
+        }
+        return nil
     }
 }
