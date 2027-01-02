@@ -30,7 +30,7 @@ struct GlobalSearch: View {
         let sections = model.scope.sections
         let hasQuery = !model.query.isEmpty || !model.onlineQuery.isEmpty
         let shown = sections.map { (section: $0, hits: results.hits(in: $0)) }
-        let ids = hasQuery ? shown.flatMap { SearchSectionRows.rowIDs($0.section, $0.hits) } + ["transcripts"] : recent.items.map(recentID)
+        let ids = hasQuery ? shown.flatMap { SearchSectionRows.rowIDs($0.section, $0.hits) } + ["transcripts", "youtube", "spotify"] : recent.items.map(recentID)
         return ReturningList(rowIDs: ids) { (navigator: ListNavigator<SearchRoute>) in
             @Bindable var model = model
             Picker("Kje iščem", selection: $model.scope) {
@@ -66,23 +66,29 @@ struct GlobalSearch: View {
 
     private func elsewhere(_ query: String, _ navigator: ListNavigator<SearchRoute>) -> some View {
         Section("Drugje") {
-            OpenRow(title: String(localized: "Išči po uvoženih prepisih"), symbol: "text.magnifyingglass") {
-                navigator.open(.transcripts(query), from: "transcripts")
-            }
-            .frame(minHeight: 44)
-            .accessibilityFocused(navigator.focus, equals: "transcripts")
-            .id("transcripts")
+            row(String(localized: "Išči po uvoženih prepisih"), "text.magnifyingglass", .transcripts(query), "transcripts", navigator)
             if !query.contains("://") {
-                ForEach([OnlineService.youtube, .spotify], id: \.self) { service in
-                    Link(destination: service.search(query)) {
-                        Label(service.name, systemImage: "arrow.up.right.square")
-                    }
-                }
+                // Each service gets its own screen, and is asked only after this is chosen.
+                if YouTubeAPI.shared == nil { link(.youtube, query) } else { row("YouTube", "play.rectangle", .youtube(query), "youtube", navigator) }
+                if ServiceAccount.spotify == nil { link(.spotify, query) } else { row("Spotify", "music.note", .spotify(query), "spotify", navigator) }
                 Link(destination: URL(string: "https://soundcloud.com/search")!.appending(queryItems: [URLQueryItem(name: "q", value: query)])) {
                     Label("Odpri iskanje na SoundCloudu", systemImage: "arrow.up.right.square")
                 }
             }
         }
+    }
+
+    private func row(
+        _ title: String, _ symbol: String, _ route: SearchRoute, _ id: String, _ navigator: ListNavigator<SearchRoute>
+    ) -> some View {
+        OpenRow(title: title, symbol: symbol) { navigator.open(route, from: id) }
+            .frame(minHeight: 44)
+            .accessibilityFocused(navigator.focus, equals: id)
+            .id(id)
+    }
+
+    private func link(_ service: OnlineService, _ query: String) -> some View {
+        Link(destination: service.search(query)) { Label(service.name, systemImage: "arrow.up.right.square") }
     }
 
     @ViewBuilder private func recentSection(_ navigator: ListNavigator<SearchRoute>) -> some View {

@@ -5,8 +5,9 @@ Ta datoteka vsebuje samo potrjeno prihodnje delo. Stare ideje iz chatov niso avt
 ## ApricotPlayer za iPhone in sinhronizacija z računalniki
 
 Potrjeno 30. decembra 2026. [Aplikacija za iPhone](ios/README.md) izhaja iz
-2.3.0-beta.13 in nadomesti zamisel o spletnem vmesniku. Spotify in YouTube
-sta za iOS izpuščena. [VoiceOver](ios/DESIGN.md) je pogoj za vsako funkcijo.
+2.3.0-beta.13 in nadomesti zamisel o spletnem vmesniku. [VoiceOver](ios/DESIGN.md)
+je pogoj za vsako funkcijo. YouTube in Spotify sta v aplikaciji od gradnje 8,
+v mejah [uradnih vmesnikov](ios/README.md#youtube-in-spotify).
 
 - Nadaljuj na iPhonu, kjer se je poslušanje končalo na Windows ali macOS, in obratno.
   Preizkusi tudi namerni skok nazaj in različne poti do iste lokalne datoteke.

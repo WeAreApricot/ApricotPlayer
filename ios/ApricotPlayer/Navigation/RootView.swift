@@ -26,6 +26,8 @@ struct RootView: View {
             }
             Tab("Iskanje", systemImage: "magnifyingglass", value: .search, role: .search) { GlobalSearch() }
         }
+        // Before the sheets, so it does not reach into them.
+        .environment(\.isCovered, presentingPlayer || flow.link || flow.picking || notice != nil)
         .playbackBar(isShown: player.current != nil, focus: $titleFocus) { presentingPlayer = true }
         .sheet(isPresented: $presentingPlayer, onDismiss: playerClosed) { PlayerView() }
         .onChange(of: player.presentationRequests) { if player.current != nil { presentingPlayer = true } }

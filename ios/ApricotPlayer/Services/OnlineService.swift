@@ -42,25 +42,4 @@ enum OnlineService: String, CaseIterable {
         default: return nil
         }
     }
-
-    static func embed(_ url: URL) -> URL? {
-        guard of(url) == .youtube else { return nil }
-        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let parts = url.pathComponents.dropFirst()
-        let id: String?
-        if url.host()?.lowercased() == "youtu.be" { id = parts.first }
-        else if ["shorts", "embed", "live"].contains(parts.first ?? "") { id = parts.dropFirst().first }
-        else if parts.first == "watch" { id = query.first { $0.name == "v" }?.value }
-        else { id = nil }
-        let base = URL(string: "https://www.youtube-nocookie.com/embed/")!
-        var items = [URLQueryItem(name: "playsinline", value: "1")]
-        if let list = query.first(where: { $0.name == "list" })?.value, list.wholeMatch(of: /[A-Za-z0-9_-]{10,100}/) != nil {
-            items.append(.init(name: "list", value: list))
-        }
-        if let id, id.wholeMatch(of: /[A-Za-z0-9_-]{11}/) != nil {
-            return base.appending(component: id).appending(queryItems: items)
-        }
-        guard parts.first == "playlist", items.count == 2 else { return nil }
-        return base.appending(component: "videoseries").appending(queryItems: items)
-    }
 }

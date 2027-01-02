@@ -17,6 +17,7 @@ struct DataEraser {
 
         RemoteSession.shared.disconnect()
         ExportCenter.shared.cancel()
+        for account in [ServiceAccount.youtube, .spotify].compactMap(\.self) { attempt(account.signOut) }
         session.player.stop()
         session.player.clearQueue()
         // First, so an empty library never reaches the computers as a list of deletions.

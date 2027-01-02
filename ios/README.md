@@ -21,7 +21,9 @@ V Xcodu izberi shemo ApricotPlayer in simulator iPhona. Za preizkus na telefonu 
 - V Iskanju vpiši del besedila in izberi Išči po uvoženih prepisih. Dotik zadetka začne predvajanje pri izbrani vrstici. Na lokalnem posnetku izberi Preimenuj ali deli datoteko za spremembo naslova ali izvoz kopije.
 - Na zavihku Poslušaj odpri Uredi začetni zaslon. Spremeni vrstni red razdelkov in bližnjic z vlečenjem ali dejanjema VoiceOverja Premakni višje in Premakni nižje. Na spodnjem drsniku s potegom gor ali dol preskočiš toliko sekund kot na velikem. Korak določiš v Nastavitve → Predvajanje → Skoki, hitrost in nadaljevanje.
 - Odprtje filma ali epizode podkasta začne predvajanje. Gumb Premor oziroma Predvajaj ohrani dejanja za vrsto in priljubljene. Odprtje obvestila samo prikaže podrobnosti. Ob prvem zagonu lahko vključiš obvestila o novih epizodah. Pozneje jih najdeš v Nastavitve → Podkasti in prenosi → Sistemska obvestila. Gumb Naročeno odjavi podkast, gumb Naroči se ga spet doda.
-- V Knjižnici izberi YouTube, Spotify ali SoundCloud. Vnesi iskanje ali prilepi javno povezavo. Iskanje in osebne zbirke se odprejo pri izbrani storitvi. YouTubove videe in sezname lahko odpreš tudi v vdelanem predvajalniku. Predvajanje v ozadju, izločanje zvoka in prenosi s teh storitev niso na voljo.
+- V Knjižnici izberi YouTube. Vpiši iskanje ali prilepi povezavo. Brez prijave delujejo iskanje, trenutno priljubljene, kanali, seznami in predvajanje. S prijavo dobiš še naročnine, svoje sezname in priljubljene. Video se predvaja v uradnem predvajalniku, dokler je zaslon odprt.
+- V Knjižnici izberi Spotify in se prijavi. Poiščeš lahko skladbe, albume, izvajalce, sezname, podkaste in epizode ter odpreš svojo knjižnico. Zvok se predvaja v aplikaciji Spotify, ApricotPlayer pa upravlja predvajanje, vrsto in napravo. Potrebuješ Spotify Premium.
+- SoundCloud se odpre na spletu. Predvajanje v ozadju, izločanje zvoka in prenosi s teh treh storitev niso na voljo. Podrobnosti so v [načrtu](../docs/ios/README.md#youtube-in-spotify).
 
 ## Daljinski upravljalnik za računalnik
 
@@ -41,6 +43,15 @@ Usklajujejo se priljubljene, Poslušaj pozneje, seznami, zaznamki, položaji in 
 Pravila združevanja, šifriranje in oblika podatkov so ista koda Rust kot na računalniku. [VaultBridge](VaultBridge/src/lib.rs) jo prevede iz `rust/crates/apricot-sync/src`. Po spremembi teh datotek poženi `cargo test` v mapi VaultBridge, kjer se na nadomestkih za iOS izvedejo tudi namizni testi.
 
 Prijava potrebuje odjemalca OAuth za iOS iz istega projekta Google kot namizna aplikacija, sicer iPhone ne vidi podatkov z računalnika. Njegov ID vpiši v Signing.xcconfig kot `APRICOT_GOOGLE_IOS_CLIENT_ID`. Brez njega aplikacija sinhronizira samo prek mape.
+
+## YouTube in Spotify za razvoj
+
+V Signing.xcconfig, ki ni v Gitu, vpiši
+
+- `APRICOT_YOUTUBE_API_KEY`, ključ za YouTube Data API v3, omejen na ta API in na identifikator aplikacije,
+- `APRICOT_SPOTIFY_CLIENT_ID`, ID aplikacije s preusmeritvijo `apricotplayer-spotify://callback` na nadzorni plošči Spotify. Skrivnost odjemalca ni potrebna.
+
+Prijava v YouTube uporablja odjemalca `APRICOT_GOOGLE_IOS_CLIENT_ID`. Brez teh vrednosti zasloni odprejo samo spletne strani storitev. Račune preizkuševalcev za Spotify dodaš na nadzorni plošči pod User Management. Simulator YouTubovih videov ne predvaja, zato predvajanje preveri na napravi.
 
 ## Prenos prek mape
 
