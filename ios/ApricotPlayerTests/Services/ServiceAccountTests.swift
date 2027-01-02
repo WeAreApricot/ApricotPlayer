@@ -118,10 +118,10 @@ import Testing
                 try? secrets.write(Data("r+1".utf8), for: youtube.secret)
             })
         }
-        try await account.revoke()
+        #expect(try await !account.revoke())
         #expect(try secrets.read(youtube.secret) != nil)
         service.answer("revoke")
-        try await account.revoke()
+        #expect(try await account.revoke())
         #expect(!account.isSignedIn)
         #expect(service.text(of: service.requests.last) == "token=r%2B1")
         #expect(try secrets.read(youtube.secret) == nil)

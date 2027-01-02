@@ -69,7 +69,8 @@ final class ServiceAccount {
     }
 
     /// Also asks the service to cancel the permission. The sign-in stays when that fails, so it can be repeated.
-    func revoke() async throws {
+    /// Returns `false` when another sign-in has replaced this one in the meantime.
+    func revoke() async throws -> Bool {
         let run = generation
         if let revoke = provider.revoke, let saved = try saved() {
             let body = DriveHTTP.form([("token", saved)])
@@ -79,9 +80,10 @@ final class ServiceAccount {
             // 400 means the permission was already cancelled.
             guard (200..<300).contains(response.statusCode) || response.statusCode == 400 else { throw ServiceError.offline }
             // Another account can sign in while the service is answering.
-            guard run == generation else { return }
+            guard run == generation else { return false }
         }
         try signOut()
+        return true
     }
 
     /// Sends the request with the sign-in and repeats it once when the service no longer accepts the token.

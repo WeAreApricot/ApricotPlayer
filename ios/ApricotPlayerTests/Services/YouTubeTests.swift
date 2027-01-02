@@ -132,6 +132,12 @@ import Testing
         player.handle(.ready)
         player.handle(.state(1))
         #expect(player.phase == .paused)
+        player.isActive = true
+        // Opened anew, the page has not played the next one yet, so this is an earlier end.
+        player.handle(.broken)
+        player.play()
+        player.handle(.state(0))
+        #expect(player.phase == .loading)
         #expect(scripts.allSatisfy { $0 == "player.pauseVideo()" })
     }
 

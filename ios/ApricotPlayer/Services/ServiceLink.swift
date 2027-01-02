@@ -22,6 +22,8 @@ struct ServiceLink: View {
                             }
                         }
                 }
+                // It lies over the sheets of the app, not under them.
+                .environment(\.isCovered, false)
             }
         }
         Link(destination: url) { Label(service.name, systemImage: "arrow.up.right.square") }

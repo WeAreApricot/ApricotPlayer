@@ -46,13 +46,16 @@ struct YouTubeListView: View {
         .refreshable { await list.refresh() }
         .onChange(of: source) { list = Self.list(source) }
         // What one account saw is not for the next one.
-        .onChange(of: YouTubeAPI.shared?.account?.generation) { if source.isPersonal { list = Self.list(source) } }
+        .onChange(of: YouTubeAPI.shared?.account?.generation) { if !isSearch { list = Self.list(source) } }
         .onChange(of: list.phase) { old, new in
             if case .search = source, old == .loading, new == .loaded, !list.rows.isEmpty {
                 Announcer.post(String(localized: "Število: \(list.rows.count)"))
             }
         }
     }
+
+    /// A search shows the same to everyone and uses the most of the daily allowance.
+    private var isSearch: Bool { if case .search = source { true } else { false } }
 
     private var canAdd: Bool { YouTubeAPI.shared?.account?.isSignedIn == true }
 

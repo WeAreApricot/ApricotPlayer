@@ -103,6 +103,10 @@ import Testing
         await player.play(.items([track.uri]))
         #expect(player.problem == .spotifyChoice)
         #expect(player.devices.map(\.id) == ["d1", "d2"])
+        // A failure on the way does not lose the choice.
+        service.answer("device_id=d2", status: 503)
+        await player.use(player.devices[1])
+        #expect(player.problem == .offline)
         service.answer("device_id=d2", status: 204)
         // It asks a few times, because Spotify needs a moment to start.
         for _ in 0..<3 { service.answer("me/player?", status: 204) }
@@ -130,6 +134,25 @@ import Testing
         #expect(pause != nil)
         #expect(!service.requests.contains { $0.url?.path().hasSuffix("pause") == true })
         #expect(player.problem == nil)
+    }
+
+    @Test func aCommandAfterNextStillWaitsForTheNewItem() async {
+        let player = SpotifyPlayer(api: api())
+        service.answer("me/player/play", status: 204)
+        service.answer("me/player?", #"{"is_playing":true,"progress_ms":150000,"item":\#(Self.trackBody)}"#)
+        await player.play(.items([track.uri]))
+        service.answer("me/player/next", status: 204)
+        service.answer("me/player/pause", status: 403)
+        service.answer("me/player?", #"{"is_playing":true,"progress_ms":0,"item":{"type":"track","id":"1301WleyT98MSxVHPZCA6M","name":"U","duration_ms":9000}}"#)
+        async let next: Void = player.send(.next)
+        async let pause: Void = player.send(.pause)
+        while service.requests.last?.url?.path().hasSuffix("pause") != true { await Task.yield() }
+        try? await Task.sleep(for: .milliseconds(50))
+        await player.send(.seek(180))
+        #expect(!service.requests.contains { $0.url?.path().hasSuffix("seek") == true })
+        _ = await (next, pause)
+        #expect(player.playback?.title == "U")
+        #expect(!player.isChanging)
     }
 
     /// Spotify can cancel the permission itself, and then another account signs in.

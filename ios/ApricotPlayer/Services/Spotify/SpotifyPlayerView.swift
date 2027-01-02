@@ -118,7 +118,8 @@ struct SpotifyPlayerView: View {
     /// - Parameter restriction: the name Spotify uses when it does not allow this now.
     private func control(_ title: LocalizedStringResource, _ symbol: String, _ command: SpotifyPlayer.Command, _ restriction: String) -> some View {
         Button { send(command) } label: { Label { Text(title) } icon: { Image(systemName: symbol) } }
-            .disabled(spotify.playback == nil || spotify.playback?.disallowed.contains(restriction) == true)
+            // Without playback, resuming finds a device or asks for one.
+            .disabled(spotify.playback?.disallowed.contains(restriction) ?? (command != .resume || !spotify.isLoaded))
     }
 
     private func send(_ command: SpotifyPlayer.Command) {

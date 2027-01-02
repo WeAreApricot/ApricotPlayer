@@ -42,6 +42,8 @@ final class YouTubePlayer {
     @ObservationIgnored private var page = Page.closed
     /// The video that the page was last given.
     @ObservationIgnored private var given: String?
+    /// Whether that video has played. Before that, the end of a video is the end of the one before.
+    @ObservationIgnored private var hasStarted = false
     /// Until then the shown position is the chosen one, not a report that is already on its way.
     @ObservationIgnored private var holdUntil = ContinuousClock.now
 
@@ -66,6 +68,7 @@ final class YouTubePlayer {
         guard let current else { return }
         page = .opening
         given = current.key
+        hasStarted = false
         open(current.key)
         attempt += 1
         let number = attempt
@@ -120,11 +123,11 @@ final class YouTubePlayer {
             phase = .failed(Self.explanation(of: 0))
         case .state(let value):
             switch value {
-            case 1 where !isActive: pause()
-            case 1: phase = .playing
+            case 1:
+                hasStarted = true
+                if isActive { phase = .playing } else { pause() }
             case 2: phase = .paused
-            // While another video loads, this is still the end of the one before.
-            case 0 where phase != .loading:
+            case 0 where hasStarted:
                 phase = .ended
                 if advances, isActive, hasNext { next() }
             // Buffering and a cued video change nothing that the controls show.
@@ -158,6 +161,7 @@ final class YouTubePlayer {
         case .opening: break
         case .ready:
             given = current.key
+            hasStarted = false
             run("player.loadVideoById(\"\(current.key)\")")
         }
     }
