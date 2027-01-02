@@ -110,6 +110,16 @@ import Testing
         service.answer("revoke", status: 503)
         await #expect(throws: ServiceError.offline) { try await account.revoke() }
         #expect(account.isSignedIn)
+        // Another sign-in during the answer stays.
+        service.answer("revoke")
+        service.before.withLock { [secrets] in
+            $0 = ("revoke", {
+                try? account.signOut()
+                try? secrets.write(Data("r+1".utf8), for: youtube.secret)
+            })
+        }
+        try await account.revoke()
+        #expect(try secrets.read(youtube.secret) != nil)
         service.answer("revoke")
         try await account.revoke()
         #expect(!account.isSignedIn)

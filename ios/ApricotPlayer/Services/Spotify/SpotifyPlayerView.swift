@@ -8,6 +8,14 @@ struct SpotifyPlayerView: View {
     private let spotify = SpotifyPlayer.shared
 
     var body: some View {
+        if let account = ServiceAccount.spotify, !account.isSignedIn {
+            List { SpotifySignInSection(account: account) }.navigationTitle("Spotify")
+        } else {
+            player
+        }
+    }
+
+    private var player: some View {
         Form {
             if let problem = spotify.problem {
                 Section {
@@ -48,6 +56,7 @@ struct SpotifyPlayerView: View {
                 ServicePosition(
                     position: playback.position, duration: playback.duration, step: Double(audio.preferences.sliderStep)
                 ) { send(.seek($0)) }
+                .disabled(spotify.isChanging)
             }
         } else if spotify.isLoaded {
             Text("V Spotifyju se nič ne predvaja")
@@ -57,7 +66,9 @@ struct SpotifyPlayerView: View {
         let back = Double(audio.preferences.skipBack), forward = Double(audio.preferences.skipForward)
         control(isPlaying ? "Premor" : "Predvajaj", isPlaying ? "pause.fill" : "play.fill", isPlaying ? .pause : .resume, isPlaying ? "pausing" : "resuming")
         control("Nazaj \(PlaybackTime.spoken(back))", "gobackward", .seek((playback?.position ?? 0) - back), "seeking")
+            .disabled(spotify.isChanging)
         control("Naprej \(PlaybackTime.spoken(forward))", "goforward", .seek((playback?.position ?? 0) + forward), "seeking")
+            .disabled(spotify.isChanging)
         control("Prejšnja vsebina", "backward.end.fill", .previous, "skipping_prev")
         control("Naslednja vsebina", "forward.end.fill", .next, "skipping_next")
         if let playback {

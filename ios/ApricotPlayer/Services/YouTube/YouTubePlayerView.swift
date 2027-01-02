@@ -4,6 +4,7 @@ import SwiftUI
 struct YouTubePlayerView: View {
     @Environment(Player.self) private var audio
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isCovered) private var isCovered
     @Environment(\.verticalSizeClass) private var height
     @State private var player: YouTubePlayer
     @State private var isShown = true
@@ -37,6 +38,7 @@ struct YouTubePlayerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             isShown = true
+            player.isActive = adding == nil && !isCovered && scenePhase != .background
             audio.pause()
         }
         .onDisappear {
@@ -57,7 +59,7 @@ struct YouTubePlayerView: View {
     }
 
     /// Nothing may play behind another screen, under a sheet or in the background.
-    private var isActive: Bool { isShown && adding == nil && scenePhase != .background }
+    private var isActive: Bool { isShown && adding == nil && !isCovered && scenePhase != .background }
 
     @ViewBuilder private var controls: some View {
         if let current = player.current {

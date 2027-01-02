@@ -87,7 +87,6 @@ struct SpotifyView: View {
     private func signOut() {
         do {
             try account.signOut()
-            SpotifyPlayer.shared.clear()
             Announcer.post(String(localized: "Povezava je prekinjena"), isUrgent: true)
         } catch {
             message = error.localizedDescription

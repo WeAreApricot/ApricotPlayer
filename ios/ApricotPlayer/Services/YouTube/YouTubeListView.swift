@@ -42,9 +42,11 @@ struct YouTubeListView: View {
             YouTubeRouteView(route: route)
         }
         .navigationTitle(source.title)
-        .task(id: source) { await list.start() }
+        .task(id: ObjectIdentifier(list)) { await list.start() }
         .refreshable { await list.refresh() }
         .onChange(of: source) { list = Self.list(source) }
+        // What one account saw is not for the next one.
+        .onChange(of: YouTubeAPI.shared?.account?.generation) { if source.isPersonal { list = Self.list(source) } }
         .onChange(of: list.phase) { old, new in
             if case .search = source, old == .loading, new == .loaded, !list.rows.isEmpty {
                 Announcer.post(String(localized: "Število: \(list.rows.count)"))

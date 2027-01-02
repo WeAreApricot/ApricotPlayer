@@ -11,12 +11,19 @@ struct SpotifyListView: View {
     }
 
     var body: some View {
+        // What one account saw is not for the next one.
+        gate.onChange(of: generation) { list = Self.list(source) }
+    }
+
+    @ViewBuilder private var gate: some View {
         if let account = ServiceAccount.spotify, !account.isSignedIn {
             List { SpotifySignInSection(account: account) }.navigationTitle(source.title)
         } else {
             content
         }
     }
+
+    private var generation: Int? { ServiceAccount.spotify?.generation }
 
     private var content: some View {
         ReturningList(rowIDs: ["play"] + list.rows.map(\.id)) { (navigator: ListNavigator<SpotifyRoute>) in
@@ -47,7 +54,7 @@ struct SpotifyListView: View {
             SpotifyRouteView(route: route)
         }
         .navigationTitle(source.title)
-        .task(id: source) { await list.start() }
+        .task(id: ObjectIdentifier(list)) { await list.start() }
         .refreshable { await list.refresh() }
         .onChange(of: source) { list = Self.list(source) }
         .onChange(of: list.phase) { old, new in

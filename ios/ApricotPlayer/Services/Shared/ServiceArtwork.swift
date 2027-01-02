@@ -10,7 +10,8 @@ struct ServiceArtwork: View {
     let symbol: String
 
     var body: some View {
-        Group {
+        // Not a `Group`: that would start the task again with each change of its content.
+        ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {

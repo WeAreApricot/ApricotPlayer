@@ -17,7 +17,10 @@ struct ReturningList<Destination: Hashable, Rows: View, Screen: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                rows(ListNavigator(rowIDs: rowIDs, focus: $focused, memory: $memory, pushed: $pushed, sheet: $sheet, removed: $removed))
+                rows(ListNavigator(
+                    rowIDs: rowIDs, focus: $focused, memory: $memory, pushed: $pushed, sheet: $sheet, removed: $removed,
+                    scroll: { proxy.scrollTo($0) }
+                ))
             }
             .navigationDestination(item: $pushed) { route in
                 screen(route.destination)

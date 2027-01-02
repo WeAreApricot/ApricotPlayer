@@ -29,7 +29,9 @@ final class ServiceAccount {
     /// Spotify replaces the refresh token with every use, so only one refresh may run at a time.
     @ObservationIgnored private var refresh: Task<String, any Error>?
     /// Changes with every sign-in and sign-out. A late answer to an earlier one is dropped.
-    @ObservationIgnored private var generation = 0
+    private(set) var generation = 0
+    /// Runs when a sign-in ends, also when the service cancelled it, so nothing of it stays for the next account.
+    @ObservationIgnored var ended: () -> Void = {}
     /// When the service asked for a pause, the time it ends.
     @ObservationIgnored private(set) var pausedUntil = ContinuousClock.now
 
@@ -68,6 +70,7 @@ final class ServiceAccount {
 
     /// Also asks the service to cancel the permission. The sign-in stays when that fails, so it can be repeated.
     func revoke() async throws {
+        let run = generation
         if let revoke = provider.revoke, let saved = try saved() {
             let body = DriveHTTP.form([("token", saved)])
             let (_, response) = try await http.send(
@@ -75,6 +78,8 @@ final class ServiceAccount {
             )
             // 400 means the permission was already cancelled.
             guard (200..<300).contains(response.statusCode) || response.statusCode == 400 else { throw ServiceError.offline }
+            // Another account can sign in while the service is answering.
+            guard run == generation else { return }
         }
         try signOut()
     }
@@ -134,6 +139,7 @@ final class ServiceAccount {
         generation += 1
         refresh = nil
         access = nil
+        ended()
     }
 
     private func saved() throws -> String? {

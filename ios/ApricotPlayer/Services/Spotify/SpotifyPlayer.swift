@@ -16,6 +16,8 @@ final class SpotifyPlayer {
     private(set) var devices: [SpotifyDevice] = []
     private(set) var problem: ServiceError?
     private(set) var isLoaded = false
+    /// Another item was asked for and is not known yet.
+    private(set) var isChanging = false
 
     @ObservationIgnored private let api: SpotifyAPI?
     /// What waits for a device to play on.
@@ -26,12 +28,17 @@ final class SpotifyPlayer {
     @ObservationIgnored private var asked = 0
     /// Spotify needs a moment before it tells the new state.
     @ObservationIgnored private var holdUntil = ContinuousClock.now
+    /// Only the answer to the newest question counts.
+    @ObservationIgnored private var questions = 0
     /// Spotify asked for a pause, which the questions for the state respect.
     @ObservationIgnored private var quietUntil = ContinuousClock.now
     /// Changes when everything is forgotten, so a late answer does not bring it back.
     @ObservationIgnored private var run = 0
 
-    init(api: SpotifyAPI?) { self.api = api }
+    init(api: SpotifyAPI?) {
+        self.api = api
+        api?.account.ended = { [weak self] in self?.clear() }
+    }
 
     /// Follows Spotify while its screen is shown.
     func follow() async {
@@ -47,27 +54,35 @@ final class SpotifyPlayer {
         }
     }
 
-    func play(_ request: SpotifyRequest?, on device: String? = nil) async {
+    func play(_ request: SpotifyRequest) async {
         waiting = nil
-        if await perform({ try await self.start(request, on: device, $0) }) { await settle(expectsAnother: true) }
+        await perform(expectsAnother: true) { try await self.start(request, on: nil, $0) }
     }
 
-    /// Plays on another device, or starts there what was waiting for one.
+    /// Plays on another device, or starts there what is waiting for one.
     func use(_ device: SpotifyDevice) async {
-        if let waiting { return await play(waiting.request, on: device.id) }
-        if await perform({ try await $0.move(to: device.id) }) { await settle(expectsAnother: false) }
+        await perform(expectsAnother: true) { api in
+            // Something can begin to wait only when its own turn comes, so this is decided here.
+            if let waiting = self.waiting {
+                try await self.start(waiting.request, on: device.id, api)
+            } else {
+                try await api.move(to: device.id)
+            }
+        }
     }
 
     func send(_ command: Command) async {
         var command = command
         if case .seek(let seconds) = command {
+            // The position belongs to the item before.
+            guard !isChanging else { return }
             let end = playback?.duration ?? 0
             command = .seek(max(0, end > 0 ? min(seconds, end) : seconds))
         }
         expect(command)
-        let isDone = await perform { [command] api in
+        await perform(expectsAnother: command == .next || command == .previous) { [command] api in
             switch command {
-            case .resume: try await api.play(nil, on: nil)
+            case .resume: try await self.start(nil, on: nil, api)
             case .pause: try await api.pause()
             case .next: try await api.next()
             case .previous: try await api.previous()
@@ -76,7 +91,6 @@ final class SpotifyPlayer {
             case .repeats(let mode): try await api.repeats(mode)
             }
         }
-        if isDone { await settle(expectsAnother: command == .next || command == .previous) }
     }
 
     func loadDevices() async {
@@ -84,10 +98,11 @@ final class SpotifyPlayer {
         devices = found
     }
 
-    func clear() {
+    /// The next account must not see or continue anything of this one.
+    private func clear() {
         run += 1
         last = nil
-        quietUntil = .now
+        isChanging = false
         playback = nil
         devices = []
         problem = nil
@@ -98,7 +113,8 @@ final class SpotifyPlayer {
     private func retryWaiting() async {
         // The user went to open Spotify and came back.
         guard let waiting, waiting.since.timeIntervalSinceNow > -600 else { return self.waiting = nil }
-        await play(waiting.request)
+        self.waiting = nil
+        await perform(expectsAnother: true) { try await self.start(waiting.request, on: nil, $0) }
     }
 
     private func start(_ request: SpotifyRequest?, on device: String?, _ api: SpotifyAPI) async throws {
@@ -122,12 +138,13 @@ final class SpotifyPlayer {
         }
     }
 
-    /// Does one thing at a time. Tells whether it succeeded and nothing newer was asked for, so its result can be shown.
-    private func perform(_ work: @escaping @MainActor (SpotifyAPI) async throws -> Void) async -> Bool {
-        guard let api else { return false }
+    /// Does one thing at a time and then shows the result, unless something newer was asked for.
+    private func perform(expectsAnother: Bool, _ work: @escaping @MainActor (SpotifyAPI) async throws -> Void) async {
+        guard let api else { return }
         let run = run, previous = last
         asked += 1
         let number = asked
+        if expectsAnother { isChanging = true }
         let task = Task {
             _ = await previous?.value
             // Signing out also forgets what has not started yet.
@@ -136,7 +153,8 @@ final class SpotifyPlayer {
             do {
                 try await work(api)
                 guard run == self.run else { return false }
-                quietUntil = .now
+                // It plays somewhere, so nothing waits for a device any more.
+                waiting = nil
                 return true
             } catch {
                 if run == self.run { report(error) }
@@ -145,11 +163,14 @@ final class SpotifyPlayer {
         }
         last = task
         let isDone = await task.value
-        guard run == self.run, number == asked else { return false }
+        guard run == self.run, number == asked else { return }
         last = nil
         // A failed command changed nothing, so the next answer corrects what is shown.
-        if isDone { holdUntil = .now + .seconds(2) }
-        return isDone
+        if isDone {
+            holdUntil = .now + .seconds(2)
+            await settle(expectsAnother: expectsAnother)
+        }
+        if run == self.run, number == asked { isChanging = false }
     }
 
     /// Shows the result of the newest command.
@@ -166,16 +187,17 @@ final class SpotifyPlayer {
 
     private func refresh() async {
         guard let api, last == nil, ContinuousClock.now >= max(holdUntil, quietUntil) else { return }
-        let run = run, number = asked
+        questions += 1
+        let run = run, number = asked, question = questions
         do {
             let answer = try await api.state()
-            guard run == self.run, number == asked else { return }
+            guard run == self.run, number == asked, question == questions else { return }
             isLoaded = true
             // What stopped a command stays shown until the next one.
             if [.offline, .busy, .quota].contains(problem) { problem = nil }
             if playback != answer { playback = answer }
         } catch {
-            guard run == self.run, number == asked else { return }
+            guard run == self.run, number == asked, question == questions else { return }
             isLoaded = true
             if !Task.isCancelled { report(error) }
         }

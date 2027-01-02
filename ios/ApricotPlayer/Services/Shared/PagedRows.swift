@@ -27,6 +27,6 @@ struct PagedRows<Item: Identifiable & Sendable, Destination: Hashable, Content: 
     private func focus(_ row: String?) async {
         guard let row else { return }
         await Task.yield()
-        navigator.focus.wrappedValue = row
+        navigator.move(to: row)
     }
 }

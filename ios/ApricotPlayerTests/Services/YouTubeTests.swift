@@ -99,6 +99,10 @@ import Testing
         player.handle(.state(0))
         #expect(player.current == second)
         #expect(scripts.last == #"player.loadVideoById("BBBBBBBBBBB")"#)
+        // The end of the video before does not skip this one.
+        player.handle(.state(0))
+        #expect(player.phase == .loading)
+        player.handle(.state(1))
         player.handle(.state(0))
         #expect(player.phase == .ended)
         #expect(!player.hasNext)
@@ -129,6 +133,17 @@ import Testing
         player.handle(.state(1))
         #expect(player.phase == .paused)
         #expect(scripts.allSatisfy { $0 == "player.pauseVideo()" })
+    }
+
+    @Test func aPageThatNeverAnswersCanBeOpenedAgain() async {
+        let player = YouTubePlayer(items: [video], patience: .milliseconds(20))
+        var opened = 0
+        player.open = { _ in opened += 1 }
+        player.begin()
+        for _ in 0..<100 where player.phase == .loading { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(player.phase != .loading)
+        player.play()
+        #expect(opened == 2)
     }
 
     @Test func aVideoThatCannotPlayIsNotSkippedInSilence() {

@@ -113,7 +113,8 @@ import Testing
     }
 
     @Test func commandsGoOneAfterAnotherAndEndWithTheSignIn() async {
-        let player = SpotifyPlayer(api: api())
+        let api = api()
+        let player = SpotifyPlayer(api: api)
         var pause: Task<Void, Never>?
         service.answer("me/player/play", status: 204)
         service.before.withLock {
@@ -121,7 +122,7 @@ import Testing
                 // Asked for while the first one is still on its way, and forgotten before its turn.
                 pause = Task { await player.send(.pause) }
                 for _ in 0..<20 { await Task.yield() }
-                player.clear()
+                try? api.account.signOut()
             })
         }
         await player.play(.items([track.uri]))
@@ -129,6 +130,31 @@ import Testing
         #expect(pause != nil)
         #expect(!service.requests.contains { $0.url?.path().hasSuffix("pause") == true })
         #expect(player.problem == nil)
+    }
+
+    /// Spotify can cancel the permission itself, and then another account signs in.
+    @Test func whatWaitsIsNotForTheNextAccount() async {
+        let secrets = MemorySecretStore()
+        let api = SpotifyAPI(account: service.account(secrets: secrets))
+        service.answer("api/token", #"{"access_token":"a1","expires_in":3600}"#)
+        let player = SpotifyPlayer(api: api)
+        service.answer("me/player/play", status: 404)
+        service.answer("me/player/devices", #"{"devices":[]}"#)
+        await player.play(.items([track.uri]))
+        #expect(player.problem == .spotifyDevice)
+        service.answer("me/player/pause", status: 401)
+        service.answer("api/token", #"{"error":"invalid_grant"}"#, status: 400)
+        await player.send(.pause)
+        #expect(!api.account.isSignedIn)
+        #expect(player.problem == nil)
+        try? secrets.write(Data("other".utf8), for: FakeService.provider.secret)
+        service.answer("api/token", #"{"access_token":"b1","expires_in":3600}"#)
+        service.answer("me/player?", status: 204)
+        let following = Task { await player.follow() }
+        try? await Task.sleep(for: .milliseconds(100))
+        following.cancel()
+        #expect(service.requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer b1")
+        #expect(service.requests.count { $0.url?.path().hasSuffix("me/player/play") == true } == 1)
     }
 
     @Test func aJumpStaysInsideAndAPauseIsRespected() async {

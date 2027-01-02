@@ -45,7 +45,12 @@ final class YouTubePlayer {
     /// Until then the shown position is the chosen one, not a report that is already on its way.
     @ObservationIgnored private var holdUntil = ContinuousClock.now
 
-    init(items: [YouTubeItem], startingAt index: Int = 0) {
+    /// How long the page may take before it counts as broken.
+    @ObservationIgnored private let patience: Duration
+    @ObservationIgnored private var attempt = 0
+
+    init(items: [YouTubeItem], startingAt index: Int = 0, patience: Duration = .seconds(20)) {
+        self.patience = patience
         self.items = items
         self.index = items.indices.contains(index) ? index : 0
     }
@@ -62,6 +67,14 @@ final class YouTubePlayer {
         page = .opening
         given = current.key
         open(current.key)
+        attempt += 1
+        let number = attempt
+        // On a weak connection a part of the page can fail without a word.
+        Task { [weak self, patience] in
+            try? await Task.sleep(for: patience)
+            guard let self, number == attempt, page == .opening else { return }
+            handle(.broken)
+        }
     }
 
     func toggle() { isPlaying ? pause() : play() }
@@ -110,7 +123,8 @@ final class YouTubePlayer {
             case 1 where !isActive: pause()
             case 1: phase = .playing
             case 2: phase = .paused
-            case 0:
+            // While another video loads, this is still the end of the one before.
+            case 0 where phase != .loading:
                 phase = .ended
                 if advances, isActive, hasNext { next() }
             // Buffering and a cued video change nothing that the controls show.
